@@ -2,7 +2,7 @@
 
 # LarkFM
 
-跨平台播客客户端，采用 monorepo 组织。现有 Flutter 客户端位于 [`apps/desktop`](apps/desktop)，定位为 Windows 与 Linux 桌面端，过渡期保留 Android、iOS、macOS 构建目标；原生客户端骨架位于 [`apps/apple`](apps/apple) 与 [`apps/android`](apps/android)，共享契约、设计 token 与文案源位于 `packages/`。
+跨平台播客客户端，采用 monorepo 组织。现有 Flutter 客户端位于 [`apps/desktop`](apps/desktop)，定位为 Windows 与 Linux 桌面端，过渡期保留 Android、iOS、macOS 构建目标。原生客户端目前只有占位骨架：[`apps/apple`](apps/apple) 是可打开的 Xcode 工程（iOS 与 macOS），[`apps/android`](apps/android) 仅包含规划中的目录结构。共享契约、设计 token 与文案源位于 `packages/`。
 
 ## 功能特性
 
@@ -40,33 +40,37 @@ cp .env.example .env
 
 iOS / Android 的目标设备取自 `.env` 中的 `iOS_Device_ID` 和 `Android_Device_ID`，可先用 `flutter devices` 查看可用设备。
 
-在 `apps/desktop` 下直接执行 `flutter run` 不会读取 `.env`。不配置 Supabase 时也可以运行，应用会跳过云服务初始化，本地订阅、播放与下载功能仍可使用。完整说明见 [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md)。
+`./run.sh` 要求 `.env` 存在，缺失时会直接退出。在 `apps/desktop` 下直接执行 `flutter run` 不会读取 `.env`。不配置 Supabase 时有两种做法：原样复制 `.env.example`（占位值会让应用跳过云服务初始化），或直接在 `apps/desktop` 下执行 `flutter run`；本地订阅、播放与下载功能仍可使用。完整说明见 [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md)。
+
+原生客户端尚不包含业务代码。Apple 端可用 Xcode 打开 `apps/apple/LarkFM.xcodeproj` 查看 iOS/macOS 骨架；Android 端只有目录、没有 Gradle 工程。各端计划技术栈见对应 README。
 
 ## 项目结构
 
 ```text
 apps/
 ├── desktop/          # Flutter 客户端（Windows/Linux；过渡期保留 Android/iOS/macOS）
-├── apple/            # 原生 iOS/macOS 客户端（骨架）
-└── android/          # 原生 Android 客户端（骨架）
+├── apple/            # 原生 iOS/macOS 客户端（Xcode 工程骨架）
+└── android/          # 原生 Android 客户端（目录骨架）
 packages/
-├── contracts/        # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵
-├── design/           # HOCON -> Swift/Kotlin/Dart token 生成器与生成物
+├── contracts/        # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵（占位）
+├── design/           # HOCON -> Swift/Kotlin/Dart token 生成器与生成物（计划中）
 └── i18n/             # 共享文案 key 与翻译源（第二阶段）
-supabase/             # Schema 迁移（config 与 seed 待补）
+supabase/             # Supabase 工作区（仅有 migrations 目录，config 与 seed 待补）
 docs/                 # 数据库、同步、下载、主题等专题文档
-scripts/              # 仓库自动化脚本
+scripts/              # 仓库自动化脚本（占位）
 
 apps/desktop/lib/
 ├── core/             # 路由、主题、认证、同步、刷新调度与日志等基础能力
 ├── data/             # Isar 数据库、数据源、模型、仓储实现、下载与 RSS 服务
 ├── domain/           # 实体、仓储接口与用例
 ├── presentation/     # 页面、通用组件与 Riverpod providers
+├── src/              # 窗口工具的条件实现（原生与不支持平台）
 ├── main.dart         # 应用入口与多窗口启动分发
 ├── multi_window.dart
 └── window_utils.dart
 apps/desktop/assets/themes/  # colors.conf / typography.conf / styles.conf
 apps/desktop/test/           # 单元测试、Widget 测试与数据源测试
+apps/desktop/integration/    # 远端同步集成测试
 ```
 
 修改 Isar Collection 定义后，需要在桌面工程中重新生成代码：
@@ -87,6 +91,8 @@ apps/desktop/test/           # 单元测试、Widget 测试与数据源测试
 - [docs/guides/audio_download_usage.md](docs/guides/audio_download_usage.md)：下载与缓存清理 API
 - [docs/theme/overview.md](docs/theme/overview.md)：HOCON 主题系统的加载流程与使用方式
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md)：各平台权限、沙盒与文件访问说明
+- [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md)：原生多客户端 monorepo 设计、交付阶段与共享契约
+- [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md)：项目改名记录与有意冻结的存储标识符
 
 ## 交付前检查
 

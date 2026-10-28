@@ -2,7 +2,7 @@
 
 # LarkFM
 
-A cross-platform podcast client organized as a monorepo. The current Flutter client lives in [`apps/desktop`](apps/desktop) and targets Windows and Linux, with Android, iOS, and macOS builds kept during the transition. Native clients are scaffolded under [`apps/apple`](apps/apple) and [`apps/android`](apps/android); shared contracts, design tokens, and i18n sources live under `packages/`.
+A cross-platform podcast client organized as a monorepo. The current Flutter client lives in [`apps/desktop`](apps/desktop) and targets Windows and Linux, with Android, iOS, and macOS builds kept during the transition. The native clients are scaffolds with placeholder UI only: [`apps/apple`](apps/apple) holds an Xcode project for iOS and macOS, and [`apps/android`](apps/android) holds the planned directory layout. Shared contracts, design tokens, and i18n sources live under `packages/`.
 
 ## Features
 
@@ -40,33 +40,37 @@ cp .env.example .env
 
 For iOS and Android, the target device comes from `iOS_Device_ID` and `Android_Device_ID` in `.env`. Run `flutter devices` to list available devices.
 
-Running `flutter run` directly from `apps/desktop` does not read `.env`. You can also run it without Supabase configured; the app skips cloud service initialization, and local subscriptions, playback, and downloads remain available. See [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md) for details.
+`./run.sh` requires a `.env` file and exits when it is missing. Running `flutter run` directly from `apps/desktop` does not read `.env`. To run without Supabase credentials, copy `.env.example` as-is (the placeholder values make the app skip cloud initialization) or use `flutter run` from `apps/desktop`; local subscriptions, playback, and downloads remain available. See [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md) for details.
+
+The native clients contain no business code yet. Open `apps/apple/LarkFM.xcodeproj` in Xcode to inspect the iOS/macOS skeleton; `apps/android` has directories but no Gradle project. Each client README lists its planned stack.
 
 ## Project structure
 
 ```text
 apps/
 ├── desktop/          # Flutter client (Windows/Linux; Android/iOS/macOS kept during transition)
-├── apple/            # Native iOS/macOS client (scaffold)
-└── android/          # Native Android client (scaffold)
+├── apple/            # Native iOS/macOS client (Xcode scaffold)
+└── android/          # Native Android client (directory scaffold)
 packages/
-├── contracts/        # Schema, sync protocol, golden cases, feed fixtures, parity matrix
-├── design/           # HOCON -> Swift/Kotlin/Dart token generator and generated output
+├── contracts/        # Schema, sync protocol, golden cases, feed fixtures, and parity matrix (placeholders)
+├── design/           # HOCON -> Swift/Kotlin/Dart token generator and generated output (planned)
 └── i18n/             # Shared string keys and translations (phase 2)
-supabase/             # Schema migrations (config and seed pending)
+supabase/             # Supabase workspace (migrations directory; config and seed pending)
 docs/                 # Database, sync, downloads, theming, and other guides
-scripts/              # Repository automation
+scripts/              # Repository automation (placeholder)
 
 apps/desktop/lib/
 ├── core/             # Routing, theming, auth, sync, refresh scheduling, and logging
 ├── data/             # Isar database, data sources, models, repositories, download and RSS services
 ├── domain/           # Entities, repository interfaces, and use cases
 ├── presentation/     # Pages, shared widgets, and Riverpod providers
+├── src/              # Conditional window utility implementations (native and unsupported)
 ├── main.dart         # App entry point and multi-window bootstrap
 ├── multi_window.dart
 └── window_utils.dart
 apps/desktop/assets/themes/  # colors.conf / typography.conf / styles.conf
 apps/desktop/test/           # Unit, widget, and data source tests
+apps/desktop/integration/    # Remote sync integration test
 ```
 
 After changing an Isar collection definition, regenerate the model code from the desktop project:
@@ -87,6 +91,8 @@ After changing an Isar collection definition, regenerate the model code from the
 - [docs/guides/audio_download_usage.md](docs/guides/audio_download_usage.md): download and cache cleanup APIs
 - [docs/theme/overview.md](docs/theme/overview.md): HOCON theme loading and usage
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md): platform permissions, sandboxing, and file access
+- [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md): native client monorepo design, delivery phases, and shared contracts
+- [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md): project rename record and the storage identifiers intentionally left unchanged
 
 ## Pre-delivery checks
 
