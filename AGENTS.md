@@ -1,8 +1,26 @@
 # AGENTS.md
 
-TinyCast 是基于 Flutter 的跨平台播客客户端（Android / iOS / macOS / Windows / Linux）。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+TinyCast 是播客客户端 monorepo。现有 Flutter 实现位于 `apps/desktop`（Windows / Linux，过渡期保留 Android / iOS / macOS 构建目标）；原生 Apple 与 Android 客户端骨架位于 `apps/apple`、`apps/android`；共享契约、设计 token 与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
 
 > 本文件是所有 AI agent 工具的统一入口（AGENTS.md 标准）。`CLAUDE.md` / `GEMINI.md` / `.windsurfrules` 均为指向本文件的 symlink，请勿单独编辑它们。
+
+## 仓库布局
+
+```text
+apps/
+├── desktop/    # 现有 Flutter 客户端：lib/、test/、assets/、platform targets
+├── apple/      # 原生 iOS/macOS 客户端（骨架）
+└── android/    # 原生 Android 客户端（骨架）
+packages/
+├── contracts/  # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵
+├── design/     # HOCON -> Swift/Kotlin/Dart token 生成器与生成物
+└── i18n/       # 共享文案 key 与翻译源（第二阶段）
+supabase/       # migrations、config、seed
+docs/           # 领域文档与调试手册
+scripts/        # 仓库自动化脚本
+```
+
+各端独立构建，根目录不参与编译。除特别说明外，本文的 Flutter/Dart 约定适用于 `apps/desktop`；原生端的编码约定随各端实现补充。
 
 ## 项目约定
 
@@ -40,7 +58,7 @@ TinyCast 是基于 Flutter 的跨平台播客客户端（Android / iOS / macOS /
 
 | 文档 | 适用场景 |
 |------|----------|
-| [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md) | 需要配置或排查云同步时查阅：`SUPABASE_URL` 与 `SUPABASE_ANON_KEY` 的编译期配置（`run.sh` 读取 `.env` 后注入 `--dart-define`，或直接传参）、占位符判定与初始化跳过行为、凭据获取步骤、安全注意事项（`.env` 不入库、不要分发 `service_role`）、Riverpod Provider 用法、初始化失败排查 |
+| [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md) | 需要配置或排查云同步时查阅：`SUPABASE_URL` 与 `SUPABASE_ANON_KEY` 的编译期配置（根目录 `run.sh` 转发到 `apps/desktop/run.sh`，读取仓库根 `.env` 后注入 `--dart-define`，或直接传参）、占位符判定与初始化跳过行为、凭据获取步骤、安全注意事项（`.env` 不入库、不要分发 `service_role`）、Riverpod Provider 用法、初始化失败排查 |
 
 ### 云同步调试
 
@@ -67,7 +85,7 @@ TinyCast 是基于 Flutter 的跨平台播客客户端（Android / iOS / macOS /
 
 | 文档 | 适用场景 |
 |------|----------|
-| [docs/theme/overview.md](docs/theme/overview.md) | 需要理解主题系统全貌时查阅：HOCON 驱动的设计原则、亮色/暗色双调色板、编译时常量 vs 运行时解析双模式、文件结构（`assets/themes/*.conf` 与 `lib/core/theme/`）、`AppTheme` 统一访问入口、为什么不用 Material `ThemeData` |
+| [docs/theme/overview.md](docs/theme/overview.md) | 需要理解主题系统全貌时查阅：HOCON 驱动的设计原则、亮色/暗色双调色板、编译时常量 vs 运行时解析双模式、文件结构（`apps/desktop/assets/themes/*.conf` 与 `apps/desktop/lib/core/theme/`）、`AppTheme` 统一访问入口、为什么不用 Material `ThemeData` |
 | [docs/theme/colors.md](docs/theme/colors.md) | 需要使用或扩展颜色时查阅：`colors.conf` HOCON 配置语法、`#AARRGGBB` 格式说明、6 大调色板分类表（brand/background/gray/label/overlay）、`AppColors` 类的 const 常量与命名规则、直接使用/`AppThemeData`/`AppThemeConfig` 三种使用方式、添加新颜色的完整步骤 |
 | [docs/theme/typography.md](docs/theme/typography.md) | 需要使用或扩展文字样式时查阅：`typography.conf` HOCON 配置语法、desktop/tablet/mobile 响应式变体、`AppTextStyles` 样式速查表（h1-h3/bodyLarge-Medium-Small/caption1/caption2/button）、`fontFamilyFallback` 的全局注入、直接使用/`AppThemeData`/`copyWith` 三种使用方式、添加新文字样式的完整步骤 |
 
@@ -80,9 +98,10 @@ TinyCast 是基于 Flutter 的跨平台播客客户端（Android / iOS / macOS /
 
 ## 交付前检查
 
-交付代码前**必须**运行以下命令，确认全部通过后方可提交：
+交付代码前**必须**在仓库根目录执行以下命令，确认全部通过后方可提交：
 
 ```bash
+cd apps/desktop
 flutter analyze   # 静态分析，要求零警告
 flutter test       # 全量测试
 ```
@@ -94,6 +113,7 @@ flutter test       # 全量测试
 **命令 1 —— 静态分析**
 
 ```bash
+cd apps/desktop
 flutter analyze
 ```
 
@@ -103,6 +123,7 @@ flutter analyze
 **命令 2 —— 全量测试**
 
 ```bash
+cd apps/desktop
 flutter test
 ```
 

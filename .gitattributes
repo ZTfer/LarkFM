@@ -79,6 +79,6 @@
 .idea/* linguist-generated=true
 
 # 构建输出
-/build/ -text
-/.dart_tool/ -text
-/.pub-cache/ -text
+**/build/ -text
+**/.dart_tool/ -text
+**/.pub-cache/ -text

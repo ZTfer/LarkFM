@@ -2,14 +2,14 @@
 
 ## 调试日志说明
 
-下载流程通过 `lib/core/utils/logger.dart` 的 `Logger` 门面输出日志。日志文本里常见的
+下载流程通过 `apps/desktop/lib/core/utils/logger.dart` 的 `Logger` 门面输出日志。日志文本里常见的
 `[DEBUG]`、`[AUTO-DOWNLOAD]`、`[IMAGE_CACHE]` 等是**消息标签**，不是日志级别；
 真正的级别由 `Logger.debug/info/warning/error` 决定。
 
 ## 文件日志位置与读取方式
 
 除控制台输出外，`Logger` 会把日志追加写入本地文件。文件日志由
-`lib/main.dart` 的 `_initializeApp()` 自动调用 `Logger.initFileLogging()` 开启，
+`apps/desktop/lib/main.dart` 的 `_initializeApp()` 自动调用 `Logger.initFileLogging()` 开启，
 无需手动配置。
 
 ### 位置规则
@@ -63,7 +63,7 @@
 Logger.setMinLevel(LogLevel.debug);
 ```
 
-例如放在 `lib/main.dart` 的 `_initializeApp()` 开头或 `main()` 中，重新运行应用；
+例如放在 `apps/desktop/lib/main.dart` 的 `_initializeApp()` 开头或 `main()` 中，重新运行应用；
 调试结束后移除该行。开启后 debug 级日志会同时进入控制台与文件日志。
 
 ### 读取方式
@@ -354,7 +354,7 @@ grep -R 'File logging initialized' <日志目录>/*.log
 
 ### 方法1：使用 Flutter DevTools
 
-1. 运行应用：`flutter run -d macos`（或 `./run.sh`）
+1. 运行应用：在 `apps/desktop` 下执行 `flutter run -d macos`（或在仓库根目录执行 `./run.sh`）
 2. 如需查看 `[DEBUG]` 细节，先按上文临时开启 `Logger.setMinLevel(LogLevel.debug)`
 3. 打开 DevTools 的 Console
 4. 过滤 `[DEBUG]`、`[AUTO-DOWNLOAD]` 或具体 episode ID
@@ -431,10 +431,10 @@ Application\ Support/com.example.tinycast/audio/
 
 ## 相关文件
 
-- `lib/data/services/audio_download_service.dart` — 下载、队列、暂停/恢复/取消
-- `lib/data/services/file_storage_service.dart` — 目录与文件名生成
-- `lib/data/services/image_cache_service.dart` — 封面图缓存
-- `lib/data/services/cache_cleanup_service.dart` — 缓存清理
-- `lib/presentation/features/search/podcast_search_provider.dart` — 订阅后的自动下载触发
-- `lib/presentation/widgets/molecules/episode_item/episode_control_bar.dart` — 收藏时的下载触发
-- `lib/core/utils/logger.dart` — 日志级别与文件日志
+- `apps/desktop/lib/data/services/audio_download_service.dart` — 下载、队列、暂停/恢复/取消
+- `apps/desktop/lib/data/services/file_storage_service.dart` — 目录与文件名生成
+- `apps/desktop/lib/data/services/image_cache_service.dart` — 封面图缓存
+- `apps/desktop/lib/data/services/cache_cleanup_service.dart` — 缓存清理
+- `apps/desktop/lib/presentation/features/search/podcast_search_provider.dart` — 订阅后的自动下载触发
+- `apps/desktop/lib/presentation/widgets/molecules/episode_item/episode_control_bar.dart` — 收藏时的下载触发
+- `apps/desktop/lib/core/utils/logger.dart` — 日志级别与文件日志

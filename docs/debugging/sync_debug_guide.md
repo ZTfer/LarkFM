@@ -24,7 +24,7 @@
 
 ## ⏰ 同步何时触发
 
-`SyncNotifier`（`lib/presentation/providers/sync_provider.dart`）负责触发：
+`SyncNotifier`（`apps/desktop/lib/presentation/providers/sync_provider.dart`）负责触发：
 
 | 触发点 | 行为 |
 | ------ | ------ |
@@ -246,9 +246,9 @@ Sync failed: Bad state: One or more pull steps failed
 
 ## 🔗 相关文件
 
-- `lib/core/services/sync_service.dart` — 同步核心（拉取 / 推送 / 合并 / 墓碑）
-- `lib/presentation/providers/sync_provider.dart` — 触发时机、周期同步与状态管理
-- `lib/data/datasources/remote_sync_datasource.dart` — Supabase 表读写
-- `lib/core/services/sync_tombstone_store.dart` — 待删除墓碑与推送快照存储
-- `lib/core/services/supabase_service.dart` — 客户端初始化与 `canSync` 前提
-- `lib/core/utils/logger.dart` — 日志工具类
+- `apps/desktop/lib/core/services/sync_service.dart` — 同步核心（拉取 / 推送 / 合并 / 墓碑）
+- `apps/desktop/lib/presentation/providers/sync_provider.dart` — 触发时机、周期同步与状态管理
+- `apps/desktop/lib/data/datasources/remote_sync_datasource.dart` — Supabase 表读写
+- `apps/desktop/lib/core/services/sync_tombstone_store.dart` — 待删除墓碑与推送快照存储
+- `apps/desktop/lib/core/services/supabase_service.dart` — 客户端初始化与 `canSync` 前提
+- `apps/desktop/lib/core/utils/logger.dart` — 日志工具类

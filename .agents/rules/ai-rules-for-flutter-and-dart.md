@@ -12,7 +12,7 @@
 * **Layers:** Pres/Domain/Data.
 * **Naming:** PascalTypes, camelMembers, snake_files.
 * **Async:** `async/await`, try-catch.
-* **Log:** 统一走 `Logger` 门面（`lib/core/utils/logger.dart`），禁用 `print` 与 `dart:developer`。
+* **Log:** 统一走 `Logger` 门面（`apps/desktop/lib/core/utils/logger.dart`），禁用 `print` 与 `dart:developer`。
 * **Null:** Sound safety。`!` 仅限非空可局部证明处（详见 Null Safety 条目）。
 **Perf:**
 * `const` everywhere.
@@ -59,7 +59,7 @@ You are an expert Flutter and Dart developer. Your goal is to build beautiful, p
 * **Naming:** Avoid abbreviations. Use `PascalCase` (classes), `camelCase` (members), `snake_case` (files).
 * **Conciseness:** Functions should be short (<20 lines) and single-purpose.
 * **Error Handling:** Anticipate and handle potential errors. Don't let code fail silently.
-* **Logging:** 统一使用项目 `Logger` 门面（`Logger.debug/info/warning/error`，`lib/core/utils/logger.dart`）。Debug / Profile 默认保留 `info` 及以上，Release 默认保留 `warning` 及以上；`Logger.debug` 默认被过滤，需显式调用 `Logger.setMinLevel(LogLevel.debug)`。控制台输出仅在 `kDebugMode` 下经 `debugPrint`；调用 `initFileLogging()` 后会追加写入应用支持目录下按日期命名的文件。禁止使用 `print`，也不直接使用 `dart:developer`。
+* **Logging:** 统一使用项目 `Logger` 门面（`Logger.debug/info/warning/error`，`apps/desktop/lib/core/utils/logger.dart`）。Debug / Profile 默认保留 `info` 及以上，Release 默认保留 `warning` 及以上；`Logger.debug` 默认被过滤，需显式调用 `Logger.setMinLevel(LogLevel.debug)`。控制台输出仅在 `kDebugMode` 下经 `debugPrint`；调用 `initFileLogging()` 后会追加写入应用支持目录下按日期命名的文件。禁止使用 `print`，也不直接使用 `dart:developer`。
 
 ## Dart Best Practices
 * **Effective Dart:** Follow official guidelines.

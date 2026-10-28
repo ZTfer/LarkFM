@@ -1,8 +1,8 @@
 # 字体排版使用指南
 
-TinyCast 的文字样式定义在 `assets/themes/typography.conf`，由 `ThemeLoader`
+TinyCast 的文字样式定义在 `apps/desktop/assets/themes/typography.conf`，由 `ThemeLoader`
 在启动时展平为 `TextStyle` 并缓存，UI 通过 `AppThemeData` 读取。
-`lib/core/theme/app_text_styles.dart` 中的 `AppTextStyles` 是硬编码兜底，
+`apps/desktop/lib/core/theme/app_text_styles.dart` 中的 `AppTextStyles` 是硬编码兜底，
 同时提供全局字体 fallback 列表。
 
 ---
@@ -229,7 +229,7 @@ Text(
              : AppTextStyles.captionDark);
    ```
 
-4. 运行 `flutter test test/core/theme/`，并在亮 / 暗模式和不同平台变体下检查效果。
+4. 运行 `(cd apps/desktop && flutter test test/core/theme/)`，并在亮 / 暗模式和不同平台变体下检查效果。
 
 key 命名约定：HOCON key 全小写，`AppThemeData` getter 使用驼峰；
 如果新 key 带响应式变体，`_widgetTextStyle` 会依次尝试

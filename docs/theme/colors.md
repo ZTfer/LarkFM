@@ -1,8 +1,8 @@
 # 颜色系统使用指南
 
-TinyCast 的颜色定义在 `assets/themes/colors.conf`，默认由 `ThemeLoader` 在启动时
+TinyCast 的颜色定义在 `apps/desktop/assets/themes/colors.conf`，默认由 `ThemeLoader` 在启动时
 解析成 `AppThemeConfig`，再通过 `AppThemeData` 暴露给 UI。
-`lib/core/theme/app_colors.dart` 中的 `AppColors` 是硬编码兜底，不是主数据源。
+`apps/desktop/lib/core/theme/app_colors.dart` 中的 `AppColors` 是硬编码兜底，不是主数据源。
 
 ---
 
@@ -104,7 +104,7 @@ getter，目前只在 `styles.conf` 内部通过 `${palettes...}` 引用（例�
 
 ### 2.2 AppColors（兜底常量）
 
-`lib/core/theme/app_colors.dart` 定义 `const Color` 常量，仅在以下情况生效：
+`apps/desktop/lib/core/theme/app_colors.dart` 定义 `const Color` 常量，仅在以下情况生效：
 
 - `ThemeSource.useHardcoded` 被改为 `true`；
 - `colors.conf` 预加载失败，`ThemeLoader` 回退到编译时常量。
@@ -192,14 +192,14 @@ static const Color brandPrimary = Color(0xFF6200EE);
 
 按顺序修改：
 
-1. `assets/themes/colors.conf`：添加颜色对；
-2. `lib/core/theme/app_theme_config.dart`：加字段，并在 `fromJsonWithMode`、
+1. `apps/desktop/assets/themes/colors.conf`：添加颜色对；
+2. `apps/desktop/lib/core/theme/app_theme_config.dart`：加字段，并在 `fromJsonWithMode`、
    `copyWith` 中补上解析和拷贝；
-3. `lib/core/theme/theme_data.dart`：在 `AppThemeData` 中加 getter，
+3. `apps/desktop/lib/core/theme/theme_data.dart`：在 `AppThemeData` 中加 getter，
    HOCON 分支读 `_config`，硬编码分支读 `AppColors`；
-4. `lib/core/theme/app_colors.dart`：加 `Light` / `Dark` 兜底常量，
+4. `apps/desktop/lib/core/theme/app_colors.dart`：加 `Light` / `Dark` 兜底常量，
    保证 `useHardcoded == true` 和加载失败时仍可用；
-5. 运行 `flutter test test/core/theme/`，并在亮 / 暗两种模式下各看一次效果。
+5. 运行 `(cd apps/desktop && flutter test test/core/theme/)`，并在亮 / 暗两种模式下各看一次效果。
 
 `AppThemeConfig.fromJson` 只读取 `light` 值，实际应用走的是
 `fromJsonWithMode`；新增字段时两个工厂都要改，否则某个入口会取不到颜色。

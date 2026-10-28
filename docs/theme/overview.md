@@ -1,7 +1,7 @@
 # 主题系统概述
 
 TinyCast 不使用 Material 的 `ThemeData`，而是用一套由 HOCON 文件驱动的自定义主题：
-颜色、文字排版和部分 Widget 布局参数写在 `assets/themes/*.conf`，应用启动时由
+颜色、文字排版和部分 Widget 布局参数写在 `apps/desktop/assets/themes/*.conf`，应用启动时由
 `ThemeLoader` 解析并缓存，UI 通过 `AppTheme.fromBrightness(...)` 取得
 `AppThemeData` 后读取具体样式。
 
@@ -9,7 +9,7 @@ TinyCast 不使用 Material 的 `ThemeData`，而是用一套由 HOCON 文件驱
 
 ## 1. 设计原则
 
-- **HOCON 驱动**：颜色、排版和 Widget 样式集中在 `assets/themes/` 下的 `.conf`
+- **HOCON 驱动**：颜色、排版和 Widget 样式集中在 `apps/desktop/assets/themes/` 下的 `.conf`
   文件中，支持注释、`include` 和 `${...}` 引用。
 - **亮色 / 暗色双调色板**：每个颜色同时定义 `light` 和 `dark` 两个值。
 - **启动时预加载**：`main()` 在 `runApp` 前调用 `ThemeLoader.preloadThemeConfigs()`，
@@ -22,7 +22,7 @@ TinyCast 不使用 Material 的 `ThemeData`，而是用一套由 HOCON 文件驱
 
 Material 的 `ThemeData` 绑定了大量项目不需要的组件样式（FAB、SnackBar、Chip 等），
 且颜色语义与本项目的设计系统不一致。自定义主题只暴露项目实际使用的 token，
-避免在 Material 体系里做二次覆盖。应用根组件是 `WidgetsApp`（见 `lib/main.dart`），
+避免在 Material 体系里做二次覆盖。应用根组件是 `WidgetsApp`（见 `apps/desktop/lib/main.dart`），
 不是 `MaterialApp`。
 
 ---
@@ -30,12 +30,12 @@ Material 的 `ThemeData` 绑定了大量项目不需要的组件样式（FAB、S
 ## 2. 文件结构
 
 ```text
-assets/themes/
+apps/desktop/assets/themes/
 ├── colors.conf        # 调色板（light / dark）
 ├── typography.conf    # 文字排版（含 desktop / tablet / mobile 变体）
 └── styles.conf        # 通过 include 合并前两者，定义 Widget / 页面布局样式
 
-lib/core/theme/
+apps/desktop/lib/core/theme/
 ├── app_colors.dart        # 颜色编译时常量（HOCON 不可用时的兜底）
 ├── app_text_styles.dart   # 文字样式常量 + 全局字体 fallback 列表
 ├── app_theme_config.dart  # 一套亮或暗调色板的运行时快照
@@ -45,16 +45,16 @@ lib/core/theme/
 └── theme_source_flag.dart # ThemeSource.useHardcoded 源切换开关
 ```
 
-项目**没有** `lib/core/providers/theme_provider.dart`，也没有 `ThemeNotifier`。
+项目**没有** `apps/desktop/lib/core/providers/theme_provider.dart`，也没有 `ThemeNotifier`。
 主题不经过 Riverpod 管理，不持久化用户选择，也不支持应用内手动切换亮暗模式。
 
 ---
 
 ## 3. 启动流程与数据流
 
-1. `main()` 调用 `_preloadTheme()`（`lib/main.dart`）。
+1. `main()` 调用 `_preloadTheme()`（`apps/desktop/lib/main.dart`）。
 2. 若 `ThemeSource.useHardcoded == true`，打印
-   `ℹ️ 使用硬编码主题常量（lib/core/theme）` 并直接返回。
+   `ℹ️ 使用硬编码主题常量（apps/desktop/lib/core/theme）` 并直接返回。
 3. 否则调用 `ThemeLoader.preloadThemeConfigs()`，解析并缓存：
    - `cachedThemeConfigs`：`light` / `dark` 两套 `AppThemeConfig`，来自
      `colors.conf`；

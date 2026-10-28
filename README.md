@@ -2,11 +2,11 @@
 
 # Tinycast
 
-A cross-platform podcast client built with Flutter, available on Android, iOS, macOS, Windows, and Linux.
+A cross-platform podcast client organized as a monorepo. The current Flutter client lives in [`apps/desktop`](apps/desktop) and targets Windows and Linux, with Android, iOS, and macOS builds kept during the transition. Native clients are scaffolded under [`apps/apple`](apps/apple) and [`apps/android`](apps/android); shared contracts, design tokens, and i18n sources live under `packages/`.
 
 ## Features
 
-- **Subscriptions**: subscribe by RSS URL with episode preview and selection, and import OPML files; subscribed feeds refresh on a configurable schedule.
+- **Subscriptions**: subscribe by RSS URL with episode preview and selection; subscribed feeds refresh on a configurable schedule.
 - **Playback**: background playback and lock-screen controls, 0.5×–2.0× speed, configurable skip durations, continuous play, sleep timer, and a play queue.
 - **Offline downloads**: download individual episodes, batches, or an entire podcast; pause, resume, and cancel downloads, with support for resuming partial downloads; configure automatic download policies and clean up cached files by type, podcast, or retention count.
 - **Library**: local search, favorites, playback history, search history, and downloaded episodes.
@@ -15,21 +15,23 @@ A cross-platform podcast client built with Flutter, available on Android, iOS, m
 
 ## Tech stack
 
-Flutter + Riverpod 3 + Isar. Audio playback uses `just_audio` and `audio_service`, networking uses Dio, and cloud sync is powered by Supabase. Navigation goes through the project's custom `AppRouter`; themes are loaded from `assets/themes/*.conf` at startup.
+Flutter + Riverpod 3 + Isar. Audio playback uses `just_audio` and `audio_service`, networking uses Dio, and cloud sync is powered by Supabase. Navigation goes through the project's custom `AppRouter`; themes are loaded from `apps/desktop/assets/themes/*.conf` at startup.
 
 ## Getting started
 
-Requirements: Flutter with Dart SDK `^3.9.2`.
+Requirements: Flutter with Dart SDK `^3.9.2` (desktop client).
+
+From the repository root:
 
 ```bash
-flutter pub get
-
 # For sign-in / cloud sync: copy the template and fill in your Supabase credentials
 cp .env.example .env
+
+(cd apps/desktop && flutter pub get)
 ./run.sh
 ```
 
-`./run.sh` reads `.env` and passes the values as `--dart-define` arguments. It launches on the current desktop platform by default; pass a platform argument to target iOS or Android:
+`./run.sh` is a root wrapper that delegates to `apps/desktop/run.sh`. It reads `.env` from the repository root and passes the values as `--dart-define` arguments. It launches on the current desktop platform by default; pass a platform argument to target iOS or Android:
 
 ```bash
 ./run.sh ios
@@ -38,33 +40,46 @@ cp .env.example .env
 
 For iOS and Android, the target device comes from `iOS_Device_ID` and `Android_Device_ID` in `.env`. Run `flutter devices` to list available devices.
 
-Running `flutter run` directly does not read `.env`. You can also run `flutter run` without Supabase configured; the app skips cloud service initialization, and local subscriptions, playback, and downloads remain available. See [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md) for details.
+Running `flutter run` directly from `apps/desktop` does not read `.env`. You can also run it without Supabase configured; the app skips cloud service initialization, and local subscriptions, playback, and downloads remain available. See [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md) for details.
 
 ## Project structure
 
 ```text
-lib/
-├── core/           # Routing, theming, auth, sync, refresh scheduling, and logging
-├── data/           # Isar database, data sources, models, repositories, download and RSS services
-├── domain/         # Entities, repository interfaces, and use cases
-├── presentation/   # Pages, shared widgets, and Riverpod providers
-├── main.dart       # App entry point and multi-window bootstrap
+apps/
+├── desktop/          # Flutter client (Windows/Linux; Android/iOS/macOS kept during transition)
+├── apple/            # Native iOS/macOS client (scaffold)
+└── android/          # Native Android client (scaffold)
+packages/
+├── contracts/        # Schema, sync protocol, golden cases, feed fixtures, parity matrix
+├── design/           # HOCON -> Swift/Kotlin/Dart token generator and generated output
+└── i18n/             # Shared string keys and translations (phase 2)
+supabase/             # Schema migrations (config and seed pending)
+docs/                 # Database, sync, downloads, theming, and other guides
+scripts/              # Repository automation
+
+apps/desktop/lib/
+├── core/             # Routing, theming, auth, sync, refresh scheduling, and logging
+├── data/             # Isar database, data sources, models, repositories, download and RSS services
+├── domain/           # Entities, repository interfaces, and use cases
+├── presentation/     # Pages, shared widgets, and Riverpod providers
+├── main.dart         # App entry point and multi-window bootstrap
 ├── multi_window.dart
 └── window_utils.dart
-assets/themes/      # colors.conf / typography.conf / styles.conf
-docs/               # Database, sync, downloads, theming, and other guides
-test/               # Unit, widget, and data source tests
+apps/desktop/assets/themes/  # colors.conf / typography.conf / styles.conf
+apps/desktop/test/           # Unit, widget, and data source tests
 ```
 
-After changing an Isar collection definition, regenerate the model code:
+After changing an Isar collection definition, regenerate the model code from the desktop project:
 
 ```bash
-dart run build_runner build --delete-conflicting-outputs
+(cd apps/desktop && dart run build_runner build --delete-conflicting-outputs)
 ```
 
 ## Documentation
 
 - [AGENTS.md](AGENTS.md): coding conventions, architecture rules, and the full documentation index; the root entry point for developers and AI agents
+- [apps/desktop/README.md](apps/desktop/README.md): desktop client commands and local development notes
+- [apps/apple/README.md](apps/apple/README.md) / [apps/android/README.md](apps/android/README.md): native client scaffolds and planned stack
 - [docs/README.md](docs/README.md): documentation index organized by task
 - [docs/reference/database.md](docs/reference/database.md): Isar collection definitions, relationships, and code generation
 - [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md): Supabase credential setup and initialization troubleshooting
@@ -75,9 +90,10 @@ dart run build_runner build --delete-conflicting-outputs
 
 ## Pre-delivery checks
 
-Before delivering code, **you must** run the following commands and confirm they pass:
+Before delivering code, **you must** run the following commands from the repository root and confirm they pass:
 
 ```bash
+cd apps/desktop
 flutter analyze   # static analysis; zero warnings required
 flutter test      # full test suite
 ```

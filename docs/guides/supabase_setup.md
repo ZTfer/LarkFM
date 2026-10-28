@@ -4,7 +4,7 @@
 
 TinyCast 使用 Supabase 提供用户认证与云同步能力。Supabase 凭据通过**编译时环境变量**（`String.fromEnvironment`）读取，应用运行时不读取 `.env` 文件。
 
-本地开发时，`run.sh` 负责读取 `.env` 并把其中的值转换成 `--dart-define` 参数传给 `flutter run`。因此 `.env` 只是 `run.sh` 的输入格式，不是应用本身的配置机制。
+本地开发时，根目录 `run.sh` 会转发到 `apps/desktop/run.sh`；后者读取仓库根目录的 `.env`，把其中的值转换成 `--dart-define` 参数传给 `flutter run`。因此 `.env` 只是 `run.sh` 的输入格式，不是应用本身的配置机制。
 
 ## 环境变量
 
@@ -61,7 +61,7 @@ TinyCast 使用 Supabase 提供用户认证与云同步能力。Supabase 凭据�
    ./run.sh android  # Android 设备
    ```
 
-   `run.sh` 会先 `source .env`，再执行：
+   `apps/desktop/run.sh` 会先 `source` 仓库根目录的 `.env`，再执行：
 
    ```bash
    flutter run -d "$FLUTTER_DEVICE" \
@@ -74,6 +74,8 @@ TinyCast 使用 Supabase 提供用户认证与云同步能力。Supabase 凭据�
 `run.sh` 依赖 Bash。Windows 请在 Git Bash / WSL 中运行，或改用方式二。
 
 ### 方式二：直接传 `--dart-define`（构建、发布、CI）
+
+以下命令在 `apps/desktop` 下执行：
 
 运行：
 
@@ -125,7 +127,7 @@ factory AppConfig.fromEnvironment() {
 - `SUPABASE_ANON_KEY` 等于默认值 `YOUR_SUPABASE_ANON_KEY`
 - 任一值为空或仅含空白
 
-启动时 `lib/main.dart` 的 `_initializeApp()` 据此决定是否初始化：
+启动时 `apps/desktop/lib/main.dart` 的 `_initializeApp()` 据此决定是否初始化：
 
 | 情况 | 日志 |
 |------|------|
@@ -189,7 +191,7 @@ final client = SupabaseService().client;
 按顺序检查：
 
 1. 是否用 `./run.sh` 启动？直接 `flutter run` 不会读取 `.env`。
-2. `.env` 是否位于仓库根目录，且 `run.sh` 能成功 `source`？
+2. `.env` 是否位于仓库根目录，且根目录 `run.sh` 能成功转发到 `apps/desktop/run.sh` 并读取它？
 3. 两个值是否已替换？模板中的大写占位符会被判定为未配置。
 4. 使用 `--dart-define` 时，变量名大小写是否正确（必须是 `SUPABASE_URL` / `SUPABASE_ANON_KEY`）？
 5. 修改编译参数后是否重新构建？热重载不会更新 `--dart-define`。
@@ -222,13 +224,12 @@ flutter run -d macos \
   --dart-define=SUPABASE_ANON_KEY="$DEV_SUPABASE_ANON_KEY"
 ```
 
-不要修改 `lib/main.dart` 去运行时加载 `.env`；项目没有引入
+不要修改 `apps/desktop/lib/main.dart` 去运行时加载 `.env`；项目没有引入
 `flutter_dotenv`，发布包也不应携带可变的配置文件。
 
 ### Q: 修改 `.env` 后应用仍使用旧配置？
 
-`--dart-define` 是编译期常量。停止应用后重新执行 `./run.sh`（必要时先
-`flutter clean`）再验证。
+`--dart-define` 是编译期常量。停止应用后重新执行 `./run.sh`（必要时先在 `apps/desktop` 下执行 `flutter clean`）再验证。
 
 ### Q: Windows 上 `./run.sh` 无法执行？
 
@@ -239,9 +240,10 @@ flutter run -d macos \
 
 | 文件 | 说明 |
 |------|------|
-| `lib/main.dart` | `AppConfig.fromEnvironment()`、`isPlaceholder` 与启动初始化 |
-| `lib/core/services/supabase_service.dart` | Supabase 客户端初始化、`supabaseClientProvider` |
-| `lib/core/services/secure_local_storage.dart` | Supabase 会话的安全存储与旧数据迁移 |
-| `run.sh` | 本地调试脚本：读取 `.env` 并注入 `--dart-define` |
-| `.env.example` | 本地配置模板（仅占位值） |
-| `pubspec.yaml` | `supabase_flutter`、`flutter_secure_storage` 依赖 |
+| `apps/desktop/lib/main.dart` | `AppConfig.fromEnvironment()`、`isPlaceholder` 与启动初始化 |
+| `apps/desktop/lib/core/services/supabase_service.dart` | Supabase 客户端初始化、`supabaseClientProvider` |
+| `apps/desktop/lib/core/services/secure_local_storage.dart` | Supabase 会话的安全存储与旧数据迁移 |
+| `run.sh` | 仓库根目录转发脚本：把参数交给 `apps/desktop/run.sh` |
+| `apps/desktop/run.sh` | 本地调试脚本：读取仓库根目录 `.env` 并注入 `--dart-define` |
+| `.env.example` | 根目录配置模板（仅占位值） |
+| `apps/desktop/pubspec.yaml` | `supabase_flutter`、`flutter_secure_storage` 依赖 |

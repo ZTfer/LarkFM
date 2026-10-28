@@ -182,6 +182,8 @@ esac
 
 ### 支持的平台
 
+以下命令在 `apps/desktop` 下执行：
+
 | 平台 | 设备标识 | 构建命令 |
 |------|----------|----------|
 | macOS | `macos` | `flutter run -d macos` |

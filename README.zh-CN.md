@@ -2,11 +2,11 @@
 
 # Tinycast
 
-基于 Flutter 的跨平台播客客户端，支持 Android、iOS、macOS、Windows 和 Linux。
+跨平台播客客户端，采用 monorepo 组织。现有 Flutter 客户端位于 [`apps/desktop`](apps/desktop)，定位为 Windows 与 Linux 桌面端，过渡期保留 Android、iOS、macOS 构建目标；原生客户端骨架位于 [`apps/apple`](apps/apple) 与 [`apps/android`](apps/android)，共享契约、设计 token 与文案源位于 `packages/`。
 
 ## 功能特性
 
-- **订阅**：通过 RSS 地址订阅并预览、选择剧集，支持 OPML 文件导入；已订阅播客的 Feed 可按设定间隔定时刷新。
+- **订阅**：通过 RSS 地址订阅并预览、选择剧集；已订阅播客的 Feed 可按设定间隔定时刷新。
 - **播放**：后台播放与锁屏控制，支持 0.5×–2.0× 倍速、自定义快进/快退时长、连续播放、睡眠定时和播放队列。
 - **离线下载**：单集、批量或按播客下载，支持暂停、恢复、取消与断点续传；可配置自动下载策略，并按类型、播客或保留数量清理缓存。
 - **内容管理**：本地内容搜索、收藏、播放历史、搜索历史和已下载列表。
@@ -15,21 +15,23 @@
 
 ## 技术栈
 
-Flutter + Riverpod 3 + Isar。音频播放使用 `just_audio` 与 `audio_service`，网络请求使用 Dio，云同步基于 Supabase。导航统一走项目自定义的 `AppRouter`，主题由 `assets/themes/*.conf` 在启动时加载。
+Flutter + Riverpod 3 + Isar。音频播放使用 `just_audio` 与 `audio_service`，网络请求使用 Dio，云同步基于 Supabase。导航统一走项目自定义的 `AppRouter`，主题由 `apps/desktop/assets/themes/*.conf` 在启动时加载。
 
 ## 快速开始
 
-环境要求：Flutter，Dart SDK `^3.9.2`。
+环境要求：Flutter，Dart SDK `^3.9.2`（桌面客户端）。
+
+在仓库根目录执行：
 
 ```bash
-flutter pub get
-
 # 需要登录 / 云同步时：复制模板并填入 Supabase 凭据
 cp .env.example .env
+
+(cd apps/desktop && flutter pub get)
 ./run.sh
 ```
 
-`./run.sh` 会读取 `.env` 并注入 `--dart-define`，默认在当前桌面平台启动。传入平台参数可改为 iOS 或 Android：
+`./run.sh` 是根目录转发脚本，实际调用 `apps/desktop/run.sh`。它会读取仓库根目录的 `.env` 并注入 `--dart-define`，默认在当前桌面平台启动。传入平台参数可改为 iOS 或 Android：
 
 ```bash
 ./run.sh ios
@@ -38,33 +40,46 @@ cp .env.example .env
 
 iOS / Android 的目标设备取自 `.env` 中的 `iOS_Device_ID` 和 `Android_Device_ID`，可先用 `flutter devices` 查看可用设备。
 
-直接执行 `flutter run` 不会读取 `.env`。不配置 Supabase 时也可以 `flutter run`，应用会跳过云服务初始化，本地订阅、播放与下载功能仍可使用。完整说明见 [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md)。
+在 `apps/desktop` 下直接执行 `flutter run` 不会读取 `.env`。不配置 Supabase 时也可以运行，应用会跳过云服务初始化，本地订阅、播放与下载功能仍可使用。完整说明见 [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md)。
 
 ## 项目结构
 
 ```text
-lib/
-├── core/           # 路由、主题、认证、同步、刷新调度与日志等基础能力
-├── data/           # Isar 数据库、数据源、模型、仓储实现、下载与 RSS 服务
-├── domain/         # 实体、仓储接口与用例
-├── presentation/   # 页面、通用组件与 Riverpod providers
-├── main.dart       # 应用入口与多窗口启动分发
+apps/
+├── desktop/          # Flutter 客户端（Windows/Linux；过渡期保留 Android/iOS/macOS）
+├── apple/            # 原生 iOS/macOS 客户端（骨架）
+└── android/          # 原生 Android 客户端（骨架）
+packages/
+├── contracts/        # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵
+├── design/           # HOCON -> Swift/Kotlin/Dart token 生成器与生成物
+└── i18n/             # 共享文案 key 与翻译源（第二阶段）
+supabase/             # Schema 迁移（config 与 seed 待补）
+docs/                 # 数据库、同步、下载、主题等专题文档
+scripts/              # 仓库自动化脚本
+
+apps/desktop/lib/
+├── core/             # 路由、主题、认证、同步、刷新调度与日志等基础能力
+├── data/             # Isar 数据库、数据源、模型、仓储实现、下载与 RSS 服务
+├── domain/           # 实体、仓储接口与用例
+├── presentation/     # 页面、通用组件与 Riverpod providers
+├── main.dart         # 应用入口与多窗口启动分发
 ├── multi_window.dart
 └── window_utils.dart
-assets/themes/      # colors.conf / typography.conf / styles.conf
-docs/               # 数据库、同步、下载、主题等专题文档
-test/               # 单元测试、Widget 测试与数据源测试
+apps/desktop/assets/themes/  # colors.conf / typography.conf / styles.conf
+apps/desktop/test/           # 单元测试、Widget 测试与数据源测试
 ```
 
-修改 Isar Collection 定义后，需要重新生成代码：
+修改 Isar Collection 定义后，需要在桌面工程中重新生成代码：
 
 ```bash
-dart run build_runner build --delete-conflicting-outputs
+(cd apps/desktop && dart run build_runner build --delete-conflicting-outputs)
 ```
 
 ## 文档
 
 - [AGENTS.md](AGENTS.md)：编码约定、架构规范与完整文档索引，所有开发者和 AI agent 的根级入口
+- [apps/desktop/README.md](apps/desktop/README.md)：桌面客户端命令与本地开发说明
+- [apps/apple/README.md](apps/apple/README.md) / [apps/android/README.md](apps/android/README.md)：原生客户端骨架与计划技术栈
 - [docs/README.md](docs/README.md)：按任务组织的完整文档索引
 - [docs/reference/database.md](docs/reference/database.md)：Isar Collection 定义、关联关系与代码生成
 - [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md)：Supabase 凭据配置与初始化排查
@@ -75,11 +90,12 @@ dart run build_runner build --delete-conflicting-outputs
 
 ## 交付前检查
 
-交付代码前**必须**运行以下命令，确认全部通过后方可提交：
+交付代码前**必须**在仓库根目录执行以下命令（会进入桌面工程），确认全部通过后方可提交：
 
 ```bash
+cd apps/desktop
 flutter analyze   # 静态分析，要求零警告
-flutter test       # 全量测试
+flutter test      # 全量测试
 ```
 
 通过标准（预期输出）：

@@ -35,7 +35,7 @@ TinyCast 的数据库、下载音频和封面图都存放在应用私有目录�
 
 ## 2. iOS
 
-**配置文件**：`ios/Runner/Info.plist`
+**配置文件**：`apps/desktop/ios/Runner/Info.plist`
 
 **当前状态**：不需要文件访问权限。
 
@@ -60,8 +60,8 @@ TinyCast 的数据库、下载音频和封面图都存放在应用私有目录�
 
 **配置文件**：
 
-- `macos/Runner/DebugProfile.entitlements`
-- `macos/Runner/Release.entitlements`
+- `apps/desktop/macos/Runner/DebugProfile.entitlements`
+- `apps/desktop/macos/Runner/Release.entitlements`
 
 **当前状态**：已启用 App Sandbox，联网权限齐全，不需要文件系统全盘权限。
 
@@ -97,7 +97,7 @@ Debug 与 Release 两份文件一致。
 
 ## 4. Android
 
-**配置文件**：`android/app/src/main/AndroidManifest.xml`
+**配置文件**：`apps/desktop/android/app/src/main/AndroidManifest.xml`
 
 **当前状态**：已声明网络、前台播放服务相关权限；没有存储权限。
 

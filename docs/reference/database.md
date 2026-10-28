@@ -12,7 +12,7 @@ TinyCast 使用 **Isar**（`isar_community`）作为本地嵌入式 NoSQL 数据
 | 数据库 | Isar (`isar_community: ^3.3.2`) |
 | 存储引擎 | NoSQL 嵌入式文档数据库 |
 | 数据库文件 | `<ApplicationDocumentsDirectory>/tinycast.isar` |
-| Schema 代码生成 | `build_runner` (`dart run build_runner build`) |
+| Schema 代码生成 | `build_runner`（在 `apps/desktop` 下执行 `dart run build_runner build`） |
 | Inspector | Debug / Profile 启用，Release 关闭 |
 
 `IsarService._currentVersion` 当前为 `1`，仅作为代码内版本标记；`Isar.open`
@@ -21,7 +21,7 @@ TinyCast 使用 **Isar**（`isar_community`）作为本地嵌入式 NoSQL 数据
 ### 1.2 数据库初始化
 
 ```dart
-// lib/data/database/isar_service.dart
+// apps/desktop/lib/data/database/isar_service.dart
 class IsarService {
   static const String _databaseName = 'tinycast';
 
@@ -65,7 +65,7 @@ class IsarService {
 
 ### 2.1 Podcast（播客）
 
-**文件:** `lib/data/models/podcast_model.dart`
+**文件:** `apps/desktop/lib/data/models/podcast_model.dart`
 
 | 字段名 | 类型 | 索引 | 默认值 | 说明 |
 |--------|------|------|--------|------|
@@ -113,7 +113,7 @@ class IsarService {
 
 ### 2.2 Episode（剧集）
 
-**文件:** `lib/data/models/episode_model.dart`
+**文件:** `apps/desktop/lib/data/models/episode_model.dart`
 
 | 字段名 | 类型 | 索引 | 默认值 | 说明 |
 |--------|------|------|--------|------|
@@ -163,7 +163,7 @@ sortByPubDateDesc() / sortByPubDateAsc()
 
 ### 2.3 Favorite（收藏）
 
-**文件:** `lib/data/models/favorite_model.dart`
+**文件:** `apps/desktop/lib/data/models/favorite_model.dart`
 
 | 字段名 | 类型 | 索引 | 默认值 | 说明 |
 |--------|------|------|--------|------|
@@ -180,13 +180,13 @@ sortByPubDateDesc() / sortByPubDateAsc()
 2. `episodeGuid`
 3. `episodeId`（兼容旧数据）
 
-实现位于 `lib/data/datasources/local_favorite_datasource.dart`。
+实现位于 `apps/desktop/lib/data/datasources/local_favorite_datasource.dart`。
 
 ---
 
 ### 2.4 Queue（待播放队列）
 
-**文件:** `lib/data/models/queue_model.dart`
+**文件:** `apps/desktop/lib/data/models/queue_model.dart`
 
 | 字段名 | 类型 | 索引 | 默认值 | 说明 |
 |--------|------|------|--------|------|
@@ -207,7 +207,7 @@ sortByPubDateDesc() / sortByPubDateAsc()
 2. `podcastId` + `episodeGuid`
 3. `episodeId`（兼容旧数据）
 
-实现位于 `lib/data/datasources/local_queue_datasource.dart`。
+实现位于 `apps/desktop/lib/data/datasources/local_queue_datasource.dart`。
 
 **关键查询模式:**
 
@@ -223,7 +223,7 @@ removeFromQueueByPodcast(podcastId, podcastITunesId: ...)
 
 ### 2.5 PlayHistory（播放历史）
 
-**文件:** `lib/data/models/play_history_model.dart`
+**文件:** `apps/desktop/lib/data/models/play_history_model.dart`
 
 | 字段名 | 类型 | 索引 | 默认值 | 说明 |
 |--------|------|------|--------|------|
@@ -259,7 +259,7 @@ enum PlayHistoryStatus { playing, completed, skipped }
 2. `episodeGuid`
 3. `episodeId`（兼容旧数据）
 
-实现位于 `lib/data/repositories/play_history_repository_impl.dart`。
+实现位于 `apps/desktop/lib/data/repositories/play_history_repository_impl.dart`。
 
 **关键查询模式:**
 
@@ -286,7 +286,7 @@ filter()
 
 ### 2.6 SearchHistoryModel（搜索历史）
 
-**文件:** `lib/data/models/search_history_model.dart`
+**文件:** `apps/desktop/lib/data/models/search_history_model.dart`
 
 | 字段名 | 类型 | 索引 | 默认值 | 说明 |
 |--------|------|------|--------|------|
@@ -298,7 +298,7 @@ filter()
 
 ### 2.7 AppSettingsModel（应用设置）
 
-**文件:** `lib/data/models/app_settings_model.dart`
+**文件:** `apps/desktop/lib/data/models/app_settings_model.dart`
 
 单例集合，固定使用 `id = 0`。
 
@@ -490,12 +490,12 @@ Isar 不强制外键约束，以上关系由业务代码维护；删除播客或
 
 | 类型 | 文件路径 | 职责 |
 |------|---------|------|
-| `LocalPodcastDataSource` | `lib/data/datasources/local_podcast_datasource.dart` | 播客与剧集的本地增删查、Feed 刷新时间维护 |
-| `RemotePodcastDataSource` | `lib/data/datasources/remote_podcast_datasource.dart` | RSS / iTunes 远程获取与解析 |
-| `RemoteSyncDataSource` | `lib/data/datasources/remote_sync_datasource.dart` | Supabase 六张同步表的分页读取与分块写入 |
-| `LocalFavoriteDataSource` | `lib/data/datasources/local_favorite_datasource.dart` | 收藏增删查 |
-| `LocalQueueDataSource` | `lib/data/datasources/local_queue_datasource.dart` | 队列增删查 |
-| `PlayHistoryRepositoryImpl` | `lib/data/repositories/play_history_repository_impl.dart` | 播放历史增删查与 fallback 关联 |
+| `LocalPodcastDataSource` | `apps/desktop/lib/data/datasources/local_podcast_datasource.dart` | 播客与剧集的本地增删查、Feed 刷新时间维护 |
+| `RemotePodcastDataSource` | `apps/desktop/lib/data/datasources/remote_podcast_datasource.dart` | RSS / iTunes 远程获取与解析 |
+| `RemoteSyncDataSource` | `apps/desktop/lib/data/datasources/remote_sync_datasource.dart` | Supabase 六张同步表的分页读取与分块写入 |
+| `LocalFavoriteDataSource` | `apps/desktop/lib/data/datasources/local_favorite_datasource.dart` | 收藏增删查 |
+| `LocalQueueDataSource` | `apps/desktop/lib/data/datasources/local_queue_datasource.dart` | 队列增删查 |
+| `PlayHistoryRepositoryImpl` | `apps/desktop/lib/data/repositories/play_history_repository_impl.dart` | 播放历史增删查与 fallback 关联 |
 
 `RemoteSyncDataSource` 使用 `syncPageSize = 1000` 分页读取、`syncUpsertChunkSize = 500`
 分块写入，避免 PostgREST 的默认行数上限截断结果。
@@ -505,6 +505,8 @@ Isar 不强制外键约束，以上关系由业务代码维护；删除播客或
 ## 5. 代码生成
 
 ### 5.1 生成命令
+
+在 `apps/desktop` 下执行：
 
 ```bash
 dart run build_runner build --delete-conflicting-outputs

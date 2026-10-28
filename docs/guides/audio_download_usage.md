@@ -125,9 +125,9 @@ final status = downloadService.getDownloadStatus(episodeId); // 可能为 null
 
 | 触发点 | 位置 | 条件 |
 |--------|------|------|
-| 新订阅播客 | `lib/presentation/features/search/podcast_search_provider.dart` 的 `addPodcast()` → `_handleAutoDownload()` | 设置中的 `autoDownloadPolicy` 不是 `off` |
-| 收藏单集 | `lib/presentation/widgets/molecules/episode_item/episode_control_bar.dart` | 设置中的 `downloadOnFavorite` 为 `true` |
-| 播放完成后的清理 | `lib/presentation/providers/playback_provider.dart` | 设置中的 `removePlayedDownloads` 为 `true`（这是删除，不是下载） |
+| 新订阅播客 | `apps/desktop/lib/presentation/features/search/podcast_search_provider.dart` 的 `addPodcast()` → `_handleAutoDownload()` | 设置中的 `autoDownloadPolicy` 不是 `off` |
+| 收藏单集 | `apps/desktop/lib/presentation/widgets/molecules/episode_item/episode_control_bar.dart` | 设置中的 `downloadOnFavorite` 为 `true` |
+| 播放完成后的清理 | `apps/desktop/lib/presentation/providers/playback_provider.dart` | 设置中的 `removePlayedDownloads` 为 `true`（这是删除，不是下载） |
 
 `autoDownloadPolicy` 的可选值见
 [docs/reference/database.md](../reference/database.md#27-appsettingsmodel应用设置)。按时间范围的策略（`past24h` / `past7d` / `past14d` / `past30d`）会筛选 `pubDate` 晚于截止时间的剧集；`all` 下载全部。

@@ -11,7 +11,7 @@ TinyCast 的设置分为三类：用户可调设置、同步簿记数据、敏�
 
 **唯一主存储**：所有用户可调设置都保存在 Isar 的 `AppSettingsModel` 集合中，
 固定使用单例 `id = 0`，读写统一经过 `SettingsService`
-（`lib/data/services/settings_service.dart`）。
+（`apps/desktop/lib/data/services/settings_service.dart`）。
 
 适用范围：
 
@@ -59,7 +59,7 @@ await SettingsService.instance.setAutoDownloadPolicy(AutoDownloadPolicy.latest3)
 ### 敏感凭证 —— flutter_secure_storage
 
 Supabase 会话（access token + refresh token）通过 `SecureLocalStorage`
-（`lib/core/services/secure_local_storage.dart`）写入系统安全存储：
+（`apps/desktop/lib/core/services/secure_local_storage.dart`）写入系统安全存储：
 
 ```dart
 final secureStorage = SecureLocalStorage(
@@ -90,7 +90,7 @@ await secureStorage.persistSession(sessionJson);
 `watchSettings()` 会自动推送新值，UI 不需要手动刷新。
 
 ```dart
-// lib/presentation/providers/settings_provider.dart
+// apps/desktop/lib/presentation/providers/settings_provider.dart
 final settingsProvider = AsyncNotifierProvider<SettingsNotifier, AppSettings>(
   SettingsNotifier.new,
 );
@@ -137,7 +137,7 @@ settingsAsync.when(
 
 ## 自动下载策略
 
-Domain 枚举 `AutoDownloadPolicy` 定义在 `lib/domain/entities/app_settings.dart`，
+Domain 枚举 `AutoDownloadPolicy` 定义在 `apps/desktop/lib/domain/entities/app_settings.dart`，
 持久化时映射为 Isar 的 `AutoDownloadPolicyEnum`（同名字符串）。
 
 | 枚举值 | 说明 |
@@ -154,7 +154,7 @@ Domain 枚举 `AutoDownloadPolicy` 定义在 `lib/domain/entities/app_settings.d
 | `past30d` | 过去 30 天内发布的剧集 |
 | `all` | 全部剧集 |
 
-执行时机（`lib/presentation/features/search/podcast_search_provider.dart`）：
+执行时机（`apps/desktop/lib/presentation/features/search/podcast_search_provider.dart`）：
 
 - 仅在**新订阅**时触发，已订阅播客不会重复执行；
 - `off` 直接跳过；
@@ -174,4 +174,4 @@ dependencies:
 ```
 
 Isar 使用 `isar_community: ^3.3.2`，设置模型位于
-`lib/data/models/app_settings_model.dart`。
+`apps/desktop/lib/data/models/app_settings_model.dart`。
