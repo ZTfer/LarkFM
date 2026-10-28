@@ -60,3 +60,7 @@ android/app/release
 # Supabase related
 .supabase/
 supabase/.temp/
+
+# Xcode user state
+**/xcuserdata/
+*.xcuserstate
