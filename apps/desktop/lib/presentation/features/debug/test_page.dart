@@ -1,16 +1,16 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/features/queue/queue_empty_page/queue_empty_page.dart';
-import 'package:tinycast/presentation/dialogs/toast/vertical_icon_toast.dart';
+import 'package:larkfm/presentation/features/queue/queue_empty_page/queue_empty_page.dart';
+import 'package:larkfm/presentation/dialogs/toast/vertical_icon_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_search_result/subscribe_search_result_error.dart';
-import 'package:tinycast/presentation/features/settings/cloud_sync_settings/login_widgets/login_button/apple_login_button.dart';
-import 'package:tinycast/presentation/features/search/search_page.dart';
-import 'package:tinycast/presentation/widgets/organisms/mini_player/volume_control_bar/volume_control_bar.dart';
-import 'package:tinycast/core/router/app_router.dart';
-import 'package:tinycast/presentation/widgets/atoms/buttons/primary_button.dart';
-import 'package:tinycast/presentation/features/search/search_input.dart';
-import 'package:tinycast/presentation/widgets/molecules/episode_item/download_status_icon.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_search_result/subscribe_search_result_error.dart';
+import 'package:larkfm/presentation/features/settings/cloud_sync_settings/login_widgets/login_button/apple_login_button.dart';
+import 'package:larkfm/presentation/features/search/search_page.dart';
+import 'package:larkfm/presentation/widgets/organisms/mini_player/volume_control_bar/volume_control_bar.dart';
+import 'package:larkfm/core/router/app_router.dart';
+import 'package:larkfm/presentation/widgets/atoms/buttons/primary_button.dart';
+import 'package:larkfm/presentation/features/search/search_input.dart';
+import 'package:larkfm/presentation/widgets/molecules/episode_item/download_status_icon.dart';
 
 // 用于测试的页面，不用于实际生产，测试写出来的widget样式是否正确的页面，不用于实际生产环境
 class TestPage extends StatefulWidget {

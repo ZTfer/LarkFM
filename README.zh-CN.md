@@ -1,6 +1,6 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# Tinycast
+# LarkFM
 
 跨平台播客客户端，采用 monorepo 组织。现有 Flutter 客户端位于 [`apps/desktop`](apps/desktop)，定位为 Windows 与 Linux 桌面端，过渡期保留 Android、iOS、macOS 构建目标；原生客户端骨架位于 [`apps/apple`](apps/apple) 与 [`apps/android`](apps/android)，共享契约、设计 token 与文案源位于 `packages/`。
 

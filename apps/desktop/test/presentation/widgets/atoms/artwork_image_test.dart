@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/presentation/widgets/atoms/artwork_image/artwork_image.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/widgets/atoms/artwork_image/artwork_image.dart';
 class _TestAssetBundle extends AssetBundle {
   _TestAssetBundle();
 

@@ -24,17 +24,17 @@
 
 | 平台 | 日志目录 |
 |------|----------|
-| macOS（沙盒） | `~/Library/Containers/com.example.tinycast/Data/Library/Application Support/com.example.tinycast/log/` |
+| macOS（沙盒） | `~/Library/Containers/studio.mellowbit.larkfm/Data/Library/Application Support/studio.mellowbit.larkfm/log/` |
 | iOS | 应用沙盒 `Library/Application Support/log/` |
-| Android | `/data/data/com.example.tinycast/files/log/` |
-| Linux | `~/.local/share/tinycast/log/` |
+| Android | `/data/data/studio.mellowbit.larkfm/files/log/` |
+| Linux | `~/.local/share/studio.mellowbit.larkfm/log/` |
 | Windows | `%APPDATA%` 下应用目录中的 `log\` |
 
 打包方式（bundle id、产品名）不同会导致路径差异，最准确的定位方式是应用启动时
 输出的那条 info 日志，其中包含完整文件路径：
 
 ```text
-[INFO] [TinyCast] 📝 [LOGGER] File logging initialized: /Users/<用户名>/Library/Containers/com.example.tinycast/Data/Library/Application Support/com.example.tinycast/log/2026-08-25.log
+[INFO] [LarkFM] 📝 [LOGGER] File logging initialized: /Users/<用户名>/Library/Containers/studio.mellowbit.larkfm/Data/Library/Application Support/studio.mellowbit.larkfm/log/2026-08-25.log
 ```
 
 先记住这条路径，后续的 `tail` / `grep` 命令都以它为准。
@@ -42,7 +42,7 @@
 ### 行格式
 
 ```text
-[2026-08-25T14:30:00.123456] [INFO] [TinyCast] 🔄 [SYNC] Starting sync...
+[2026-08-25T14:30:00.123456] [INFO] [LarkFM] 🔄 [SYNC] Starting sync...
   Error: <异常对象>           ← 仅 error 级别附带
   StackTrace: <堆栈>          ← 仅 error 级别附带
 ```
@@ -72,7 +72,7 @@ Logger.setMinLevel(LogLevel.debug);
 
 ```bash
 # 实时跟随当天日志
-tail -f "$HOME/Library/Containers/com.example.tinycast/Data/Library/Application Support/com.example.tinycast/log/$(date +%F).log"
+tail -f "$HOME/Library/Containers/studio.mellowbit.larkfm/Data/Library/Application Support/studio.mellowbit.larkfm/log/$(date +%F).log"
 
 # 按标签 / 级别检索
 grep '\[AUTO-DOWNLOAD\]' <日志目录>/2026-08-25.log
@@ -279,10 +279,10 @@ grep -R 'File logging initialized' <日志目录>/*.log
 4. macOS 启用沙盒后，路径在容器内：
 
    ```text
-   ~/Library/Containers/com.example.tinycast/Data/Library/Application Support/com.example.tinycast/audio/
+   ~/Library/Containers/studio.mellowbit.larkfm/Data/Library/Application Support/studio.mellowbit.larkfm/audio/
    ```
 
-   不要只看 `~/Library/Application Support/tinycast/audio/`
+   不要只看 `~/Library/Application Support/studio.mellowbit.larkfm/audio/`
 5. 搜索 `🆔 [DEBUG] Audio filename for episode <id>` 可得到该集的确定文件名
 6. 如果日志是 `✅ 文件已存在, 标记完成`，说明复用了一个已有文件（可能是旧命名），
    路径同样以 `downloadedPath` 为准
@@ -369,9 +369,9 @@ flutter run -d macos --verbose
 ### 方法3：手动触发下载
 
 ```dart
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/services/audio_download_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/services/audio_download_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 Future<void> testSingleDownload(int episodeId) async {
   final episode = await IsarService.instance.isar.episodes.get(episodeId);
@@ -403,12 +403,12 @@ void checkQueueStatus() {
 
 ```bash
 # macOS 沙盒容器
-ls -lh ~/Library/Containers/com.example.tinycast/Data/Library/\
-Application\ Support/com.example.tinycast/audio/
+ls -lh ~/Library/Containers/studio.mellowbit.larkfm/Data/Library/\
+Application\ Support/studio.mellowbit.larkfm/audio/
 
 # 或者打开 Finder
-open ~/Library/Containers/com.example.tinycast/Data/Library/\
-Application\ Support/com.example.tinycast/audio/
+open ~/Library/Containers/studio.mellowbit.larkfm/Data/Library/\
+Application\ Support/studio.mellowbit.larkfm/audio/
 ```
 
 ## 性能与状态监控

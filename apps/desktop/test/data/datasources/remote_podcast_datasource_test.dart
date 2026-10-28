@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/datasources/local_podcast_datasource.dart';
-import 'package:tinycast/data/datasources/remote_podcast_datasource.dart';
-import 'package:tinycast/data/models/podcast_model.dart' as model;
-import 'package:tinycast/data/services/itunes_search_service.dart';
-import 'package:tinycast/data/services/rss_parser_service.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/datasources/local_podcast_datasource.dart';
+import 'package:larkfm/data/datasources/remote_podcast_datasource.dart';
+import 'package:larkfm/data/models/podcast_model.dart' as model;
+import 'package:larkfm/data/services/itunes_search_service.dart';
+import 'package:larkfm/data/services/rss_parser_service.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
 
 import '../../helpers/isar_test_env.dart';
 

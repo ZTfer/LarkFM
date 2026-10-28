@@ -1,8 +1,8 @@
 # ============================================================================
-# TinyCast - 播客应用
+# LarkFM - 播客应用
 # ============================================================================
-name: tinycast
-description: "A Tiny Podcast App."
+name: larkfm
+description: "LarkFM podcast client."
 publish_to: "none"
 
 # 版本号: 主版本号.次版本号.修订号+构建号

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:tinycast/presentation/features/settings/settings_tab/settings_tab_button.dart';
+import 'package:larkfm/presentation/features/settings/settings_tab/settings_tab_button.dart';
 
 class SettingsTab extends StatelessWidget {
   final String currentPage;

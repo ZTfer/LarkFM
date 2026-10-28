@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/presentation/features/queue/queue_empty_page/queue_empty_control_bar/queue_empty_button.dart';
+import 'package:larkfm/presentation/features/queue/queue_empty_page/queue_empty_control_bar/queue_empty_button.dart';
 
 class QueueEmptyControlBar extends StatelessWidget {
   const QueueEmptyControlBar({super.key});

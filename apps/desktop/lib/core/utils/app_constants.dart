@@ -1,6 +1,6 @@
 /// 应用级常量
 ///
-/// 此类包含 TinyCast 应用中使用的所有常量值，
+/// 此类包含 LarkFM 应用中使用的所有常量值，
 /// 包括应用元数据、超时设置、分页设置、格式、存储键、
 /// 路径、语言设置和播放选项。
 class AppConstants {
@@ -8,7 +8,7 @@ class AppConstants {
   AppConstants._();
 
   /// 应用名称
-  static const String appName = 'TinyCast';
+  static const String appName = 'LarkFM';
 
   /// 当前应用版本
   static const String appVersion = '1.0.0';

@@ -4,10 +4,10 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/data/services/audio_download_service.dart';
-import 'package:tinycast/data/services/file_storage_service.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/data/services/audio_download_service.dart';
+import 'package:larkfm/data/services/file_storage_service.dart';
 
 import '../../helpers/isar_test_env.dart';
 
@@ -70,7 +70,7 @@ void main() {
 
   setUp(() async {
     env = await IsarTestEnv.open();
-    rootDir = await Directory.systemTemp.createTemp('tinycast_download_test');
+    rootDir = await Directory.systemTemp.createTemp('larkfm_download_test');
     supportDir = Directory('${rootDir.path}/support')
       ..createSync(recursive: true);
     tempDir = Directory('${rootDir.path}/tmp')..createSync(recursive: true);

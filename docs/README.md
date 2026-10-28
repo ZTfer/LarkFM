@@ -1,6 +1,6 @@
-# TinyCast 文档索引
+# LarkFM 文档索引
 
-本目录存放 TinyCast 的领域文档与专题手册。根级 [AGENTS.md](../AGENTS.md) 是开发约定与 AI agent 的入口；本文件只负责文档导航。
+本目录存放 LarkFM 的领域文档与专题手册。根级 [AGENTS.md](../AGENTS.md) 是开发约定与 AI agent 的入口；本文件只负责文档导航。
 
 ## 按任务查找
 

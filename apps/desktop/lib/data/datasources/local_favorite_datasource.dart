@@ -1,10 +1,10 @@
 import 'package:isar_community/isar.dart';
-import 'package:tinycast/core/services/sync_delete_recorder.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/favorite_model.dart';
+import 'package:larkfm/core/services/sync_delete_recorder.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/favorite_model.dart';
 
 class LocalFavoriteDataSource {
   final IsarService _isarService;

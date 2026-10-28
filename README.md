@@ -1,6 +1,6 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# Tinycast
+# LarkFM
 
 A cross-platform podcast client organized as a monorepo. The current Flutter client lives in [`apps/desktop`](apps/desktop) and targets Windows and Linux, with Android, iOS, and macOS builds kept during the transition. Native clients are scaffolded under [`apps/apple`](apps/apple) and [`apps/android`](apps/android); shared contracts, design tokens, and i18n sources live under `packages/`.
 

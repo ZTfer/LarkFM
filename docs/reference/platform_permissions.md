@@ -1,6 +1,6 @@
 # 平台文件与权限配置说明
 
-TinyCast 的数据库、下载音频和封面图都存放在应用私有目录中，通过
+LarkFM 的数据库、下载音频和封面图都存放在应用私有目录中，通过
 `path_provider` 获取；不需要全局存储权限。但音频播放、网络请求和桌面沙盒仍依赖
 各平台的权限与 Entitlements 配置。
 
@@ -23,10 +23,10 @@ TinyCast 的数据库、下载音频和封面图都存放在应用私有目录�
 各平台的实际根路径：
 
 - **iOS**：应用沙盒内的 `Library/Application Support/` 与 `Documents/`；
-- **macOS（沙盒）**：`~/Library/Containers/com.example.tinycast/Data/Library/Application Support/com.example.tinycast/`
+- **macOS（沙盒）**：`~/Library/Containers/studio.mellowbit.larkfm/Data/Library/Application Support/studio.mellowbit.larkfm/`
   与 `.../Data/Documents/`；
-- **Android**：`/data/data/com.example.tinycast/` 下的私有目录；
-- **Linux**：`~/.local/share/tinycast/`；
+- **Android**：`/data/data/studio.mellowbit.larkfm/` 下的私有目录；
+- **Linux**：`~/.local/share/studio.mellowbit.larkfm/`；
 - **Windows**：`%APPDATA%` 下的应用目录。
 
 具体路径以启动日志和 `path_provider` 返回值为准，不同打包方式可能略有差异。
@@ -117,7 +117,7 @@ Debug 与 Release 两份文件一致。
 - `io.supabase.tinycast://login-callback`：Supabase 登录回调的 deep link。
 
 没有 `READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE`，因为音频和数据库都写入
-应用私有目录（`/data/data/com.example.tinycast/`），不需要这些权限。
+应用私有目录（`/data/data/studio.mellowbit.larkfm/`），不需要这些权限。
 
 如果将来要保存到公共音乐目录或读取外部文件，优先使用 Storage Access Framework
 （`ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`），而不是申请广泛存储权限；
@@ -131,7 +131,7 @@ Debug 与 Release 两份文件一致。
 
 **当前状态**：不需要额外配置。
 
-- `getApplicationSupportDirectory()` 返回 `~/.local/share/tinycast/`；
+- `getApplicationSupportDirectory()` 返回 `~/.local/share/studio.mellowbit.larkfm/`；
 - 桌面构件的音频播放使用系统音频服务，网络访问不受额外限制；
 - 若将来使用 Snap，需要声明 `home`、`personal-files` 或具体目录的 `removable-media`
   plug；

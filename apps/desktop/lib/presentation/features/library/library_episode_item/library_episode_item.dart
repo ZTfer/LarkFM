@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/presentation/features/library/library_episode_item/library_episode_play_button.dart';
-import 'package:tinycast/presentation/providers/playback_provider.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/presentation/features/library/library_episode_item/library_episode_play_button.dart';
+import 'package:larkfm/presentation/providers/playback_provider.dart';
 
 class LibraryEpisodeItem extends ConsumerWidget {
   final Episode episode;

@@ -1,16 +1,16 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/core/providers/auth_provider.dart';
-import 'package:tinycast/core/services/local_account_data_service.dart';
-import 'package:tinycast/core/services/sync_service.dart';
-import 'package:tinycast/core/services/sync_tombstone_store.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/presentation/providers/queue_provider.dart';
-import 'package:tinycast/presentation/providers/favorite_provider.dart';
-import 'package:tinycast/presentation/providers/favorite_episodes_provider.dart';
-import 'package:tinycast/presentation/providers/unplayed_episodes_provider.dart';
-import 'package:tinycast/presentation/providers/podcast_provider.dart';
-import 'package:tinycast/presentation/providers/play_history_provider.dart';
+import 'package:larkfm/core/providers/auth_provider.dart';
+import 'package:larkfm/core/services/local_account_data_service.dart';
+import 'package:larkfm/core/services/sync_service.dart';
+import 'package:larkfm/core/services/sync_tombstone_store.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/presentation/providers/queue_provider.dart';
+import 'package:larkfm/presentation/providers/favorite_provider.dart';
+import 'package:larkfm/presentation/providers/favorite_episodes_provider.dart';
+import 'package:larkfm/presentation/providers/unplayed_episodes_provider.dart';
+import 'package:larkfm/presentation/providers/podcast_provider.dart';
+import 'package:larkfm/presentation/providers/play_history_provider.dart';
 
 class SyncState {
   final SyncStatus status;

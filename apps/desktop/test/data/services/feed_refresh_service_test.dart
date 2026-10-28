@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tinycast/data/datasources/local_podcast_datasource.dart';
-import 'package:tinycast/data/datasources/remote_podcast_datasource.dart';
-import 'package:tinycast/data/models/episode_model.dart' as episode_model;
-import 'package:tinycast/data/models/podcast_model.dart' as model;
-import 'package:tinycast/data/services/feed_refresh_service.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
+import 'package:larkfm/data/datasources/local_podcast_datasource.dart';
+import 'package:larkfm/data/datasources/remote_podcast_datasource.dart';
+import 'package:larkfm/data/models/episode_model.dart' as episode_model;
+import 'package:larkfm/data/models/podcast_model.dart' as model;
+import 'package:larkfm/data/services/feed_refresh_service.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
 
 class _FakeLocalPodcastDataSource implements LocalPodcastDataSource {
   final Map<int, model.Podcast> podcasts = {};

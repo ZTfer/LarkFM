@@ -1,14 +1,14 @@
 import 'package:isar_community/isar.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/core/utils/itunes_info_dto.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/mappers/podcast_mapper.dart';
-import 'package:tinycast/data/mappers/episode_mapper.dart';
-import 'package:tinycast/data/models/podcast_model.dart' as model;
-import 'package:tinycast/data/models/episode_model.dart' as model;
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/core/utils/itunes_info_dto.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/mappers/podcast_mapper.dart';
+import 'package:larkfm/data/mappers/episode_mapper.dart';
+import 'package:larkfm/data/models/podcast_model.dart' as model;
+import 'package:larkfm/data/models/episode_model.dart' as model;
 
 class LocalPodcastDataSource {
   final IsarService _isarService;

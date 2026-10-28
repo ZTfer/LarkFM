@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/data/models/podcast_model.dart';
-import 'package:tinycast/data/services/image_cache_service.dart';
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/data/models/podcast_model.dart';
+import 'package:larkfm/data/services/image_cache_service.dart';
 
 import '../../helpers/isar_test_env.dart';
 

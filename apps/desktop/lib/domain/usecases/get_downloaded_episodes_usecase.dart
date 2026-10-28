@@ -1,5 +1,5 @@
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/repositories/podcast_repository.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/repositories/podcast_repository.dart';
 
 class GetDownloadedEpisodesUseCase {
   final PodcastRepository _repository;

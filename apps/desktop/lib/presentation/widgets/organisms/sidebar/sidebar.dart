@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/presentation/widgets/organisms/sidebar/sidebar_button.dart';
-import 'package:tinycast/core/router/app_router.dart';
-import 'package:tinycast/core/router/app_routes.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/presentation/widgets/organisms/sidebar/sidebar_button.dart';
+import 'package:larkfm/core/router/app_router.dart';
+import 'package:larkfm/core/router/app_routes.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 class Sidebar extends StatelessWidget {
   final String currentPage;

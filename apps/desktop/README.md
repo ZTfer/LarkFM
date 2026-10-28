@@ -1,4 +1,4 @@
-# TinyCast Desktop（Flutter）
+# LarkFM Desktop（Flutter）
 
 现有 Flutter 客户端，迁移自仓库根目录，长期定位为 Windows / Linux 桌面客户端。过渡期保留 Android / iOS / macOS 构建目标，原生客户端就绪后删除。
 

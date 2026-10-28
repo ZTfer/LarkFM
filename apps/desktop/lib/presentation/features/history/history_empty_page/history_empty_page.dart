@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/features/history/history_empty_page/history_empty_info.dart';
+import 'package:larkfm/presentation/features/history/history_empty_page/history_empty_info.dart';
 
 class HistoryEmptyPage extends StatelessWidget {
   const HistoryEmptyPage({super.key});

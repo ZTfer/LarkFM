@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/core/theme/app_theme.dart';
-import 'package:tinycast/core/utils/html_tag_remove_utils.dart';
-import 'package:tinycast/core/utils/time_formatter.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/presentation/widgets/molecules/episode_item/episode_control_bar.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
+import 'package:larkfm/core/utils/html_tag_remove_utils.dart';
+import 'package:larkfm/core/utils/time_formatter.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/presentation/widgets/molecules/episode_item/episode_control_bar.dart';
 
 /// Queue 节目信息组件
 ///

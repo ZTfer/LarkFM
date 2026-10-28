@@ -32,7 +32,7 @@ fi
 case "$INPUT_DEVICE" in
   ios)
     FLUTTER_DEVICE="${iOS_Device_ID:-iphone}"
-    echo "🚀 启动 TinyCast iOS 调试..."
+    echo "🚀 启动 LarkFM iOS 调试..."
     ;;
   android)
     FLUTTER_DEVICE="${Android_Device_ID}"
@@ -41,7 +41,7 @@ case "$INPUT_DEVICE" in
       echo "📋 请修改 .env 文件中的 Android_Device_ID 字段"
       exit 1
     fi
-    echo "🚀 启动 TinyCast Android 调试 (设备ID: $FLUTTER_DEVICE)..."
+    echo "🚀 启动 LarkFM Android 调试 (设备ID: $FLUTTER_DEVICE)..."
     ;;
   *)
     # 默认行为：检测操作系统并选择对应的桌面平台
@@ -49,15 +49,15 @@ case "$INPUT_DEVICE" in
     case "$OS_TYPE" in
       Darwin)
         FLUTTER_DEVICE="macos"
-        echo "🚀 启动 TinyCast macOS 调试..."
+        echo "🚀 启动 LarkFM macOS 调试..."
         ;;
       Linux)
         FLUTTER_DEVICE="linux"
-        echo "🚀 启动 TinyCast Linux 调试..."
+        echo "🚀 启动 LarkFM Linux 调试..."
         ;;
       MINGW*|MSYS*|CYGWIN*)
         FLUTTER_DEVICE="windows"
-        echo "🚀 启动 TinyCast Windows 调试..."
+        echo "🚀 启动 LarkFM Windows 调试..."
         ;;
       *)
         echo "❌ 不支持的操作系统: $OS_TYPE"

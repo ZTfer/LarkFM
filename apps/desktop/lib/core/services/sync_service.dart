@@ -1,17 +1,17 @@
 import 'package:isar_community/isar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/core/services/supabase_service.dart';
-import 'package:tinycast/core/services/sync_mappers.dart';
-import 'package:tinycast/core/services/sync_tombstone_store.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/datasources/remote_sync_datasource.dart';
-import 'package:tinycast/data/models/podcast_model.dart';
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/data/models/play_history_model.dart';
-import 'package:tinycast/data/models/favorite_model.dart';
-import 'package:tinycast/data/models/queue_model.dart';
+import 'package:larkfm/core/services/supabase_service.dart';
+import 'package:larkfm/core/services/sync_mappers.dart';
+import 'package:larkfm/core/services/sync_tombstone_store.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/datasources/remote_sync_datasource.dart';
+import 'package:larkfm/data/models/podcast_model.dart';
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/data/models/play_history_model.dart';
+import 'package:larkfm/data/models/favorite_model.dart';
+import 'package:larkfm/data/models/queue_model.dart';
 
 enum SyncStatus { idle, syncing, error }
 

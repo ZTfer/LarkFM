@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/core/services/secure_local_storage.dart';
+import 'package:larkfm/core/services/secure_local_storage.dart';
 
 /// Supabase 客户端服务
 ///

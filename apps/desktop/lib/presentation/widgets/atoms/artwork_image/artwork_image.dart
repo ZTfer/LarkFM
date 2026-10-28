@@ -2,11 +2,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:tinycast/domain/entities/episode.dart' as domain;
-import 'package:tinycast/domain/entities/podcast.dart' as domain_podcast;
-import 'package:tinycast/data/services/file_storage_service.dart';
-import 'package:tinycast/data/services/image_cache_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/domain/entities/episode.dart' as domain;
+import 'package:larkfm/domain/entities/podcast.dart' as domain_podcast;
+import 'package:larkfm/data/services/file_storage_service.dart';
+import 'package:larkfm/data/services/image_cache_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 class ArtworkImage extends StatefulWidget {
   static const String _placeholderAsset = 'assets/images/image_placeholder.svg';

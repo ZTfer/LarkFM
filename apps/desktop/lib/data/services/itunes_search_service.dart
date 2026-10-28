@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart' as dio;
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/core/utils/app_constants.dart';
-import 'package:tinycast/core/utils/network_error_handler.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/core/utils/app_constants.dart';
+import 'package:larkfm/core/utils/network_error_handler.dart';
 
 /// iTunes 播客搜索结果
 ///
@@ -154,7 +154,7 @@ class ITunesSearchService {
           options: dio.Options(
             headers: {
               'Accept': 'application/json',
-              'User-Agent': 'TinyCast/${AppConstants.appVersion}',
+              'User-Agent': 'LarkFM/${AppConstants.appVersion}',
             },
           ),
         );
@@ -248,7 +248,7 @@ class ITunesSearchService {
           options: dio.Options(
             headers: {
               'Accept': 'application/json',
-              'User-Agent': 'TinyCast/${AppConstants.appVersion}',
+              'User-Agent': 'LarkFM/${AppConstants.appVersion}',
             },
           ),
         );

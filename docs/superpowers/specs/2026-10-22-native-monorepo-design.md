@@ -1,4 +1,4 @@
-# TinyCast 原生多客户端 Monorepo 重构设计
+# LarkFM 原生多客户端 Monorepo 重构设计
 
 - 状态：待评审
 - 日期：2026-10-22
@@ -71,15 +71,15 @@
 ### 2.1 仓库布局
 
 ```text
-tinycast/
+larkfm/
 ├── apps/
 │   ├── apple/
-│   │   ├── TinyCast.xcworkspace
-│   │   ├── TinyCastApp/              # iOS 与 macOS 应用 target
+│   │   ├── LarkFM.xcworkspace
+│   │   ├── LarkFMApp/              # iOS 与 macOS 应用 target
 │   │   └── Packages/
-│   │       ├── TinyCastKit/          # 领域、用例、同步引擎、RSS 解析、远端 API
-│   │       ├── TinyCastData/         # GRDB、迁移、文件存储、Keychain
-│   │       └── TinyCastDesign/       # 生成的 token 与共享 SwiftUI 组件
+│   │       ├── LarkFMKit/          # 领域、用例、同步引擎、RSS 解析、远端 API
+│   │       ├── LarkFMData/         # GRDB、迁移、文件存储、Keychain
+│   │       └── LarkFMDesign/       # 生成的 token 与共享 SwiftUI 组件
 │   ├── android/
 │   │   ├── app/
 │   │   ├── core/                     # model、data、network、database
@@ -199,7 +199,7 @@ P0 的第一项硬任务是把远端 schema 落进仓库。当前仓库没有任
   - `episodes` 推送要求 `guid` 非空，并且所属播客已经有云端 ID；`podcast_id` 由本地播客的云端 ID 解析得到。
   - `playback_history`、`favorites`、`queue_items` 推送要求关联剧集已经有云端 ID。
   - 推送返回的行必须用于回写本地云端 ID；分块推送时每块都要回写，避免尾部记录丢失映射。
-- 协议版本：客户端在每个同步请求上带 `X-TinyCast-Sync-Protocol: 1`。v1 不要求服务端强制校验；破坏性变更必须升级到 v2，并通过新表、新列或服务端网关实现，不得原地改变 v1 语义。
+- 协议版本：客户端在每个同步请求上带 `X-LarkFM-Sync-Protocol: 1`。v1 不要求服务端强制校验；破坏性变更必须升级到 v2，并通过新表、新列或服务端网关实现，不得原地改变 v1 语义。
 
 ### 3.3 同步协议 v1
 
@@ -405,7 +405,7 @@ P0 的第一项硬任务是把远端 schema 落进仓库。当前仓库没有任
 
 - v1 是冻结协议。新增可选字段属于兼容变更；改变字段含义、删除字段、改变合并规则、改变删除语义都属于破坏性变更。
 - 破坏性变更升级到 v2，通过新表、新列或服务端网关实现；旧客户端继续按 v1 读写，不得被新客户端破坏。
-- 客户端在每个同步请求带 `X-TinyCast-Sync-Protocol: 1`。服务端强制校验需要 Edge Function 或网关；v1 先记录和观测，P1 视情况增加服务端 gate。
+- 客户端在每个同步请求带 `X-LarkFM-Sync-Protocol: 1`。服务端强制校验需要 Edge Function 或网关；v1 先记录和观测，P1 视情况增加服务端 gate。
 - 每个客户端的本地数据库有自己的 schema 版本；本地迁移与协议版本独立管理。
 
 #### 3.3.9 相对现状的契约修正
@@ -633,10 +633,10 @@ F2 功能域：
 
 模块划分：
 
-- `TinyCastKit`：领域模型、用例、仓库协议、同步引擎、RSS 解析、Supabase 远端客户端、设置模型。不依赖 UI 和平台框架；第三方依赖限于网络与序列化 SDK，便于单元测试和契约夹具。
-- `TinyCastData`：GRDB 数据库、迁移、DAO、文件存储、Keychain 封装。
-- `TinyCastDesign`：生成的设计 token、共享 SwiftUI 组件、图标与占位资源。
-- `TinyCastApp`：iOS 与 macOS 两个 app target；SwiftUI 页面、导航、应用生命周期；平台服务适配层。
+- `LarkFMKit`：领域模型、用例、仓库协议、同步引擎、RSS 解析、Supabase 远端客户端、设置模型。不依赖 UI 和平台框架；第三方依赖限于网络与序列化 SDK，便于单元测试和契约夹具。
+- `LarkFMData`：GRDB 数据库、迁移、DAO、文件存储、Keychain 封装。
+- `LarkFMDesign`：生成的设计 token、共享 SwiftUI 组件、图标与占位资源。
+- `LarkFMApp`：iOS 与 macOS 两个 app target；SwiftUI 页面、导航、应用生命周期；平台服务适配层。
 
 本地数据库：
 
@@ -913,7 +913,7 @@ P0 动作：
 - Xcode workspace、Swift packages、GRDB、SwiftUI 页面、平台服务。
 - 同步引擎与全部 v1 黄金用例。
 - 播放、后台下载、Feed 刷新、通知、设置。
-- iOS 与 macOS 共享 `TinyCastKit`/`TinyCastData`/`TinyCastDesign`，UI 按平台适配。
+- iOS 与 macOS 共享 `LarkFMKit`/`LarkFMData`/`LarkFMDesign`，UI 按平台适配。
 - CarPlay、小组件、App Intents、Live Activities 放阶段 P4。
 
 退出标准：
@@ -1022,7 +1022,7 @@ Apple job 需要 macOS runner；Android 与桌面的分析与测试可在 Linux 
 - Apple 最低 iOS 17 / macOS 14；Android minSdk 26。相比现状提高下限，评审时最终确认。
 - 传输 DTO 三端手写，不做跨语言代码生成；OpenAPI 快照和 payload 样本作为校验依据。
 - 设计 token 从 HOCON 生成 Swift/Kotlin/Dart 常量；桌面 P3 切换到生成物。
-- 同步协议 v1 冻结；客户端声明 `X-TinyCast-Sync-Protocol: 1`；破坏性变更走 v2。
+- 同步协议 v1 冻结；客户端声明 `X-LarkFM-Sync-Protocol: 1`；破坏性变更走 v2。
 - 增量拉取以服务端 `server_updated_at` 为游标；内容时间只用于合并新旧判断。
 - 推送选择使用本地 `pendingSync` 标记，不依赖本地时钟；拉取合并不置位。
 - `lastSyncTime` 只作同步游标，UI 的“上次同步时间”单独记录本地完成时间。

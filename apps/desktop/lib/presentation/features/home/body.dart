@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/core/theme/app_theme.dart';
-import 'package:tinycast/presentation/widgets/organisms/sidebar/sidebar.dart';
-import 'package:tinycast/presentation/features/downloads/downloads.dart';
-import 'package:tinycast/presentation/features/favorite/favorite.dart';
-import 'package:tinycast/presentation/features/history/history.dart';
-import 'package:tinycast/presentation/features/library/library.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe.dart';
-import 'package:tinycast/presentation/features/debug/test_page.dart';
-import 'package:tinycast/presentation/features/queue/queue.dart';
-import 'package:tinycast/presentation/features/settings/settings.dart';
-import 'package:tinycast/presentation/features/library/podcast_detail/podcast_detail.dart';
-import 'package:tinycast/presentation/features/episode_detail/episode_detail.dart';
-import 'package:tinycast/presentation/providers/navigation_provider.dart';
-import 'package:tinycast/core/router/app_routes.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
+import 'package:larkfm/presentation/widgets/organisms/sidebar/sidebar.dart';
+import 'package:larkfm/presentation/features/downloads/downloads.dart';
+import 'package:larkfm/presentation/features/favorite/favorite.dart';
+import 'package:larkfm/presentation/features/history/history.dart';
+import 'package:larkfm/presentation/features/library/library.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe.dart';
+import 'package:larkfm/presentation/features/debug/test_page.dart';
+import 'package:larkfm/presentation/features/queue/queue.dart';
+import 'package:larkfm/presentation/features/settings/settings.dart';
+import 'package:larkfm/presentation/features/library/podcast_detail/podcast_detail.dart';
+import 'package:larkfm/presentation/features/episode_detail/episode_detail.dart';
+import 'package:larkfm/presentation/providers/navigation_provider.dart';
+import 'package:larkfm/core/router/app_routes.dart';
 
 class Body extends ConsumerWidget {
   const Body({super.key});

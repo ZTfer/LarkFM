@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/core/utils/time_formatter.dart';
-import 'package:tinycast/domain/entities/episode.dart';
+import 'package:larkfm/core/utils/time_formatter.dart';
+import 'package:larkfm/domain/entities/episode.dart';
 
 class EpisodeInfo extends StatelessWidget {
   final Episode? episode;

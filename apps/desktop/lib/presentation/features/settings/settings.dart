@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/features/settings/settings_tab/settings_tab.dart';
-import 'package:tinycast/presentation/features/settings/general_settings/general_settings.dart';
-import 'package:tinycast/presentation/features/settings/play_settings/play_settings.dart';
-import 'package:tinycast/presentation/features/settings/cloud_sync_settings/cloud_sync_settings.dart';
-import 'package:tinycast/presentation/features/settings/cache_settings/cache_settings.dart';
+import 'package:larkfm/presentation/features/settings/settings_tab/settings_tab.dart';
+import 'package:larkfm/presentation/features/settings/general_settings/general_settings.dart';
+import 'package:larkfm/presentation/features/settings/play_settings/play_settings.dart';
+import 'package:larkfm/presentation/features/settings/cloud_sync_settings/cloud_sync_settings.dart';
+import 'package:larkfm/presentation/features/settings/cache_settings/cache_settings.dart';
 
 class Settings extends StatefulWidget {
   const Settings({super.key});

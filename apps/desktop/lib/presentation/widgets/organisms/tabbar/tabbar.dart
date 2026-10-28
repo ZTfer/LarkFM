@@ -1,9 +1,9 @@
 // import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/core/router/app_routes.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/presentation/widgets/organisms/tabbar/tabbar_item.dart';
+import 'package:larkfm/core/router/app_routes.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/presentation/widgets/organisms/tabbar/tabbar_item.dart';
 
 class TabBar extends StatelessWidget {
   final String currentPage;

@@ -1,7 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 /// 安全键值存储的最小接口，便于在测试中替换平台实现。
 abstract interface class SecureKeyValueStore {

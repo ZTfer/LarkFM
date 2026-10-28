@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:tinycast/core/theme/app_colors.dart';
-import 'package:tinycast/core/theme/app_text_styles.dart';
-import 'package:tinycast/core/theme/app_theme_config.dart';
-import 'package:tinycast/core/theme/theme_loader.dart';
+import 'package:larkfm/core/theme/app_colors.dart';
+import 'package:larkfm/core/theme/app_text_styles.dart';
+import 'package:larkfm/core/theme/app_theme_config.dart';
+import 'package:larkfm/core/theme/theme_loader.dart';
 
 enum AppThemeMode { light, dark }
 

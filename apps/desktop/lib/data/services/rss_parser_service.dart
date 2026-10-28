@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'package:dio/dio.dart' as dio;
 import 'package:xml/xml.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/core/utils/app_constants.dart';
-import 'package:tinycast/core/utils/network_error_handler.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/core/utils/app_constants.dart';
+import 'package:larkfm/core/utils/network_error_handler.dart';
 
 /// RSS 解析器服务
 ///
@@ -53,7 +53,7 @@ class RssParserService {
             responseType: dio.ResponseType.plain,
             headers: {
               'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-              'User-Agent': 'TinyCast/${AppConstants.appVersion}',
+              'User-Agent': 'LarkFM/${AppConstants.appVersion}',
             },
           ),
         );

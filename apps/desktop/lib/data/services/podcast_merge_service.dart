@@ -1,5 +1,5 @@
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/data/models/podcast_model.dart' as model;
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/data/models/podcast_model.dart' as model;
 
 class PodcastMergeResult {
   final model.Podcast primary;

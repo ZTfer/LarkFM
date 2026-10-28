@@ -1,6 +1,6 @@
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/feed_refresh_result.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/feed_refresh_result.dart';
 import 'dart:async';
 
 abstract class PodcastRepository {

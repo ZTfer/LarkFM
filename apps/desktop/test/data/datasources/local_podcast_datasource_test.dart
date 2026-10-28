@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tinycast/data/models/episode_model.dart' as model;
+import 'package:larkfm/data/models/episode_model.dart' as model;
 
 void main() {
   group('LocalPodcastDataSource.getUnplayedEpisodes', () {

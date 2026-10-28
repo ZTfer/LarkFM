@@ -1,8 +1,27 @@
 # TinyCast 改名方案
 
 > 日期：2026-10-27  
-> 状态：待评审  
+> 状态：已执行（2026-10-28）  
 > 关联：[原生多客户端 monorepo 重构设计](2026-10-22-native-monorepo-design.md)
+
+## 决定（2026-10-28）
+
+采用 **LarkFM**：
+
+- 包名：`larkfm`
+- 显示名：`LarkFM`
+- Bundle ID：`studio.mellowbit.larkfm`
+
+## 执行记录（2026-10-28）
+
+- 包名与 import：`tinycast` → `larkfm`；`apps/desktop` 内 904 处 `package:tinycast/` 已替换
+- Bundle ID：Android `namespace` / `applicationId`、iOS 与 macOS `PRODUCT_BUNDLE_IDENTIFIER`、RunnerTests 后缀 → `studio.mellowbit.larkfm`
+- 显示名：Android `android:label`、iOS `CFBundleDisplayName` / `CFBundleName`、macOS `PRODUCT_NAME`、Windows 窗口标题与资源、Linux `BINARY_NAME` 与窗口标题、Web title / manifest → `LarkFM`（可执行文件名用 `larkfm`）
+- 代码常量：`AppConstants.appName`、`Logger` 默认标签、User-Agent → `LarkFM`
+- 冻结未改：Isar 数据库名 `tinycast`、SharedPreferences 键 `tinycast_storage` / `tinycast_settings` / `tinycast_cache`、加密盐 `tinycast:audio:`
+- 冻结未改：Supabase deep link `io.supabase.tinycast`（必须与 Supabase 控制台的 redirect URL 保持一致）
+- 未包含：GitHub 仓库改名（需在 GitHub Settings 手动操作）
+- 注意：Bundle ID 变化后 macOS 沙盒容器由 `~/Library/Containers/com.example.tinycast/` 变为 `~/Library/Containers/studio.mellowbit.larkfm/`，旧本地数据不会自动迁移
 
 ## 背景
 
@@ -28,7 +47,7 @@
 
 | 类型 | 位置 | 当前值 | 说明 |
 |------|------|--------|------|
-| **包名** | `pubspec.yaml:4` | `name: tinycast` | 所有 `package:tinycast/...` import 依赖此名 |
+| **包名** | `pubspec.yaml:4` | `name: tinycast` | 所有 `package:larkfm/...` import 依赖此名 |
 | **Bundle ID (Android)** | `android/app/build.gradle.kts:24` | `com.example.tinycast` | 占位符，发布前必须改为真实 reverse-DNS |
 | **Bundle ID (iOS)** | `ios/Runner.xcodeproj/project.pbxproj:490,673,696` | `com.example.tinycast` | 同上 |
 | **Bundle ID (macOS)** | `macos/Runner/Configs/AppInfo.xcconfig:11` | `com.example.tinycast` | 同上 |
@@ -130,7 +149,7 @@
 name: <new-name>
 
 # 全量替换 import
-find lib test integration_test -name "*.dart" -exec sed -i '' 's|package:tinycast/|package:<new-name>/|g' {} +
+find lib test integration_test -name "*.dart" -exec sed -i '' 's|package:larkfm/|package:<new-name>/|g' {} +
 ```
 
 #### 2. Bundle ID（各平台）

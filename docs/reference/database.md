@@ -1,8 +1,8 @@
-# TinyCast 数据库技术文档
+# LarkFM 数据库技术文档
 
 ## 1. 概览
 
-TinyCast 使用 **Isar**（`isar_community`）作为本地嵌入式 NoSQL 数据库，存储播客订阅、
+LarkFM 使用 **Isar**（`isar_community`）作为本地嵌入式 NoSQL 数据库，存储播客订阅、
 剧集、收藏、播放历史、队列和应用设置。Isar 提供类型安全查询、异步 API 和事务支持。
 
 ### 1.1 技术栈

@@ -1,6 +1,6 @@
 # 主题系统概述
 
-TinyCast 不使用 Material 的 `ThemeData`，而是用一套由 HOCON 文件驱动的自定义主题：
+LarkFM 不使用 Material 的 `ThemeData`，而是用一套由 HOCON 文件驱动的自定义主题：
 颜色、文字排版和部分 Widget 布局参数写在 `apps/desktop/assets/themes/*.conf`，应用启动时由
 `ThemeLoader` 解析并缓存，UI 通过 `AppTheme.fromBrightness(...)` 取得
 `AppThemeData` 后读取具体样式。
@@ -137,7 +137,7 @@ apps/desktop/lib/core/theme/
 ## 7. 快速上手
 
 ```dart
-import 'package:tinycast/core/theme/app_theme.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
 
 final theme = AppTheme.fromBrightness(
   MediaQuery.platformBrightnessOf(context),

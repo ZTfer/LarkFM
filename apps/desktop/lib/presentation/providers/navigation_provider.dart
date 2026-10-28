@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/core/router/app_routes.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/core/router/app_routes.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 /// 详情页类型
 enum DetailType {

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/providers/settings_provider.dart';
-import 'package:tinycast/presentation/features/settings/play_settings/skip_time_settings/skip_time_dropdown.dart';
-import 'package:tinycast/presentation/features/settings/widgets/settings_dropdown_button.dart';
-import 'package:tinycast/domain/entities/app_settings.dart';
+import 'package:larkfm/presentation/providers/settings_provider.dart';
+import 'package:larkfm/presentation/features/settings/play_settings/skip_time_settings/skip_time_dropdown.dart';
+import 'package:larkfm/presentation/features/settings/widgets/settings_dropdown_button.dart';
+import 'package:larkfm/domain/entities/app_settings.dart';
 
 /// 快进/快退时间设置组件
 ///

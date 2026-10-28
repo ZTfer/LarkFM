@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/core/theme/app_theme.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/presentation/features/episode_detail/episode_info.dart';
-import 'package:tinycast/presentation/features/episode_detail/show_info.dart';
-import 'package:tinycast/presentation/features/episode_detail/episode_description.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/features/episode_detail/episode_info.dart';
+import 'package:larkfm/presentation/features/episode_detail/show_info.dart';
+import 'package:larkfm/presentation/features/episode_detail/episode_description.dart';
 
 class EpisodeDetail extends StatelessWidget {
   final Episode? episode;

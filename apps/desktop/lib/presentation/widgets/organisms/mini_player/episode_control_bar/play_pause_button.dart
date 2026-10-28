@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:tinycast/core/theme/app_theme.dart';
-import 'package:tinycast/core/theme/theme_data.dart';
-import 'package:tinycast/presentation/providers/playback_provider.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
+import 'package:larkfm/core/theme/theme_data.dart';
+import 'package:larkfm/presentation/providers/playback_provider.dart';
 
 class PlayPauseButton extends ConsumerWidget {
   final VoidCallback onPressed;

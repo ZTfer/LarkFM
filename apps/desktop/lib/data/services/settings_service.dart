@@ -1,9 +1,9 @@
 import 'package:isar_community/isar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/app_settings_model.dart';
-import 'package:tinycast/domain/entities/app_settings.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/app_settings_model.dart';
+import 'package:larkfm/domain/entities/app_settings.dart';
 
 class SettingsService {
   SettingsService._();

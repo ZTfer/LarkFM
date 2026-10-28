@@ -1,5 +1,5 @@
-import 'package:tinycast/domain/entities/search_result.dart';
-import 'package:tinycast/domain/repositories/podcast_repository.dart';
+import 'package:larkfm/domain/entities/search_result.dart';
+import 'package:larkfm/domain/repositories/podcast_repository.dart';
 
 class SearchLocalContentUseCase {
   final PodcastRepository _repository;

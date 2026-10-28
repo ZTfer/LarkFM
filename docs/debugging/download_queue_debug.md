@@ -155,9 +155,9 @@ Logger.setMinLevel(LogLevel.debug);
 ## 手动触发与状态检查
 
 ```dart
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/services/audio_download_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/services/audio_download_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 Future<void> triggerSingleDownload(int episodeId) async {
   final episode = await IsarService.instance.isar.episodes.get(episodeId);
@@ -191,12 +191,12 @@ macOS 沙盒容器：
 
 ```bash
 # 已完成的音频
-ls -lh ~/Library/Containers/com.example.tinycast/Data/Library/\
-Application\ Support/com.example.tinycast/audio/
+ls -lh ~/Library/Containers/studio.mellowbit.larkfm/Data/Library/\
+Application\ Support/studio.mellowbit.larkfm/audio/
 
 # 应用支持目录
-ls -la ~/Library/Containers/com.example.tinycast/Data/Library/\
-Application\ Support/com.example.tinycast/
+ls -la ~/Library/Containers/studio.mellowbit.larkfm/Data/Library/\
+Application\ Support/studio.mellowbit.larkfm/
 
 # 系统临时目录中的未完成分片（路径以日志中的 Temporary Directory 为准）
 ls -la /var/folders/*/*/T/ | grep '\.mp3'

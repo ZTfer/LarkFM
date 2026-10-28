@@ -2,18 +2,18 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:tinycast/core/theme/app_text_styles.dart';
-import 'package:tinycast/core/theme/app_theme.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/presentation/features/settings/settings.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe.dart';
-import 'package:tinycast/presentation/features/episode_detail/episode_detail.dart';
-import 'package:tinycast/presentation/widgets/common/window_controls.dart';
-import 'package:tinycast/core/router/app_router.dart';
+import 'package:larkfm/core/theme/app_text_styles.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/features/settings/settings.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe.dart';
+import 'package:larkfm/presentation/features/episode_detail/episode_detail.dart';
+import 'package:larkfm/presentation/widgets/common/window_controls.dart';
+import 'package:larkfm/core/router/app_router.dart';
 import 'package:window_manager/window_manager.dart';
-import 'package:tinycast/window_utils.dart';
+import 'package:larkfm/window_utils.dart';
 
 /// 窗口参数类
 ///
@@ -319,7 +319,7 @@ Future<void> _initWindow({
 ///
 /// 配置并显示应用的主窗口，使用隐藏标题栏样式
 Future<void> initMainWindow() {
-  return _initWindow(title: 'Tinycast', size: AppTheme.light.mainWindowSize);
+  return _initWindow(title: 'LarkFM', size: AppTheme.light.mainWindowSize);
 }
 
 /// 初始化设置窗口

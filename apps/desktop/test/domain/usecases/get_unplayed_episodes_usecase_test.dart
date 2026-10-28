@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/repositories/podcast_repository.dart';
-import 'package:tinycast/domain/usecases/get_unplayed_episodes_usecase.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/repositories/podcast_repository.dart';
+import 'package:larkfm/domain/usecases/get_unplayed_episodes_usecase.dart';
 
 import 'get_unplayed_episodes_usecase_test.mocks.dart';
 

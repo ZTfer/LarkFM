@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/podcast_model.dart' as model;
-import 'package:tinycast/data/models/episode_model.dart' as model;
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/podcast_model.dart' as model;
+import 'package:larkfm/data/models/episode_model.dart' as model;
+import 'package:larkfm/core/utils/logger.dart';
 
 class DatabaseCleanupPage extends ConsumerWidget {
   const DatabaseCleanupPage({super.key});

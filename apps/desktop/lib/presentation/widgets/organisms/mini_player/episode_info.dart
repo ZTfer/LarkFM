@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/core/theme/app_theme.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/presentation/providers/podcast_provider.dart';
-import 'package:tinycast/presentation/widgets/atoms/artwork_image/artwork_image.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/providers/podcast_provider.dart';
+import 'package:larkfm/presentation/widgets/atoms/artwork_image/artwork_image.dart';
 
 class EpisodeInfo extends ConsumerWidget {
   final String? title;

@@ -1,4 +1,4 @@
-package com.example.tinycast
+package studio.mellowbit.larkfm
 
 import com.ryanheise.audioservice.AudioServiceActivity
 

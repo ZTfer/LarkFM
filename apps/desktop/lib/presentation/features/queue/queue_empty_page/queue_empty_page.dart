@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/features/queue/queue_empty_page/queue_empty_info.dart';
-import 'package:tinycast/presentation/features/queue/queue_empty_page/queue_empty_control_bar/queue_empty_control_bar.dart';
-import 'package:tinycast/presentation/features/queue/queue_empty_page/queue_empty_question_link.dart';
+import 'package:larkfm/presentation/features/queue/queue_empty_page/queue_empty_info.dart';
+import 'package:larkfm/presentation/features/queue/queue_empty_page/queue_empty_control_bar/queue_empty_control_bar.dart';
+import 'package:larkfm/presentation/features/queue/queue_empty_page/queue_empty_question_link.dart';
 
 class QueueEmptyPage extends StatelessWidget {
   const QueueEmptyPage({super.key});

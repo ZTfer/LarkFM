@@ -1,11 +1,11 @@
 {
-    "name": "tinycast",
-    "short_name": "tinycast",
+    "name": "LarkFM",
+    "short_name": "LarkFM",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "LarkFM podcast client.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

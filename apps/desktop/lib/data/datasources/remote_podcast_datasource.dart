@@ -1,15 +1,15 @@
 import 'dart:async';
 import 'package:dio/dio.dart' as dio;
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/core/utils/app_constants.dart';
-import 'package:tinycast/core/utils/html_rss_extractor.dart';
-import 'package:tinycast/core/utils/itunes_info_dto.dart';
-import 'package:tinycast/data/services/rss_parser_service.dart';
-import 'package:tinycast/data/services/itunes_search_service.dart';
-import 'package:tinycast/data/datasources/local_podcast_datasource.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/core/utils/app_constants.dart';
+import 'package:larkfm/core/utils/html_rss_extractor.dart';
+import 'package:larkfm/core/utils/itunes_info_dto.dart';
+import 'package:larkfm/data/services/rss_parser_service.dart';
+import 'package:larkfm/data/services/itunes_search_service.dart';
+import 'package:larkfm/data/datasources/local_podcast_datasource.dart';
 
 class RemotePodcastDataSource {
   final RssParserService _rssParserService;
@@ -92,7 +92,7 @@ class RemotePodcastDataSource {
           responseType: dio.ResponseType.plain,
           headers: {
             'Accept': 'text/html, application/xhtml+xml, application/xml, */*',
-            'User-Agent': 'TinyCast/${AppConstants.appVersion}',
+            'User-Agent': 'LarkFM/${AppConstants.appVersion}',
           },
         ),
       );
@@ -287,7 +287,7 @@ class RemotePodcastDataSource {
         options: dio.Options(
           headers: {
             'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-            'User-Agent': 'TinyCast/${AppConstants.appVersion}',
+            'User-Agent': 'LarkFM/${AppConstants.appVersion}',
           },
         ),
       );

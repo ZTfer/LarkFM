@@ -1,14 +1,14 @@
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tinycast/core/services/sync_service.dart';
-import 'package:tinycast/core/services/sync_tombstone_store.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/data/models/favorite_model.dart';
-import 'package:tinycast/data/models/play_history_model.dart';
-import 'package:tinycast/data/models/podcast_model.dart';
-import 'package:tinycast/data/models/queue_model.dart';
-import 'package:tinycast/data/models/search_history_model.dart';
+import 'package:larkfm/core/services/sync_service.dart';
+import 'package:larkfm/core/services/sync_tombstone_store.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/data/models/favorite_model.dart';
+import 'package:larkfm/data/models/play_history_model.dart';
+import 'package:larkfm/data/models/podcast_model.dart';
+import 'package:larkfm/data/models/queue_model.dart';
+import 'package:larkfm/data/models/search_history_model.dart';
 
 /// 管理账号与本地数据之间的归属关系。
 ///

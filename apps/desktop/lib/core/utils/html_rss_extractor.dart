@@ -1,5 +1,5 @@
 import 'package:html/parser.dart' as html_parser;
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 class HtmlRssExtractor {
   HtmlRssExtractor._();

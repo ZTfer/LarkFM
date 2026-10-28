@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/features/search/search_provider.dart';
-import 'package:tinycast/presentation/providers/navigation_provider.dart';
-import 'package:tinycast/presentation/features/search/search_results/search_results_show/search_results_show_item.dart';
-import 'package:tinycast/presentation/features/search/search_results/search_results_episode/search_results_episode_item.dart';
+import 'package:larkfm/presentation/features/search/search_provider.dart';
+import 'package:larkfm/presentation/providers/navigation_provider.dart';
+import 'package:larkfm/presentation/features/search/search_results/search_results_show/search_results_show_item.dart';
+import 'package:larkfm/presentation/features/search/search_results/search_results_episode/search_results_episode_item.dart';
 
 class SearchResultsList extends ConsumerWidget {
   const SearchResultsList({super.key});

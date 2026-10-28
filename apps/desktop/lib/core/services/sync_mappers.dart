@@ -1,8 +1,8 @@
-import 'package:tinycast/data/models/podcast_model.dart';
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/data/models/play_history_model.dart';
-import 'package:tinycast/data/models/favorite_model.dart';
-import 'package:tinycast/data/models/queue_model.dart';
+import 'package:larkfm/data/models/podcast_model.dart';
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/data/models/play_history_model.dart';
+import 'package:larkfm/data/models/favorite_model.dart';
+import 'package:larkfm/data/models/queue_model.dart';
 
 /// Converts a [Podcast] to a cloud-compatible map.
 ///

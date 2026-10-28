@@ -1,6 +1,6 @@
 # 字体排版使用指南
 
-TinyCast 的文字样式定义在 `apps/desktop/assets/themes/typography.conf`，由 `ThemeLoader`
+LarkFM 的文字样式定义在 `apps/desktop/assets/themes/typography.conf`，由 `ThemeLoader`
 在启动时展平为 `TextStyle` 并缓存，UI 通过 `AppThemeData` 读取。
 `apps/desktop/lib/core/theme/app_text_styles.dart` 中的 `AppTextStyles` 是硬编码兜底，
 同时提供全局字体 fallback 列表。

@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/presentation/widgets/atoms/artwork_image/artwork_image.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/widgets/atoms/artwork_image/artwork_image.dart';
 
 class SubscribeEpisodeInfo extends StatelessWidget {
   final Podcast podcast;

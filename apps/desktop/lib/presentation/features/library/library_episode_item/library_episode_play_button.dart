@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/presentation/providers/playback_provider.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/presentation/providers/playback_provider.dart';
 
 class LibraryEpisodePlayButton extends ConsumerWidget {
   final Episode episode;

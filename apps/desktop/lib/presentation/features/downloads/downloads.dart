@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/widgets/molecules/episode_item/episode_item.dart';
-import 'package:tinycast/presentation/providers/playback_provider.dart';
-import 'package:tinycast/presentation/features/downloads/downloaded_episodes_provider.dart';
-import 'package:tinycast/presentation/providers/podcast_provider.dart';
-import 'package:tinycast/presentation/providers/navigation_provider.dart';
+import 'package:larkfm/presentation/widgets/molecules/episode_item/episode_item.dart';
+import 'package:larkfm/presentation/providers/playback_provider.dart';
+import 'package:larkfm/presentation/features/downloads/downloaded_episodes_provider.dart';
+import 'package:larkfm/presentation/providers/podcast_provider.dart';
+import 'package:larkfm/presentation/providers/navigation_provider.dart';
 
 class Downloads extends ConsumerWidget {
   const Downloads({super.key});

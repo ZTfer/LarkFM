@@ -1,11 +1,11 @@
 import 'package:isar_community/isar.dart';
-import 'package:tinycast/core/services/sync_delete_recorder.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/domain/entities/episode.dart' as domain;
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/queue_model.dart';
-import 'package:tinycast/data/models/episode_model.dart' as model;
+import 'package:larkfm/core/services/sync_delete_recorder.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/domain/entities/episode.dart' as domain;
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/queue_model.dart';
+import 'package:larkfm/data/models/episode_model.dart' as model;
 
 class LocalQueueDataSource {
   final IsarService _isarService;

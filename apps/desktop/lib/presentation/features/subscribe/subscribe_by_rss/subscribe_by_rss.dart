@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_by_rss/rss_input_material.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_search_result/subscribe_search_result.dart';
-import 'package:tinycast/presentation/providers/podcast_provider.dart';
-import 'package:tinycast/presentation/features/search/podcast_search_provider.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_by_rss/rss_input_material.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_search_result/subscribe_search_result.dart';
+import 'package:larkfm/presentation/providers/podcast_provider.dart';
+import 'package:larkfm/presentation/features/search/podcast_search_provider.dart';
 
 class SubscribeByRss extends ConsumerStatefulWidget {
   const SubscribeByRss({super.key});

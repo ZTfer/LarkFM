@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/providers/settings_provider.dart';
-import 'package:tinycast/presentation/widgets/atoms/radio/label_radio.dart';
+import 'package:larkfm/presentation/providers/settings_provider.dart';
+import 'package:larkfm/presentation/widgets/atoms/radio/label_radio.dart';
 
 /// 连续播放设置组件
 ///

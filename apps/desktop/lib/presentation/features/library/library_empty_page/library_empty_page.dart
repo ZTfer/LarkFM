@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/features/library/library_empty_page/library_empty_info.dart';
-import 'package:tinycast/presentation/features/library/library_empty_page/library_empty_control_bar/library_empty_control_bar.dart';
+import 'package:larkfm/presentation/features/library/library_empty_page/library_empty_info.dart';
+import 'package:larkfm/presentation/features/library/library_empty_page/library_empty_control_bar/library_empty_control_bar.dart';
 
 class LibraryEmptyPage extends StatelessWidget {
   final VoidCallback onRssSubscribe;

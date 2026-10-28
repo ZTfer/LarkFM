@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/core/utils/html_tag_remove_utils.dart';
-import 'package:tinycast/presentation/widgets/atoms/artwork_image/artwork_image.dart';
-import 'package:tinycast/presentation/widgets/atoms/buttons/horizontal_more_button.dart';
-import 'package:tinycast/presentation/widgets/organisms/dropdown/library_dropdown.dart';
+import 'package:larkfm/core/utils/html_tag_remove_utils.dart';
+import 'package:larkfm/presentation/widgets/atoms/artwork_image/artwork_image.dart';
+import 'package:larkfm/presentation/widgets/atoms/buttons/horizontal_more_button.dart';
+import 'package:larkfm/presentation/widgets/organisms/dropdown/library_dropdown.dart';
 
 class ShowInfo extends StatelessWidget {
   final String? title;

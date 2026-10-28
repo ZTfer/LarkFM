@@ -1,4 +1,4 @@
-import 'package:tinycast/domain/repositories/podcast_repository.dart';
+import 'package:larkfm/domain/repositories/podcast_repository.dart';
 
 class UnsubscribePodcastUseCase {
   final PodcastRepository _repository;

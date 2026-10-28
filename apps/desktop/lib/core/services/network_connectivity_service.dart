@@ -1,5 +1,5 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 enum NetworkType { wifi, ethernet, cellular, none }
 

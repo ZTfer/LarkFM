@@ -1,8 +1,8 @@
 import 'package:isar_community/isar.dart';
-import 'package:tinycast/domain/entities/search_history.dart';
-import 'package:tinycast/domain/repositories/search_history_repository.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/search_history_model.dart';
+import 'package:larkfm/domain/entities/search_history.dart';
+import 'package:larkfm/domain/repositories/search_history_repository.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/search_history_model.dart';
 
 class SearchHistoryRepositoryImpl implements SearchHistoryRepository {
   /// 搜索历史记录条数上限，超出时淘汰最旧条目

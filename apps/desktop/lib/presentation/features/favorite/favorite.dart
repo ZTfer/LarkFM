@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/features/favorite/favorite_empty_page/favorite_empty_page.dart';
-import 'package:tinycast/presentation/providers/favorite_episodes_provider.dart';
-import 'package:tinycast/presentation/widgets/molecules/episode_item/episode_item.dart';
-import 'package:tinycast/presentation/providers/playback_provider.dart';
-import 'package:tinycast/presentation/providers/podcast_provider.dart';
-import 'package:tinycast/presentation/providers/navigation_provider.dart';
+import 'package:larkfm/presentation/features/favorite/favorite_empty_page/favorite_empty_page.dart';
+import 'package:larkfm/presentation/providers/favorite_episodes_provider.dart';
+import 'package:larkfm/presentation/widgets/molecules/episode_item/episode_item.dart';
+import 'package:larkfm/presentation/providers/playback_provider.dart';
+import 'package:larkfm/presentation/providers/podcast_provider.dart';
+import 'package:larkfm/presentation/providers/navigation_provider.dart';
 
 /// 收藏页面
 ///

@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/widgets/organisms/segmented_control/segmented_control_button.dart';
+import 'package:larkfm/presentation/widgets/organisms/segmented_control/segmented_control_button.dart';
 
 class SegmentedControlSegment {
   final String? label;

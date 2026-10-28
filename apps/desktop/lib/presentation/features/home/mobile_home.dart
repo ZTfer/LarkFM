@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/core/theme/app_theme.dart';
-import 'package:tinycast/presentation/features/home/mobile_body.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
+import 'package:larkfm/presentation/features/home/mobile_body.dart';
 
 class MobileHome extends StatelessWidget {
   const MobileHome({super.key});

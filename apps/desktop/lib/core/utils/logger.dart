@@ -23,7 +23,7 @@ class Logger {
   Logger._();
 
   /// 默认日志标签
-  static const String _defaultTag = 'TinyCast';
+  static const String _defaultTag = 'LarkFM';
 
   /// 最小日志级别：调试模式保留 info，发布模式至少保留 warning 便于排查问题
   static LogLevel _minLevel = kReleaseMode ? LogLevel.warning : LogLevel.info;

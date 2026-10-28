@@ -1,4 +1,4 @@
-# TinyCast Android
+# LarkFM Android
 
 原生 Android 客户端，当前为目录骨架，尚未包含可构建工程。
 

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/presentation/widgets/atoms/dropdown_item/dropdown_item.dart';
-import 'package:tinycast/domain/entities/app_settings.dart';
+import 'package:larkfm/presentation/widgets/atoms/dropdown_item/dropdown_item.dart';
+import 'package:larkfm/domain/entities/app_settings.dart';
 
 /// 自动下载设置下拉菜单
 ///

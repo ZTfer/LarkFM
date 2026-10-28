@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/widgets/atoms/checkbox/label_checkbox.dart';
-import 'package:tinycast/presentation/providers/settings_provider.dart';
-import 'package:tinycast/domain/entities/app_settings.dart';
+import 'package:larkfm/presentation/widgets/atoms/checkbox/label_checkbox.dart';
+import 'package:larkfm/presentation/providers/settings_provider.dart';
+import 'package:larkfm/domain/entities/app_settings.dart';
 
 class RemovePlayedDownloads extends ConsumerWidget {
   const RemovePlayedDownloads({super.key});

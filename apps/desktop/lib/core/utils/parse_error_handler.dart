@@ -1,6 +1,6 @@
 import 'package:xml/xml.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 /// 解析错误处理工具类
 class ParseErrorHandler {

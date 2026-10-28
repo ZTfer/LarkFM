@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/theme/app_colors.dart';
-import 'package:tinycast/core/theme/app_theme_config.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/theme/app_colors.dart';
+import 'package:larkfm/core/theme/app_theme_config.dart';
 
 void _debug(String msg) {
   Logger.debug('[ThemeLoader] $msg');

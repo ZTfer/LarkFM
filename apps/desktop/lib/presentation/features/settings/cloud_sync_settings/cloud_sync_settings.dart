@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/core/providers/auth_provider.dart';
-import 'package:tinycast/core/services/local_account_data_service.dart';
-import 'package:tinycast/core/services/supabase_auth_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/toast_utils.dart';
-import 'package:tinycast/data/services/cache_cleanup_service.dart';
-import 'package:tinycast/presentation/features/settings/cloud_sync_settings/login_widgets/cloud_login_info/cloud_login_info.dart';
-import 'package:tinycast/presentation/features/settings/cloud_sync_settings/login_widgets/login_button/social_login_button_group.dart';
-import 'package:tinycast/presentation/features/settings/cloud_sync_settings/login_widgets/login_success_page.dart';
+import 'package:larkfm/core/providers/auth_provider.dart';
+import 'package:larkfm/core/services/local_account_data_service.dart';
+import 'package:larkfm/core/services/supabase_auth_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/toast_utils.dart';
+import 'package:larkfm/data/services/cache_cleanup_service.dart';
+import 'package:larkfm/presentation/features/settings/cloud_sync_settings/login_widgets/cloud_login_info/cloud_login_info.dart';
+import 'package:larkfm/presentation/features/settings/cloud_sync_settings/login_widgets/login_button/social_login_button_group.dart';
+import 'package:larkfm/presentation/features/settings/cloud_sync_settings/login_widgets/login_success_page.dart';
 
 class CloudSyncSettings extends ConsumerWidget {
   const CloudSyncSettings({super.key});

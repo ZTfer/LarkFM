@@ -1,4 +1,4 @@
-import 'package:tinycast/domain/repositories/search_history_repository.dart';
+import 'package:larkfm/domain/repositories/search_history_repository.dart';
 
 class ClearSearchHistoryUseCase {
   final SearchHistoryRepository _repository;

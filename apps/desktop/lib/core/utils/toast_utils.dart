@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/presentation/dialogs/toast/vertical_icon_toast.dart';
+import 'package:larkfm/presentation/dialogs/toast/vertical_icon_toast.dart';
 
 /// 工具类：提供全局 Toast 提示功能
 ///

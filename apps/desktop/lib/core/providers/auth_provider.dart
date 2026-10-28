@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/core/services/supabase_service.dart';
+import 'package:larkfm/core/services/supabase_service.dart';
 
 final supabaseConfiguredProvider = Provider<bool>((ref) {
   return SupabaseService().isInitialized;

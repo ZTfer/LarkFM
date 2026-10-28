@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/features/search/podcast_search_provider.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/features/search/podcast_search_provider.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
 
 /// 订阅添加按钮组件
 ///

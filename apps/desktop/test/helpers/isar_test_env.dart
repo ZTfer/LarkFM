@@ -2,13 +2,13 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:isar_community/isar.dart';
-import 'package:tinycast/data/models/app_settings_model.dart';
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/data/models/favorite_model.dart';
-import 'package:tinycast/data/models/play_history_model.dart';
-import 'package:tinycast/data/models/podcast_model.dart';
-import 'package:tinycast/data/models/queue_model.dart';
-import 'package:tinycast/data/models/search_history_model.dart';
+import 'package:larkfm/data/models/app_settings_model.dart';
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/data/models/favorite_model.dart';
+import 'package:larkfm/data/models/play_history_model.dart';
+import 'package:larkfm/data/models/podcast_model.dart';
+import 'package:larkfm/data/models/queue_model.dart';
+import 'package:larkfm/data/models/search_history_model.dart';
 
 /// Initializes the Isar core binary for Dart VM tests.
 ///
@@ -73,9 +73,9 @@ class IsarTestEnv {
   final Isar isar;
   final Directory _tempDir;
 
-  /// Opens a fresh database with all TinyCast schemas registered.
+  /// Opens a fresh database with all LarkFM schemas registered.
   static Future<IsarTestEnv> open() async {
-    final tempDir = await Directory.systemTemp.createTemp('tinycast_isar_test');
+    final tempDir = await Directory.systemTemp.createTemp('larkfm_isar_test');
     final isar = await Isar.open(
       [
         PodcastSchema,

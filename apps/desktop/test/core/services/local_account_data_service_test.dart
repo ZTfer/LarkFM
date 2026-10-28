@@ -1,14 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tinycast/core/services/local_account_data_service.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/app_settings_model.dart';
-import 'package:tinycast/data/models/episode_model.dart' as episode_model;
-import 'package:tinycast/data/models/favorite_model.dart';
-import 'package:tinycast/data/models/play_history_model.dart';
-import 'package:tinycast/data/models/podcast_model.dart' as podcast_model;
-import 'package:tinycast/data/models/queue_model.dart';
-import 'package:tinycast/data/models/search_history_model.dart';
+import 'package:larkfm/core/services/local_account_data_service.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/app_settings_model.dart';
+import 'package:larkfm/data/models/episode_model.dart' as episode_model;
+import 'package:larkfm/data/models/favorite_model.dart';
+import 'package:larkfm/data/models/play_history_model.dart';
+import 'package:larkfm/data/models/podcast_model.dart' as podcast_model;
+import 'package:larkfm/data/models/queue_model.dart';
+import 'package:larkfm/data/models/search_history_model.dart';
 
 import '../../helpers/isar_test_env.dart';
 

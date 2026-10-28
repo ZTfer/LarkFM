@@ -4,13 +4,13 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:tinycast/domain/entities/app_settings.dart';
-import 'package:tinycast/domain/entities/episode.dart' as domain;
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/services/settings_service.dart';
-import 'package:tinycast/core/services/play_progress_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/domain/entities/app_settings.dart';
+import 'package:larkfm/domain/entities/episode.dart' as domain;
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/services/settings_service.dart';
+import 'package:larkfm/core/services/play_progress_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 /// 计算媒体通知快进/回退的目标位置，并限制在 [0, duration] 内。
 @visibleForTesting
@@ -135,8 +135,8 @@ class AudioPlayerService {
           SettingsService.instance.loadSettings,
         ),
         config: const AudioServiceConfig(
-          androidNotificationChannelId: 'com.tinycast.app.audio',
-          androidNotificationChannelName: 'Tinycast Audio Playback',
+          androidNotificationChannelId: 'studio.mellowbit.larkfm.audio',
+          androidNotificationChannelName: 'LarkFM Audio Playback',
           androidNotificationOngoing: true,
           androidStopForegroundOnPause: true,
         ),

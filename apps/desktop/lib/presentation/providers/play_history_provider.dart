@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/domain/entities/play_history.dart';
-import 'package:tinycast/domain/repositories/play_history_repository.dart';
-import 'package:tinycast/data/repositories/play_history_repository_impl.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/domain/entities/play_history.dart';
+import 'package:larkfm/domain/repositories/play_history_repository.dart';
+import 'package:larkfm/data/repositories/play_history_repository_impl.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 final playHistoryRepositoryProvider = Provider<PlayHistoryRepository>((ref) {
   return PlayHistoryRepositoryImpl();

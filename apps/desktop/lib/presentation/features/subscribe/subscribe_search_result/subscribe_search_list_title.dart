@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/features/search/podcast_search_provider.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_search_result/batch_add_button.dart';
+import 'package:larkfm/presentation/features/search/podcast_search_provider.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_search_result/batch_add_button.dart';
 
 class SubscribeSearchListTitle extends ConsumerWidget {
   const SubscribeSearchListTitle({super.key});

@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'package:dio/dio.dart' as dio;
-import 'package:tinycast/core/utils/html_rss_extractor.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/core/utils/app_constants.dart';
-import 'package:tinycast/core/utils/network_error_handler.dart';
-import 'package:tinycast/data/services/rss_parser_service.dart';
+import 'package:larkfm/core/utils/html_rss_extractor.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/core/utils/app_constants.dart';
+import 'package:larkfm/core/utils/network_error_handler.dart';
+import 'package:larkfm/data/services/rss_parser_service.dart';
 
 /// 播客搜索服务
 ///
@@ -144,7 +144,7 @@ class PodcastSearchService {
             headers: {
               'Accept':
                   'text/html, application/xhtml+xml, application/xml, */*',
-              'User-Agent': 'TinyCast/${AppConstants.appVersion}',
+              'User-Agent': 'LarkFM/${AppConstants.appVersion}',
             },
           ),
         );

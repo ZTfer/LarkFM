@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/core/services/supabase_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/core/services/supabase_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 /// PostgREST truncates result sets at the server's max-rows (Supabase
 /// defaults to 1000), so list fetches must page explicitly.

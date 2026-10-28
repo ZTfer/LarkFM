@@ -66,7 +66,7 @@ episode.downloadedPath = 'audio/a1b2c3d4-e5f6-4789-abcd-ef0123456789.mp3';
 final fullPath = await fileStorageService.getFullFilePath(
   'audio/a1b2c3d4-e5f6-4789-abcd-ef0123456789.mp3',
 );
-// 结果：/Users/.../Application Support/com.example.tinycast/audio/
+// 结果：/Users/.../Application Support/studio.mellowbit.larkfm/audio/
 //        a1b2c3d4-e5f6-4789-abcd-ef0123456789.mp3
 ```
 
@@ -145,8 +145,8 @@ final fullPath = await fileStorageService.getFullFilePath(
 ### 目录结构
 
 ```text
-/Users/ztfer/Library/Containers/com.example.tinycast/
-└── Data/Library/Application Support/com.example.tinycast/
+/Users/ztfer/Library/Containers/studio.mellowbit.larkfm/
+└── Data/Library/Application Support/studio.mellowbit.larkfm/
     └── audio/
         ├── a1b2c3d4-e5f6-4789-abcd-ef0123456789.mp3 (57 MB)  ← 新格式
         ├── b2c3d4e5-f6a7-4bcd-8f01-234567890abc.mp3 (66 MB)  ← 新格式
@@ -204,8 +204,8 @@ Episode 模型的 `downloadedPath` 字段：
 
 ```bash
 # 列出音频目录中的文件
-ls -lh ~/Library/Containers/com.example.tinycast/Data/Library/\
-Application\ Support/com.example.tinycast/audio/
+ls -lh ~/Library/Containers/studio.mellowbit.larkfm/Data/Library/\
+Application\ Support/studio.mellowbit.larkfm/audio/
 
 # 应该看到类似这样的文件名：
 # a1b2c3d4-e5f6-4789-abcd-ef0123456789.mp3

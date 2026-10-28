@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/widgets/atoms/artwork_image/artwork_image.dart';
+import 'package:larkfm/presentation/widgets/atoms/artwork_image/artwork_image.dart';
 
 class LibraryShowCover extends StatelessWidget {
   final double width;

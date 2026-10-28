@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/features/settings/widgets/settings_dropdown_button.dart';
-import 'package:tinycast/presentation/features/settings/general_settings/auto_download_settings/auto_download_settings_dropdown.dart';
-import 'package:tinycast/presentation/providers/settings_provider.dart';
-import 'package:tinycast/domain/entities/app_settings.dart';
+import 'package:larkfm/presentation/features/settings/widgets/settings_dropdown_button.dart';
+import 'package:larkfm/presentation/features/settings/general_settings/auto_download_settings/auto_download_settings_dropdown.dart';
+import 'package:larkfm/presentation/providers/settings_provider.dart';
+import 'package:larkfm/domain/entities/app_settings.dart';
 
 class AutoDownloadSettings extends ConsumerWidget {
   const AutoDownloadSettings({super.key});

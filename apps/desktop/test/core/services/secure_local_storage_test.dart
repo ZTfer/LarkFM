@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tinycast/core/services/secure_local_storage.dart';
+import 'package:larkfm/core/services/secure_local_storage.dart';
 
 class FakeSecureKeyValueStore implements SecureKeyValueStore {
   final Map<String, String> values = {};

@@ -1,4 +1,4 @@
-import 'package:tinycast/domain/repositories/queue_repository.dart';
+import 'package:larkfm/domain/repositories/queue_repository.dart';
 
 class ClearQueueUseCase {
   final QueueRepository _repository;

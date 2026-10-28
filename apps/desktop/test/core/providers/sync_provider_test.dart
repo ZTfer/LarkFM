@@ -4,12 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/core/providers/auth_provider.dart';
-import 'package:tinycast/presentation/providers/sync_provider.dart';
-import 'package:tinycast/core/services/local_account_data_service.dart';
-import 'package:tinycast/core/services/sync_service.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/models/podcast_model.dart' as podcast_model;
+import 'package:larkfm/core/providers/auth_provider.dart';
+import 'package:larkfm/presentation/providers/sync_provider.dart';
+import 'package:larkfm/core/services/local_account_data_service.dart';
+import 'package:larkfm/core/services/sync_service.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/models/podcast_model.dart' as podcast_model;
 
 import '../../helpers/isar_test_env.dart';
 

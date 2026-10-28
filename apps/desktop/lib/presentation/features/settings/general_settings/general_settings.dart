@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:tinycast/core/router/app_router.dart';
-import 'package:tinycast/core/router/app_routes.dart';
-import 'package:tinycast/presentation/features/settings/general_settings/download_settings/download_settings.dart';
-import 'package:tinycast/presentation/features/settings/general_settings/auto_download_settings/auto_download_settings.dart';
-import 'package:tinycast/presentation/features/settings/general_settings/feed_refresh_settings/feed_refresh_settings.dart';
+import 'package:larkfm/core/router/app_router.dart';
+import 'package:larkfm/core/router/app_routes.dart';
+import 'package:larkfm/presentation/features/settings/general_settings/download_settings/download_settings.dart';
+import 'package:larkfm/presentation/features/settings/general_settings/auto_download_settings/auto_download_settings.dart';
+import 'package:larkfm/presentation/features/settings/general_settings/feed_refresh_settings/feed_refresh_settings.dart';
 
 class GeneralSettings extends StatelessWidget {
   const GeneralSettings({super.key});

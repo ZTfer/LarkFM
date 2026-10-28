@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_by_opml/opml_import_question_button.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_by_opml/opml_import_question_button.dart';
 
 class SubscribeByOpmlLabel extends StatelessWidget {
   const SubscribeByOpmlLabel({super.key});

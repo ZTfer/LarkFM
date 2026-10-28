@@ -1,11 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/presentation/features/library/library_episode_item/library_episode_item.dart';
-import 'package:tinycast/presentation/features/library/library_episode_item/library_episode_item_skeleton.dart';
-import 'package:tinycast/presentation/features/library/library_show_info/library_show_cover.dart';
-import 'package:tinycast/presentation/features/library/library_show_info/library_show_info.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/presentation/features/library/library_episode_item/library_episode_item.dart';
+import 'package:larkfm/presentation/features/library/library_episode_item/library_episode_item_skeleton.dart';
+import 'package:larkfm/presentation/features/library/library_show_info/library_show_cover.dart';
+import 'package:larkfm/presentation/features/library/library_show_info/library_show_info.dart';
 
 /// Library 列表项组件
 ///

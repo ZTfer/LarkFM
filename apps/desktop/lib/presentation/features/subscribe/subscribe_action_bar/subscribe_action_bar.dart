@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/widgets/atoms/buttons/secondary_button.dart';
-import 'package:tinycast/presentation/widgets/atoms/buttons/primary_button.dart';
-import 'package:tinycast/presentation/features/search/podcast_search_provider.dart';
+import 'package:larkfm/presentation/widgets/atoms/buttons/secondary_button.dart';
+import 'package:larkfm/presentation/widgets/atoms/buttons/primary_button.dart';
+import 'package:larkfm/presentation/features/search/podcast_search_provider.dart';
 
 /// 订阅操作栏组件
 ///

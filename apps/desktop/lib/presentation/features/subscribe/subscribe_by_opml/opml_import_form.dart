@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 /// 虚线边框绘制器
 ///

@@ -2,15 +2,15 @@ import 'dart:io';
 import 'package:isar_community/isar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/data/models/podcast_model.dart';
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/data/models/search_history_model.dart';
-import 'package:tinycast/data/models/favorite_model.dart';
-import 'package:tinycast/data/models/play_history_model.dart';
-import 'package:tinycast/data/models/queue_model.dart';
-import 'package:tinycast/data/models/app_settings_model.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/data/models/podcast_model.dart';
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/data/models/search_history_model.dart';
+import 'package:larkfm/data/models/favorite_model.dart';
+import 'package:larkfm/data/models/play_history_model.dart';
+import 'package:larkfm/data/models/queue_model.dart';
+import 'package:larkfm/data/models/app_settings_model.dart';
 
 class IsarService {
   static IsarService? _instance;

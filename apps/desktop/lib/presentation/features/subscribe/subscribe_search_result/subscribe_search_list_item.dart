@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_search_result/subscribe_episode_add_button.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_search_result/subscribe_episode_info.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_search_result/subscribe_episode_add_button.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_search_result/subscribe_episode_info.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
 
 class SubscribeSearchListItem extends StatelessWidget {
   /// 播客信息

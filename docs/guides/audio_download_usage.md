@@ -2,7 +2,7 @@
 
 ## 概述
 
-TinyCast 的下载能力由 `AudioDownloadService` 提供：单个/批量/按播客下载、内存队列、暂停/恢复/取消、Range 断点续传、下载状态与进度 Stream、失败与完成处理。缓存清理由 `CacheCleanupService` 提供。
+LarkFM 的下载能力由 `AudioDownloadService` 提供：单个/批量/按播客下载、内存队列、暂停/恢复/取消、Range 断点续传、下载状态与进度 Stream、失败与完成处理。缓存清理由 `CacheCleanupService` 提供。
 
 下载队列只存在于内存中：应用重启后未完成的任务不会自动恢复，但已完成的音频文件与 `downloadedPath` 记录会保留。
 
@@ -11,8 +11,8 @@ TinyCast 的下载能力由 `AudioDownloadService` 提供：单个/批量/按播
 ### 1. 单个音频下载
 
 ```dart
-import 'package:tinycast/data/services/audio_download_service.dart';
-import 'package:tinycast/data/models/episode_model.dart';
+import 'package:larkfm/data/services/audio_download_service.dart';
+import 'package:larkfm/data/models/episode_model.dart';
 
 final downloadService = AudioDownloadService.instance;
 
@@ -137,7 +137,7 @@ final status = downloadService.getDownloadStatus(episodeId); // 可能为 null
 ### 1. 清理所有缓存
 
 ```dart
-import 'package:tinycast/data/services/cache_cleanup_service.dart';
+import 'package:larkfm/data/services/cache_cleanup_service.dart';
 
 final cleanupService = CacheCleanupService.instance;
 await cleanupService.clearAllCache();
@@ -188,7 +188,7 @@ final imageCacheSize = await cleanupService.getImageCacheSizeFormatted();
 macOS 启用 App Sandbox 后，实际路径位于容器内：
 
 ```text
-~/Library/Containers/com.example.tinycast/Data/Library/Application Support/com.example.tinycast/audio/
+~/Library/Containers/studio.mellowbit.larkfm/Data/Library/Application Support/studio.mellowbit.larkfm/audio/
 ```
 
 iOS 位于应用沙盒的 `Library/Application Support/audio/`；Android 位于应用私有的 `files/audio/`；Windows/Linux 的 `Application Support` 位置随平台而异。最可靠的定位方式是查看启动日志中的：
@@ -236,9 +236,9 @@ images/3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b.jpg
 ## 完整示例
 
 ```dart
-import 'package:tinycast/data/services/audio_download_service.dart';
-import 'package:tinycast/data/services/cache_cleanup_service.dart';
-import 'package:tinycast/data/models/episode_model.dart';
+import 'package:larkfm/data/services/audio_download_service.dart';
+import 'package:larkfm/data/services/cache_cleanup_service.dart';
+import 'package:larkfm/data/models/episode_model.dart';
 
 class DownloadExample {
   final downloadService = AudioDownloadService.instance;

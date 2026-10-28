@@ -1,11 +1,11 @@
 import 'package:isar_community/isar.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/mappers/play_history_mapper.dart';
-import 'package:tinycast/data/models/play_history_model.dart';
-import 'package:tinycast/data/models/episode_model.dart';
-import 'package:tinycast/domain/entities/play_history.dart' as entity;
-import 'package:tinycast/domain/repositories/play_history_repository.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/mappers/play_history_mapper.dart';
+import 'package:larkfm/data/models/play_history_model.dart';
+import 'package:larkfm/data/models/episode_model.dart';
+import 'package:larkfm/domain/entities/play_history.dart' as entity;
+import 'package:larkfm/domain/repositories/play_history_repository.dart';
 
 /// PlayHistoryRepository 的 Isar 实现
 class PlayHistoryRepositoryImpl implements PlayHistoryRepository {

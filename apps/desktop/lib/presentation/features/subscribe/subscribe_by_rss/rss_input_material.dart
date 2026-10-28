@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/providers/podcast_provider.dart';
-import 'package:tinycast/presentation/providers/unplayed_episodes_provider.dart';
-import 'package:tinycast/core/router/app_router.dart';
-import 'package:tinycast/core/router/app_routes.dart';
-import 'package:tinycast/presentation/widgets/common/error_toast.dart';
-import 'package:tinycast/presentation/widgets/common/error_dialog.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
+import 'package:larkfm/presentation/providers/podcast_provider.dart';
+import 'package:larkfm/presentation/providers/unplayed_episodes_provider.dart';
+import 'package:larkfm/core/router/app_router.dart';
+import 'package:larkfm/core/router/app_routes.dart';
+import 'package:larkfm/presentation/widgets/common/error_toast.dart';
+import 'package:larkfm/presentation/widgets/common/error_dialog.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
 
 /// RSS输入框组件（Material Design）
 ///

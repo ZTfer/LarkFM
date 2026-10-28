@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/utils/toast_utils.dart';
-import 'package:tinycast/data/services/audio_download_service.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/presentation/features/downloads/downloaded_episodes_provider.dart';
-import 'package:tinycast/presentation/providers/navigation_provider.dart';
-import 'package:tinycast/presentation/providers/playback_provider.dart';
-import 'package:tinycast/presentation/providers/unfollow_podcast_provider.dart';
-import 'package:tinycast/presentation/widgets/molecules/episode_item/episode_item.dart';
-import 'package:tinycast/presentation/features/library/podcast_detail/show_info.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/utils/toast_utils.dart';
+import 'package:larkfm/data/services/audio_download_service.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/features/downloads/downloaded_episodes_provider.dart';
+import 'package:larkfm/presentation/providers/navigation_provider.dart';
+import 'package:larkfm/presentation/providers/playback_provider.dart';
+import 'package:larkfm/presentation/providers/unfollow_podcast_provider.dart';
+import 'package:larkfm/presentation/widgets/molecules/episode_item/episode_item.dart';
+import 'package:larkfm/presentation/features/library/podcast_detail/show_info.dart';
 
 class EpisodesList extends ConsumerWidget {
   final Podcast? podcast;

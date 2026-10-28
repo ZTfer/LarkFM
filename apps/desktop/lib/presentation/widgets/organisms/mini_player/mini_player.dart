@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/core/theme/app_theme.dart';
-import 'package:tinycast/presentation/providers/playback_provider.dart';
-import 'package:tinycast/presentation/widgets/organisms/mini_player/episode_control_bar/episode_control_bar.dart';
-import 'package:tinycast/presentation/widgets/organisms/mini_player/episode_info.dart';
-import 'package:tinycast/presentation/widgets/organisms/mini_player/episode_progress.dart';
+import 'package:larkfm/core/theme/app_theme.dart';
+import 'package:larkfm/presentation/providers/playback_provider.dart';
+import 'package:larkfm/presentation/widgets/organisms/mini_player/episode_control_bar/episode_control_bar.dart';
+import 'package:larkfm/presentation/widgets/organisms/mini_player/episode_info.dart';
+import 'package:larkfm/presentation/widgets/organisms/mini_player/episode_progress.dart';
 
 class MiniPlayer extends ConsumerWidget {
   const MiniPlayer({super.key});

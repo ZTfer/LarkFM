@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/data/datasources/remote_sync_datasource.dart';
+import 'package:larkfm/data/datasources/remote_sync_datasource.dart';
 
 void main() {
   late List<http.Request> requests;

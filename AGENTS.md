@@ -1,6 +1,6 @@
 # AGENTS.md
 
-TinyCast 是播客客户端 monorepo。现有 Flutter 实现位于 `apps/desktop`（Windows / Linux，过渡期保留 Android / iOS / macOS 构建目标）；原生 Apple 与 Android 客户端骨架位于 `apps/apple`、`apps/android`；共享契约、设计 token 与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+LarkFM 是播客客户端 monorepo。现有 Flutter 实现位于 `apps/desktop`（Windows / Linux，过渡期保留 Android / iOS / macOS 构建目标）；原生 Apple 与 Android 客户端骨架位于 `apps/apple`、`apps/android`；共享契约、设计 token 与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
 
 > 本文件是所有 AI agent 工具的统一入口（AGENTS.md 标准）。`CLAUDE.md` / `GEMINI.md` / `.windsurfrules` 均为指向本文件的 symlink，请勿单独编辑它们。
 
@@ -94,7 +94,7 @@ scripts/        # 仓库自动化脚本
 | 文档 | 适用场景 |
 |------|----------|
 | [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md) | 需要了解原生多客户端 monorepo 重构方案时查阅：三端技术选型、共享契约、同步协议 v1、交付阶段与风险 |
-| [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md) | 需要了解项目改名方案时查阅：与 abue-ammar/tinycast 的碰撞分析、候选名称可用性核查（pub.dev/Homebrew/App Store/GitHub/域名）、推荐名称（larkfm/larkcast/larkpod/wrenfm/finchfm/humcast）、改名执行步骤、存储标识符冻结策略 |
+| [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md) | 项目改名记录（已执行，采用 LarkFM）：与 abue-ammar/tinycast 的碰撞分析、候选名称核查、执行步骤与存储标识符冻结策略 |
 
 ## 交付前检查
 

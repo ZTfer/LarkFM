@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/data/datasources/remote_sync_datasource.dart';
+import 'package:larkfm/data/datasources/remote_sync_datasource.dart';
 
 /// RemoteSyncDataSource 与真实 Supabase 环境的集成验证。
 ///
@@ -43,7 +43,7 @@ void main() {
 
     setUp(() {
       itunesId =
-          'tinycast-integration-test-${DateTime.now().microsecondsSinceEpoch}';
+          'larkfm-integration-test-${DateTime.now().microsecondsSinceEpoch}';
     });
 
     tearDownAll(() async {
@@ -67,8 +67,8 @@ void main() {
       }
       final podcastMap = <String, dynamic>{
         'itunes_id': itunesId,
-        'title': 'TinyCast Integration Test',
-        'author': 'tinycast-test',
+        'title': 'LarkFM Integration Test',
+        'author': 'larkfm-test',
         'description': 'RemoteSyncDataSource integration test fixture',
         'updated_at': DateTime.now().toIso8601String(),
       };
@@ -81,8 +81,8 @@ void main() {
 
       final fetched = await source.fetchPodcastByItunesId(itunesId);
       expect(fetched, isNotNull);
-      expect(fetched!['title'], equals('TinyCast Integration Test'));
-      expect(fetched['author'], equals('tinycast-test'));
+      expect(fetched!['title'], equals('LarkFM Integration Test'));
+      expect(fetched['author'], equals('larkfm-test'));
     }, skip: hasCredentials ? false : skipReason);
   });
 }

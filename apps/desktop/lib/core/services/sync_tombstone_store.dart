@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tinycast/core/services/supabase_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/core/services/supabase_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 /// Records user deletions made locally since the last successful sync so
 /// they can be propagated to the cloud explicitly.

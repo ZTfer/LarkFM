@@ -2,7 +2,7 @@
 
 ## 概述
 
-TinyCast 使用 Supabase 提供用户认证与云同步能力。Supabase 凭据通过**编译时环境变量**（`String.fromEnvironment`）读取，应用运行时不读取 `.env` 文件。
+LarkFM 使用 Supabase 提供用户认证与云同步能力。Supabase 凭据通过**编译时环境变量**（`String.fromEnvironment`）读取，应用运行时不读取 `.env` 文件。
 
 本地开发时，根目录 `run.sh` 会转发到 `apps/desktop/run.sh`；后者读取仓库根目录的 `.env`，把其中的值转换成 `--dart-define` 参数传给 `flutter run`。因此 `.env` 只是 `run.sh` 的输入格式，不是应用本身的配置机制。
 
@@ -168,7 +168,7 @@ Supabase 在 `_initializeApp()` 中初始化：
 初始化完成后，可在 Riverpod 中获取客户端：
 
 ```dart
-import 'package:tinycast/core/services/supabase_service.dart';
+import 'package:larkfm/core/services/supabase_service.dart';
 
 final client = ref.watch(supabaseClientProvider);
 ```
@@ -176,7 +176,7 @@ final client = ref.watch(supabaseClientProvider);
 ### 直接访问
 
 ```dart
-import 'package:tinycast/core/services/supabase_service.dart';
+import 'package:larkfm/core/services/supabase_service.dart';
 
 final client = SupabaseService().client;
 ```

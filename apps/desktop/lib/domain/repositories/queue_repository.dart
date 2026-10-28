@@ -1,5 +1,5 @@
-import 'package:tinycast/domain/entities/queue_item.dart';
-import 'package:tinycast/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/queue_item.dart';
+import 'package:larkfm/domain/entities/episode.dart';
 
 abstract class QueueRepository {
   Future<List<QueueItem>> getAll();

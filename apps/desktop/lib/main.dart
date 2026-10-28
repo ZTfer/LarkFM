@@ -4,21 +4,21 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/presentation/features/home/homepage.dart';
-import 'package:tinycast/presentation/features/home/mobile_home.dart';
-import 'package:tinycast/multi_window.dart';
-import 'package:tinycast/window_utils.dart';
+import 'package:larkfm/presentation/features/home/homepage.dart';
+import 'package:larkfm/presentation/features/home/mobile_home.dart';
+import 'package:larkfm/multi_window.dart';
+import 'package:larkfm/window_utils.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
-import 'package:tinycast/data/database/isar_service.dart';
-import 'package:tinycast/data/services/audio_player_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/core/router/app_router.dart';
-import 'package:tinycast/core/services/supabase_service.dart';
-import 'package:tinycast/core/theme/theme_loader.dart';
-import 'package:tinycast/core/theme/theme_source_flag.dart';
-import 'package:tinycast/core/theme/app_text_styles.dart';
-import 'package:tinycast/core/services/feed_refresh_scheduler.dart';
-import 'package:tinycast/core/utils/app_window_context.dart';
+import 'package:larkfm/data/database/isar_service.dart';
+import 'package:larkfm/data/services/audio_player_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/core/router/app_router.dart';
+import 'package:larkfm/core/services/supabase_service.dart';
+import 'package:larkfm/core/theme/theme_loader.dart';
+import 'package:larkfm/core/theme/theme_source_flag.dart';
+import 'package:larkfm/core/theme/app_text_styles.dart';
+import 'package:larkfm/core/services/feed_refresh_scheduler.dart';
+import 'package:larkfm/core/utils/app_window_context.dart';
 
 /// Supabase 配置占位符（编译时默认值）
 /// 实际使用时通过 --dart-define 传入，不要硬编码真实凭据
@@ -312,7 +312,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return WidgetsApp(
-      title: 'Tinycast',
+      title: 'LarkFM',
       color: const Color(0x00000000),
       onGenerateRoute: AppRouter.generateRoute,
       localizationsDelegates: const [
@@ -356,7 +356,7 @@ class StartupErrorApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return WidgetsApp(
-      title: 'Tinycast',
+      title: 'LarkFM',
       color: const Color(0xFFFEFEFE),
       pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) {
         return PageRouteBuilder<T>(
@@ -377,7 +377,7 @@ class StartupErrorApp extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'TinyCast 启动失败',
+                'LarkFM 启动失败',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),

@@ -1,9 +1,9 @@
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/queue_item.dart';
-import 'package:tinycast/domain/repositories/queue_repository.dart';
-import 'package:tinycast/data/datasources/local_queue_datasource.dart';
-import 'package:tinycast/core/utils/app_exception.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/queue_item.dart';
+import 'package:larkfm/domain/repositories/queue_repository.dart';
+import 'package:larkfm/data/datasources/local_queue_datasource.dart';
+import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 class QueueRepositoryImpl implements QueueRepository {
   final LocalQueueDataSource _dataSource;

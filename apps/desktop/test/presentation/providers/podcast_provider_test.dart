@@ -2,13 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
-import 'package:tinycast/domain/entities/episode.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/domain/usecases/get_episodes_by_podcast_id_usecase.dart';
-import 'package:tinycast/domain/usecases/get_latest_episodes_by_podcast_id_usecase.dart';
-import 'package:tinycast/domain/usecases/get_podcast_by_id_usecase.dart';
-import 'package:tinycast/domain/usecases/unsubscribe_podcast_usecase.dart';
-import 'package:tinycast/presentation/providers/podcast_provider.dart';
+import 'package:larkfm/domain/entities/episode.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/domain/usecases/get_episodes_by_podcast_id_usecase.dart';
+import 'package:larkfm/domain/usecases/get_latest_episodes_by_podcast_id_usecase.dart';
+import 'package:larkfm/domain/usecases/get_podcast_by_id_usecase.dart';
+import 'package:larkfm/domain/usecases/unsubscribe_podcast_usecase.dart';
+import 'package:larkfm/presentation/providers/podcast_provider.dart';
 
 import 'podcast_provider_test.mocks.dart';
 

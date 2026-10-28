@@ -2,7 +2,7 @@
 
 ## 概述
 
-确保 TinyCast 项目在 Windows、Linux 和 macOS 上都能正常克隆、构建和运行，避免因文件系统差异导致的兼容性问题。
+确保 LarkFM 项目在 Windows、Linux 和 macOS 上都能正常克隆、构建和运行，避免因文件系统差异导致的兼容性问题。
 
 ---
 

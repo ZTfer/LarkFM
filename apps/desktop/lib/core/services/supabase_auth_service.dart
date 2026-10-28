@@ -1,6 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:tinycast/core/services/supabase_service.dart';
-import 'package:tinycast/core/utils/logger.dart';
+import 'package:larkfm/core/services/supabase_service.dart';
+import 'package:larkfm/core/utils/logger.dart';
 
 class SupabaseAuthService {
   SupabaseClient get _client => SupabaseService().client;

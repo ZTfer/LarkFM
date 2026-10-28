@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_by_opml/opml_import_form.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_by_opml/subscribe_by_opml_label.dart';
-import 'package:tinycast/presentation/features/subscribe/subscribe_search_result/subscribe_search_result.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_by_opml/opml_import_form.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_by_opml/subscribe_by_opml_label.dart';
+import 'package:larkfm/presentation/features/subscribe/subscribe_search_result/subscribe_search_result.dart';
 
 class SubscribeByOpml extends StatelessWidget {
   const SubscribeByOpml({super.key});

@@ -1,6 +1,6 @@
 # 颜色系统使用指南
 
-TinyCast 的颜色定义在 `apps/desktop/assets/themes/colors.conf`，默认由 `ThemeLoader` 在启动时
+LarkFM 的颜色定义在 `apps/desktop/assets/themes/colors.conf`，默认由 `ThemeLoader` 在启动时
 解析成 `AppThemeConfig`，再通过 `AppThemeData` 暴露给 UI。
 `apps/desktop/lib/core/theme/app_colors.dart` 中的 `AppColors` 是硬编码兜底，不是主数据源。
 

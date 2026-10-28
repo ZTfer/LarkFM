@@ -1,14 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tinycast/core/utils/logger.dart';
-import 'package:tinycast/data/services/audio_download_service.dart';
-import 'package:tinycast/domain/entities/podcast.dart';
-import 'package:tinycast/presentation/features/downloads/downloaded_episodes_provider.dart';
-import 'package:tinycast/presentation/providers/download_provider.dart';
-import 'package:tinycast/presentation/providers/favorite_episodes_provider.dart';
-import 'package:tinycast/presentation/providers/play_history_provider.dart';
-import 'package:tinycast/presentation/providers/podcast_provider.dart';
-import 'package:tinycast/presentation/providers/queue_provider.dart';
-import 'package:tinycast/presentation/providers/unplayed_episodes_provider.dart';
+import 'package:larkfm/core/utils/logger.dart';
+import 'package:larkfm/data/services/audio_download_service.dart';
+import 'package:larkfm/domain/entities/podcast.dart';
+import 'package:larkfm/presentation/features/downloads/downloaded_episodes_provider.dart';
+import 'package:larkfm/presentation/providers/download_provider.dart';
+import 'package:larkfm/presentation/providers/favorite_episodes_provider.dart';
+import 'package:larkfm/presentation/providers/play_history_provider.dart';
+import 'package:larkfm/presentation/providers/podcast_provider.dart';
+import 'package:larkfm/presentation/providers/queue_provider.dart';
+import 'package:larkfm/presentation/providers/unplayed_episodes_provider.dart';
 
 typedef UnfollowPodcast = Future<void> Function(Podcast podcast);
 
