@@ -76,6 +76,7 @@ TinyCast 是基于 Flutter 的跨平台播客客户端（Android / iOS / macOS /
 | 文档 | 适用场景 |
 |------|----------|
 | [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md) | 需要了解原生多客户端 monorepo 重构方案时查阅：三端技术选型、共享契约、同步协议 v1、交付阶段与风险 |
+| [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md) | 需要了解项目改名方案时查阅：与 abue-ammar/tinycast 的碰撞分析、候选名称可用性核查（pub.dev/Homebrew/App Store/GitHub/域名）、推荐名称（larkfm/larkcast/larkpod/wrenfm/finchfm/humcast）、改名执行步骤、存储标识符冻结策略 |
 
 ## 交付前检查
 
