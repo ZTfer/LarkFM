@@ -20,12 +20,12 @@
 - 代码常量：`AppConstants.appName`、`Logger` 默认标签、User-Agent → `LarkFM`
 - 冻结未改：Isar 数据库名 `tinycast`、SharedPreferences 键 `tinycast_storage` / `tinycast_settings` / `tinycast_cache`、加密盐 `tinycast:audio:`
 - 冻结未改：Supabase deep link `io.supabase.tinycast`（必须与 Supabase 控制台的 redirect URL 保持一致）
-- 未包含：GitHub 仓库改名（需在 GitHub Settings 手动操作）
+- GitHub 仓库：`ZTfer/Tinycast` → `ZTfer/LarkFM`（2026-10-28 已改名，旧地址自动重定向）
 - 注意：Bundle ID 变化后 macOS 沙盒容器由 `~/Library/Containers/com.example.tinycast/` 变为 `~/Library/Containers/studio.mellowbit.larkfm/`，旧本地数据不会自动迁移
 
 ## 背景
 
-本项目当前名为 **TinyCast**（仓库 `ZTfer/Tinycast`），与 GitHub 上的同名项目 [abue-ammar/tinycast](https://github.com/abue-ammar/tinycast) 撞名。对方是一个 macOS 启动器（Swift），8.8k stars，拥有 [tinycast.dev](https://tinycast.dev) 域名、Homebrew 第三方 tap（`abue-ammar/tinycast`）、Discord 社区，今天仍在活跃更新。
+本项目原名 **TinyCast**（当时仓库为 `ZTfer/Tinycast`），与 GitHub 上的同名项目 [abue-ammar/tinycast](https://github.com/abue-ammar/tinycast) 撞名。对方是一个 macOS 启动器（Swift），8.8k stars，拥有 [tinycast.dev](https://tinycast.dev) 域名、Homebrew 第三方 tap（`abue-ammar/tinycast`）、Discord 社区，今天仍在活跃更新。
 
 ### 碰撞分析
 
@@ -254,6 +254,6 @@ flutter test       # 全量测试
 ## 参考
 
 - 对方项目：[abue-ammar/tinycast](https://github.com/abue-ammar/tinycast)
-- 本项目当前状态：`git remote -v` → `origin git@github.com:ZTfer/Tinycast.git`
-- Bundle ID 占位符：`com.example.tinycast`（Android / iOS / macOS）
+- 本项目仓库：[ZTfer/LarkFM](https://github.com/ZTfer/LarkFM)（`git remote -v` → `origin git@github.com:ZTfer/LarkFM.git`）
+- Bundle ID：`studio.mellowbit.larkfm`（Android / iOS / macOS；原占位符 `com.example.tinycast`）
 - 存储标识符位置：`lib/core/utils/app_constants.dart`, `lib/data/database/isar_service.dart`, `lib/data/services/file_storage_service.dart`
