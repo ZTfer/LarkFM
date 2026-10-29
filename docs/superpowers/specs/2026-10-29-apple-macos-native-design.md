@@ -1,6 +1,8 @@
 # LarkFM macOS 原生客户端设计（SwiftUI + SwiftData，本地优先）
 
-- 状态：待评审
+> 已取代：当前方案见 [全原生客户端技术方案](2026-10-29-native-platform-architecture.md)。Apple 从零开发，旧 Flutter 只作功能参考；共享业务内核与 iOS/macOS 平台适配按新方案实施。下文为历史提案。
+
+- 状态：已取代（历史提案）
 - 日期：2026-10-29
 - 决策：macOS 先行，纯本地 SwiftData，云同步后置
 - 影响范围：`apps/apple` 的工程结构、技术选型、功能范围与交付顺序

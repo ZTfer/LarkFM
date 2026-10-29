@@ -2,9 +2,11 @@
 
 # LarkFM
 
-跨平台播客客户端，采用 monorepo 组织。现有 Flutter 客户端位于 [`apps/desktop`](apps/desktop)，定位为 Windows 与 Linux 桌面端，过渡期保留 Android、iOS、macOS 构建目标。原生客户端目前只有占位骨架：[`apps/apple`](apps/apple) 是可打开的 Xcode 工程（iOS 与 macOS），[`apps/android`](apps/android) 仅包含规划中的目录结构。共享契约、设计 token 与文案源位于 `packages/`。
+全原生播客客户端，采用 monorepo 组织。先使用 Swift + SwiftUI 从零开发 Apple 客户端，后续 Windows 使用 C# + WinUI 3，Android 使用 Kotlin + Jetpack Compose。现有 Flutter 位于 [`apps/desktop`](apps/desktop)，仅作功能与业务逻辑参考，新客户端不要求兼容旧数据、接口或实现。原生端目前仍为骨架：[`apps/apple`](apps/apple) 是占位 Xcode 工程，[`apps/android`](apps/android) 只有目录，Windows 工程尚未创建。当前方案见 [全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。
 
 ## 功能特性
+
+以下能力描述 Flutter 参考实现，用于确定原生产品范围，不代表原生客户端已实现。
 
 - **订阅**：通过 RSS 地址订阅并预览、选择剧集；已订阅播客的 Feed 可按设定间隔定时刷新。
 - **播放**：后台播放与锁屏控制，支持 0.5×–2.0× 倍速、自定义快进/快退时长、连续播放、睡眠定时和播放队列。
@@ -15,9 +17,17 @@
 
 ## 技术栈
 
-Flutter + Riverpod 3 + Isar。音频播放使用 `just_audio` 与 `audio_service`，网络请求使用 Dio，云同步基于 Supabase。导航统一走项目自定义的 `AppRouter`，主题由 `apps/desktop/assets/themes/*.conf` 在启动时加载。
+| 客户端 | 计划原生技术栈 |
+|--------|----------------|
+| Apple（先行） | Swift 6、SwiftUI、Observation、SwiftData、AVFoundation、URLSession |
+| Windows（后续） | C#、.NET、WinUI 3、Windows App SDK、SQLite |
+| Android（后续） | Kotlin、Jetpack Compose、Coroutines/Flow、Room、Media3 |
+
+各端共享版本化协议与测试夹具，独立实现业务和平台 UI。旧 Flutter 使用 Riverpod 3、Isar、`just_audio`、`audio_service`、Dio、Supabase、AppRouter 和 HOCON 主题；这些选型不约束新客户端。
 
 ## 快速开始
+
+以下命令运行旧 Flutter 参考实现。原生开发请先阅读 [Apple README](apps/apple/README.md) 与上述技术方案。
 
 环境要求：Flutter，Dart SDK `^3.9.2`（桌面客户端）。
 
@@ -48,12 +58,12 @@ iOS / Android 的目标设备取自 `.env` 中的 `iOS_Device_ID` 和 `Android_D
 
 ```text
 apps/
-├── desktop/          # Flutter 客户端（Windows/Linux；过渡期保留 Android/iOS/macOS）
+├── desktop/          # 旧 Flutter 功能与业务逻辑参考实现
 ├── apple/            # 原生 iOS/macOS 客户端（Xcode 工程骨架）
 └── android/          # 原生 Android 客户端（目录骨架）
 packages/
 ├── contracts/        # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵（占位）
-├── design/           # HOCON -> Swift/Kotlin/Dart token 生成器与生成物（计划中）
+├── design/           # 品牌设计语义与资产，生成器按实际需要实施
 └── i18n/             # 共享文案 key 与翻译源（第二阶段）
 supabase/             # Supabase 工作区（仅有 migrations 目录，config 与 seed 待补）
 docs/                 # 数据库、同步、下载、主题等专题文档
@@ -91,7 +101,7 @@ apps/desktop/integration/    # 远端同步集成测试
 - [docs/guides/audio_download_usage.md](docs/guides/audio_download_usage.md)：下载与缓存清理 API
 - [docs/theme/overview.md](docs/theme/overview.md)：HOCON 主题系统的加载流程与使用方式
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md)：各平台权限、沙盒与文件访问说明
-- [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md)：原生多客户端 monorepo 设计、交付阶段与共享契约
+- [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)：当前全原生架构、Apple 实施阶段、Windows/Android 路线与共享契约
 - [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md)：项目改名记录与有意冻结的存储标识符
 
 ## 交付前检查

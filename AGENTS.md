@@ -1,6 +1,8 @@
 # AGENTS.md
 
-LarkFM 是播客客户端 monorepo。现有 Flutter 实现位于 `apps/desktop`（Windows / Linux，过渡期保留 Android / iOS / macOS 构建目标）；原生 Apple 与 Android 客户端骨架位于 `apps/apple`、`apps/android`；共享契约、设计 token 与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose；现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Apple 与 Android 目前仍为骨架，Windows 工程尚未创建；共享契约、设计语义与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+
+当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；原生端遵循各平台约定。现有检查命令仍按本文件执行，原生实施阶段再补充命令路由。
 
 > 本文件是所有 AI agent 工具的统一入口（AGENTS.md 标准）。`CLAUDE.md` / `GEMINI.md` / `.windsurfrules` 均为指向本文件的 symlink，请勿单独编辑它们。
 
@@ -8,12 +10,12 @@ LarkFM 是播客客户端 monorepo。现有 Flutter 实现位于 `apps/desktop`�
 
 ```text
 apps/
-├── desktop/    # 现有 Flutter 客户端：lib/、test/、assets/、platform targets
+├── desktop/    # 旧 Flutter 参考实现：lib/、test/、assets/、platform targets
 ├── apple/      # 原生 iOS/macOS 客户端（骨架）
 └── android/    # 原生 Android 客户端（骨架）
 packages/
 ├── contracts/  # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵
-├── design/     # HOCON -> Swift/Kotlin/Dart token 生成器与生成物
+├── design/     # 品牌设计语义与资产（生成器后续按实际需要实施）
 └── i18n/       # 共享文案 key 与翻译源（第二阶段）
 supabase/       # migrations、config、seed
 docs/           # 领域文档与调试手册
@@ -93,7 +95,8 @@ scripts/        # 仓库自动化脚本
 
 | 文档 | 适用场景 |
 |------|----------|
-| [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md) | 需要了解原生多客户端 monorepo 重构方案时查阅：三端技术选型、共享契约、同步协议 v1、交付阶段与风险 |
+| [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md) | 当前架构：Apple 从零开发、SwiftUI/SwiftData、Windows C#/WinUI 3、Android Kotlin/Compose、native-v1 共享契约与交付阶段 |
+| [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md) | 历史 monorepo 提案，未来架构与开发顺序已取代；仅供讨论背景参考 |
 | [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md) | 项目改名记录（已执行，采用 LarkFM）：与 abue-ammar/tinycast 的碰撞分析、候选名称核查、执行步骤与存储标识符冻结策略 |
 
 ## 交付前检查

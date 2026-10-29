@@ -2,9 +2,11 @@
 
 # LarkFM
 
-A cross-platform podcast client organized as a monorepo. The current Flutter client lives in [`apps/desktop`](apps/desktop) and targets Windows and Linux, with Android, iOS, and macOS builds kept during the transition. The native clients are scaffolds with placeholder UI only: [`apps/apple`](apps/apple) holds an Xcode project for iOS and macOS, and [`apps/android`](apps/android) holds the planned directory layout. Shared contracts, design tokens, and i18n sources live under `packages/`.
+A native podcast client monorepo. Development starts fresh on Apple with Swift and SwiftUI; Windows will use C# + WinUI 3 and Android will use Kotlin + Jetpack Compose. The existing Flutter code in [`apps/desktop`](apps/desktop) is a reference for features and business logic. New clients do not require its data, API, or implementation compatibility. The native clients are currently scaffolds: [`apps/apple`](apps/apple) has a placeholder Xcode project, [`apps/android`](apps/android) has directories, and the Windows project has not been created. See the [native platform architecture](docs/superpowers/specs/2026-10-29-native-platform-architecture.md).
 
 ## Features
+
+The following capabilities describe the Flutter reference implementation and inform the native product scope; they are not yet implemented in the native clients.
 
 - **Subscriptions**: subscribe by RSS URL with episode preview and selection; subscribed feeds refresh on a configurable schedule.
 - **Playback**: background playback and lock-screen controls, 0.5×–2.0× speed, configurable skip durations, continuous play, sleep timer, and a play queue.
@@ -15,9 +17,17 @@ A cross-platform podcast client organized as a monorepo. The current Flutter cli
 
 ## Tech stack
 
-Flutter + Riverpod 3 + Isar. Audio playback uses `just_audio` and `audio_service`, networking uses Dio, and cloud sync is powered by Supabase. Navigation goes through the project's custom `AppRouter`; themes are loaded from `apps/desktop/assets/themes/*.conf` at startup.
+| Client | Planned native stack |
+|--------|----------------------|
+| Apple (first) | Swift 6, SwiftUI, Observation, SwiftData, AVFoundation, URLSession |
+| Windows (later) | C#, .NET, WinUI 3, Windows App SDK, SQLite |
+| Android (later) | Kotlin, Jetpack Compose, Coroutines/Flow, Room, Media3 |
+
+Clients share versioned contracts and fixtures, with independent implementations and platform UI. The Flutter reference uses Riverpod 3, Isar, `just_audio`, `audio_service`, Dio, Supabase, the custom `AppRouter`, and HOCON themes; these choices do not constrain the new clients.
 
 ## Getting started
+
+These commands run the existing Flutter reference. For planned native development, start with the [Apple README](apps/apple/README.md) and architecture document above.
 
 Requirements: Flutter with Dart SDK `^3.9.2` (desktop client).
 
@@ -48,12 +58,12 @@ The native clients contain no business code yet. Open `apps/apple/LarkFM.xcodepr
 
 ```text
 apps/
-├── desktop/          # Flutter client (Windows/Linux; Android/iOS/macOS kept during transition)
+├── desktop/          # Legacy Flutter reference implementation
 ├── apple/            # Native iOS/macOS client (Xcode scaffold)
 └── android/          # Native Android client (directory scaffold)
 packages/
 ├── contracts/        # Schema, sync protocol, golden cases, feed fixtures, and parity matrix (placeholders)
-├── design/           # HOCON -> Swift/Kotlin/Dart token generator and generated output (planned)
+├── design/           # Brand semantics and assets; generators added when needed
 └── i18n/             # Shared string keys and translations (phase 2)
 supabase/             # Supabase workspace (migrations directory; config and seed pending)
 docs/                 # Database, sync, downloads, theming, and other guides
@@ -91,7 +101,7 @@ After changing an Isar collection definition, regenerate the model code from the
 - [docs/guides/audio_download_usage.md](docs/guides/audio_download_usage.md): download and cache cleanup APIs
 - [docs/theme/overview.md](docs/theme/overview.md): HOCON theme loading and usage
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md): platform permissions, sandboxing, and file access
-- [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md): native client monorepo design, delivery phases, and shared contracts
+- [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md): current native architecture, Apple implementation stages, and Windows/Android direction
 - [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md): project rename record and the storage identifiers intentionally left unchanged
 
 ## Pre-delivery checks

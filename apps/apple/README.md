@@ -2,28 +2,32 @@
 
 原生 Apple 客户端，当前为 Xcode 工程骨架：`LarkFM.xcodeproj` 含 iOS 与 macOS 共用的 app target 及占位视图。
 
-## 计划结构
+## 开发方向
+
+Apple 从零开发，旧 Flutter 仅作功能与业务逻辑参考。采用 Swift 6 + SwiftUI + Observation + SwiftData，iOS/macOS 共享 Swift 内核，各自拥有应用入口和系统适配。不迁移旧 Isar 数据，不兼容旧客户端接口。
+
+当前技术方案见 [全原生客户端技术方案](../../docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。以下是目标结构，尚未实施：
 
 ```text
 apps/apple/
-├── LarkFM.xcodeproj        # iOS + macOS app target
-├── LarkFM/                 # App 入口与占位视图
-└── Packages/               # P2 计划
-    ├── LarkFMKit/          # 领域、用例、同步引擎、RSS 解析、远端 API
-    ├── LarkFMData/         # GRDB、迁移、文件存储、Keychain
-    └── LarkFMDesign/       # 生成的设计 token 与共享 SwiftUI 组件
+├── LarkFM.xcodeproj        # 计划拆分 iOS/macOS 两个 app target
+├── Apps/                   # 各平台入口与生命周期（计划）
+├── Features/               # SwiftUI 页面与功能状态（计划）
+└── Packages/               # 本地 Swift Package（计划）
+    ├── LarkFMCore/         # 值类型、业务规则、用例与能力协议
+    ├── LarkFMInfrastructure/ # SwiftData、网络、播放、下载、系统适配
+    └── LarkFMDesign/       # Apple 品牌语义与通用 SwiftUI 组件
 ```
 
 ## 技术选型
 
 - Swift 6，启用严格并发检查
-- iOS 17 / macOS 14 起
-- GRDB（SQLite）本地数据库
-- SwiftUI；AVPlayer + AVAudioSession 播放；URLSession 后台下载
-- 契约用例通过 Swift Testing 执行
+- 最低版本建议沿用骨架的 iOS 17.6 / macOS 14.6；工具链在 M1 固定
+- SwiftData 版本化本地数据库；模型对象不跨 actor，界面读取值类型快照
+- SwiftUI + Observation；AVPlayer，iOS 单独使用 AVAudioSession；URLSession 下载
+- Swift Testing + 平台 UI 测试；执行新的 native-v1 共享契约
+- 先完成本地闭环，后接统一跨平台后端；不采用 CloudKit 作为主同步通道
 
 ## 当前状态
 
-目前只有 `LarkFM.xcodeproj` 与占位的 `LarkFM/` 目录。workspace、Swift Package 与业务代码在 P2 实现。
-
-设计见 [Monorepo 设计](../../docs/superpowers/specs/2026-10-22-native-monorepo-design.md)。
+目前只有 `LarkFM.xcodeproj` 与占位的 `LarkFM/` 目录，仍是 iOS/macOS 共用 app target。新方案中的两个 target、Swift Package 与业务代码尚未实现，按 M1–M6 顺序交付。

@@ -15,7 +15,8 @@
 | 云同步不生效、步骤失败、删除未传播 | [debugging/sync_debug_guide.md](debugging/sync_debug_guide.md) |
 | 处理各平台沙盒、权限与文件访问 | [reference/platform_permissions.md](reference/platform_permissions.md) |
 | 理解或扩展 HOCON 主题 | [theme/overview.md](theme/overview.md)、[colors.md](theme/colors.md)、[typography.md](theme/typography.md) |
-| 查看原生多客户端 monorepo 重构方案 | [superpowers/specs/2026-10-22-native-monorepo-design.md](superpowers/specs/2026-10-22-native-monorepo-design.md) |
+| 开发 Apple 原生客户端、了解 Windows/Android 后续路线 | [superpowers/specs/2026-10-29-native-platform-architecture.md](superpowers/specs/2026-10-29-native-platform-architecture.md) |
+| 查阅旧 monorepo 重构讨论（历史提案） | [superpowers/specs/2026-10-22-native-monorepo-design.md](superpowers/specs/2026-10-22-native-monorepo-design.md) |
 
 ## 目录结构
 
@@ -30,6 +31,6 @@ docs/
 
 ## 文档约定
 
-- 文档描述仓库当前的 Flutter 实现（位于 `apps/desktop`）；`superpowers/` 下的重构设计是提案，是否落地以实际代码为准。文档中的代码路径均相对仓库根目录。
+- guides/reference/debugging/theme 中的既有手册主要描述旧 Flutter 实现（位于 `apps/desktop`），供功能逻辑参考。原生开发方向以全原生客户端技术方案为准，是否落地以实际代码为准。文档中的代码路径均相对仓库根目录。
 - 新增专题文档按用途放入对应目录，并在本索引补一行；文件名使用 snake_case，设计规格沿用 `superpowers/` 的日期前缀命名。
 - 文档之间的链接使用相对路径，移动文件时同步修正引用。

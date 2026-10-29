@@ -1,5 +1,7 @@
 # LarkFM macOS 原生客户端实施计划（一）：工程基础与 Feed 订阅
 
+> 已停止执行：此计划基于已取代的 macOS 设计。请按 [全原生客户端技术方案](../specs/2026-10-29-native-platform-architecture.md) 重新拆解阶段计划，不直接执行下文步骤或复制示例代码。下文仅保留历史记录。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 建立 macOS 原生客户端的可构建工程、SwiftData 本地库与完整的 RSS 订阅链路（抓取、解析、预览、入库、刷新）。

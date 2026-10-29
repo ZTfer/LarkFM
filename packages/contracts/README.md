@@ -1,13 +1,14 @@
 # 共享契约
 
-Apple、Android、Desktop 三端共同遵守的文本与数据契约。这里不包含跨语言运行时代码，只存放 schema 说明、协议、样本与用例。
+Apple、Windows、Android 原生客户端共同遵守的文本与数据契约。这里不包含跨语言运行时代码，只存放 schema 说明、协议、样本与用例。旧 Flutter 仅作功能逻辑参考，不要求执行新契约。
 
 ```text
 packages/contracts/
-├── schema/   # Supabase schema 说明、OpenAPI 快照、字段映射
-├── sync/     # 同步协议 v1 与黄金用例
-├── feeds/    # RSS / OPML 样本与期望归一化 JSON
-└── parity/   # 功能矩阵与平台差异
+├── feeds/native-v1/     # RSS 规则、样本、完整期望输出或错误（计划）
+├── behavior/native-v1/  # 播放、队列与订阅业务黄金用例（计划）
+├── api/native-v1/       # 联网阶段 OpenAPI/JSON Schema（计划）
+├── sync/native-v1/      # 联网阶段冲突与故障语义（计划）
+└── parity/              # 功能矩阵与平台差异
 ```
 
-目录当前为占位。同步协议与用例格式见 [Monorepo 设计](../../docs/superpowers/specs/2026-10-22-native-monorepo-design.md) 第 3 节。
+目录当前为占位，上述为目标结构。设计见 [全原生客户端技术方案](../../docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。`native-v1` 是新客户端契约，历史提案的旧同步 v1 不再自动继承。先由 Apple 建立并执行夹具，后续原生端接入同一组用例。
