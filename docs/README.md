@@ -16,6 +16,9 @@
 | 处理各平台沙盒、权限与文件访问 | [reference/platform_permissions.md](reference/platform_permissions.md) |
 | 理解或扩展 HOCON 主题 | [theme/overview.md](theme/overview.md)、[colors.md](theme/colors.md)、[typography.md](theme/typography.md) |
 | 开发 Apple 原生客户端、了解 Windows/Android 后续路线 | [superpowers/specs/2026-10-29-native-platform-architecture.md](superpowers/specs/2026-10-29-native-platform-architecture.md) |
+| 确认 macOS MVP 范围、默认行为与后置功能 | [superpowers/specs/2026-10-29_mvp_scope.md](superpowers/specs/2026-10-29_mvp_scope.md) |
+| 按阶段安排 MVP 开发、查看近期任务与交付门 | [superpowers/plans/2026-10-29_mvp_delivery_plan.md](superpowers/plans/2026-10-29_mvp_delivery_plan.md) |
+| 执行 MVP 验收、查找需求对应的用例与证据格式 | [superpowers/specs/2026-10-29_mvp_acceptance.md](superpowers/specs/2026-10-29_mvp_acceptance.md) |
 | 查阅旧 monorepo 重构讨论（历史提案） | [superpowers/specs/2026-10-22-native-monorepo-design.md](superpowers/specs/2026-10-22-native-monorepo-design.md) |
 
 ## 目录结构

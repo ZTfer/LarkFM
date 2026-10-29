@@ -102,6 +102,7 @@ After changing an Isar collection definition, regenerate the model code from the
 - [docs/theme/overview.md](docs/theme/overview.md): HOCON theme loading and usage
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md): platform permissions, sandboxing, and file access
 - [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md): current native architecture, Apple implementation stages, and Windows/Android direction
+- MVP planning (Chinese): [scope and product rules](docs/superpowers/specs/2026-10-29_mvp_scope.md), [delivery plan](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md), and [acceptance checklist](docs/superpowers/specs/2026-10-29_mvp_acceptance.md). These describe planned work, not implemented capabilities.
 - [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md): project rename record and the storage identifiers intentionally left unchanged
 
 ## Pre-delivery checks

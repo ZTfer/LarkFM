@@ -96,6 +96,9 @@ scripts/        # 仓库自动化脚本
 | 文档 | 适用场景 |
 |------|----------|
 | [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md) | 当前架构：Apple 从零开发、SwiftUI/SwiftData、Windows C#/WinUI 3、Android Kotlin/Compose、native-v1 共享契约与交付阶段 |
+| [docs/superpowers/specs/2026-10-29_mvp_scope.md](docs/superpowers/specs/2026-10-29_mvp_scope.md) | macOS MVP 范围与 F01–F14 产品规则：订阅、播放、队列、资料库、下载、默认参数、恢复与后置功能 |
+| [docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md) | MVP 分阶段计划：M1–M4、最早体验切片 E1、近期任务、风险、估算与实际检查入口 |
+| [docs/superpowers/specs/2026-10-29_mvp_acceptance.md](docs/superpowers/specs/2026-10-29_mvp_acceptance.md) | MVP 验收：A01–A45、需求覆盖、故障与平台场景、发布条件和记录模板；用例初始均为待执行 |
 | [docs/superpowers/specs/2026-10-22-native-monorepo-design.md](docs/superpowers/specs/2026-10-22-native-monorepo-design.md) | 历史 monorepo 提案，未来架构与开发顺序已取代；仅供讨论背景参考 |
 | [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md) | 项目改名记录（已执行，采用 LarkFM）：与 abue-ammar/tinycast 的碰撞分析、候选名称核查、执行步骤与存储标识符冻结策略 |
 

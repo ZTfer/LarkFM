@@ -22,6 +22,14 @@ apps/apple/
 
 MVP 只创建上述两个 package。复用视图先放在 app 内的 `Features/Shared`；`LarkFMDesign` 留待后续有实际需求时评估。
 
+## MVP 开发文档
+
+- [范围与产品规则](../../docs/superpowers/specs/2026-10-29_mvp_scope.md)：macOS 首版 F01–F14、默认参数、异常行为和后置功能。
+- [分阶段交付计划](../../docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md)：M1–M4 任务、最早体验切片 E1、估算与检查入口。
+- [验收清单](../../docs/superpowers/specs/2026-10-29_mvp_acceptance.md)：A01–A45 用例、需求覆盖与发布证据。
+
+以上文档均为待实施基线，不能据此认定原生功能已完成。先交付 macOS MVP，再验收 iOS/iPadOS 本地版，账号与同步另立阶段。
+
 ## 技术选型
 
 - Swift 6，启用严格并发检查

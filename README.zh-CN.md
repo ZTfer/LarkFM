@@ -102,6 +102,7 @@ apps/desktop/integration/    # 远端同步集成测试
 - [docs/theme/overview.md](docs/theme/overview.md)：HOCON 主题系统的加载流程与使用方式
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md)：各平台权限、沙盒与文件访问说明
 - [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)：当前全原生架构、Apple 实施阶段、Windows/Android 路线与共享契约
+- MVP 开发文档：[范围与产品规则](docs/superpowers/specs/2026-10-29_mvp_scope.md)、[分阶段交付计划](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md)、[验收清单](docs/superpowers/specs/2026-10-29_mvp_acceptance.md)；均为待实施基线，不代表功能已完成。
 - [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md)：项目改名记录与有意冻结的存储标识符
 
 ## 交付前检查
