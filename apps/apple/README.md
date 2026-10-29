@@ -6,6 +6,8 @@
 
 Apple 从零开发，旧 Flutter 仅作功能与业务逻辑参考。采用 Swift 6 + SwiftUI + Observation + SwiftData，iOS/macOS 共享 Swift 内核，各自拥有应用入口和系统适配。不迁移旧 Isar 数据，不兼容旧客户端接口。
 
+macOS MVP 使用系统默认外观，不启用主题功能：不提供主题切换、自定义配色或主题存储，不引入主题管理器与 token 生成器。系统控件自然响应系统明暗外观。
+
 当前技术方案见 [全原生客户端技术方案](../../docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。以下是目标结构，尚未实施：
 
 ```text
@@ -15,9 +17,10 @@ apps/apple/
 ├── Features/               # SwiftUI 页面与功能状态（计划）
 └── Packages/               # 本地 Swift Package（计划）
     ├── LarkFMCore/         # 值类型、业务规则、用例与能力协议
-    ├── LarkFMInfrastructure/ # SwiftData、网络、播放、下载、系统适配
-    └── LarkFMDesign/       # Apple 品牌语义与通用 SwiftUI 组件
+    └── LarkFMInfrastructure/ # SwiftData、网络、播放、下载、系统适配
 ```
+
+MVP 只创建上述两个 package。复用视图先放在 app 内的 `Features/Shared`；`LarkFMDesign` 留待后续有实际需求时评估。
 
 ## 技术选型
 

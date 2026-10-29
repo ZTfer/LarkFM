@@ -38,7 +38,9 @@ Apple 首个可用版本包含：
 - 队首/队尾加入、移除和拖拽排序。
 - 单集/批量下载、暂停/恢复/取消、自动下载和缓存清理。
 - macOS 系统媒体控制、菜单、快捷键、设置；iOS 后台播放、锁屏控制、中断与音频路由处理。
-- 系统明暗主题、辅助功能、简体中文与英语。
+- 辅助功能、简体中文与英语。
+
+macOS MVP 使用系统默认控件、语义颜色与字体，由系统外观自然响应明暗模式。不提供应用内主题切换、主题设置、自定义配色或主题持久化，不接入 HOCON、设计 token 生成器或品牌主题系统；主题能力不属于 MVP 交付与验收范围。
 
 账号和跨设备同步在本地闭环后实施，是联网版本的独立验收项。OPML、通知、CarPlay、小组件、App Intents、Live Activities 和高级统计放在基础版本之后。
 
@@ -59,7 +61,7 @@ apps/
     Packages/
       LarkFMCore/                # 值类型、业务规则、用例、能力协议
       LarkFMInfrastructure/      # SwiftData、网络、播放器、文件和系统适配
-      LarkFMDesign/              # Apple 设计语义、通用 SwiftUI 组件
+      LarkFMDesign/              # 后续按实际复用需求评估，macOS MVP 不创建
   windows/                       # 后续创建 C# solution
   android/                       # 后续创建 Gradle 工程
   desktop/                       # 旧 Flutter 参考实现，当前保留原路径
@@ -83,7 +85,7 @@ supabase/                       # 联网阶段的新后端 migrations 与本地�
 
 UI 遵循平台习惯：Apple 使用系统导航、工具栏、菜单、设置与材质；Windows 使用 Fluent/WinUI；Android 使用 Compose/Material 3。品牌颜色与内容语义可以统一，不要求复制页面布局或像素尺寸。旧 Flutter 禁用 Material 的约定仅适用于旧 Flutter。
 
-不把 HOCON 到三种语言的生成器设为 Apple 启动条件。先记录少量稳定的品牌语义，Apple 使用原生 Asset Catalog、系统动态字体与 String Catalog；存在实际跨端重复维护后再增加资源生成器。
+macOS MVP 直接使用系统外观，不实施品牌主题或共享配色。Asset Catalog 用于应用图标、内容占位等资源，String Catalog 用于文案；共享设计语义、主题及资源生成器留待后续有明确需求时另行评估，不作为 Apple 启动条件。
 
 ## 4. Apple 技术基线
 
@@ -110,13 +112,13 @@ UI 遵循平台习惯：Apple 使用系统导航、工具栏、菜单、设置�
 
 ## 5. Apple 模块与状态流
 
-### 5.1 三个包与两个应用入口
+### 5.1 MVP 两个包与两个应用入口
 
 `LarkFMCore` 依赖 Foundation，保存 Sendable 值类型、身份/归一化规则、播放与队列规则、业务用例，以及仓储/播放器/下载/时钟等能力协议。它不导入 SwiftUI、SwiftData、AVFoundation 或后端 SDK。
 
 `LarkFMInfrastructure` 依赖 Core，实现 SwiftData 仓储、Feed 抓取、XML 解析适配、AVPlayer 引擎、URLSession 下载、Keychain 与后续同步传输。内部按 Persistence、Feeds、Playback、Downloads、Sync、Platforms 分目录；只在平台 API 有差异处使用条件编译。
 
-`LarkFMDesign` 依赖 SwiftUI，保存品牌语义和有复用价值的组件。它不承担数据库访问或业务决策，不强行包装所有系统控件。
+macOS MVP 只创建 Core 与 Infrastructure 两个 package。页面直接组合系统控件，必要的复用视图先放在 app 内的 Features/Shared。`LarkFMDesign` 作为后续候选模块，有明确跨页面或跨 Apple 客户端复用需求时再提取；不为主题功能预建空包、token 层或主题管理器。
 
 app target 负责依赖装配、Feature 状态、页面、scene、导航与平台生命周期。可复用页面放在 Features，菜单、窗口与音频会话接线归各平台入口。第一阶段无需再拆六七个 Feature package。
 
@@ -124,7 +126,6 @@ app target 负责依赖装配、Feature 状态、页面、scene、导航与平�
 flowchart TD
   App[macOS / iOS App 与 SwiftUI Features] --> Core[LarkFMCore 规则与能力协议]
   App --> Infra[LarkFMInfrastructure 具体实现]
-  App --> Design[LarkFMDesign]
   Infra --> Core
   Infra --> Store[SwiftData / 文件 / Keychain]
   Infra --> System[AVFoundation / URLSession / 系统适配]
@@ -264,10 +265,10 @@ Windows 与 Android 目前只确定路线。具体版本和兼容矩阵在各端
 
 | 阶段 | 交付内容 | 退出条件 |
 |------|----------|----------|
-| M1 Apple 基础 | 两个 app target、三个 package、Swift 6、依赖装配、版本化本地库 | macOS/iOS 模拟器均可构建；两个空壳可启动；磁盘库可重开 |
+| M1 Apple 基础 | 两个 app target、Core/Infrastructure 两个 package、Swift 6、依赖装配、版本化本地库 | macOS/iOS 模拟器均可构建；两个空壳可启动；磁盘库可重开 |
 | M2 Feed 闭环 | native-v1 Feed 契约、订阅、取消/重订、删除、刷新、分页列表 | 契约用例与仓储测试通过；切换页面不停止调度；并发/取消不污染状态 |
 | M3 播放闭环 | macOS 播放、进度、队列、收藏、历史与系统控制 | 连续切集、主动回听、睡眠、退出恢复通过；规则黄金用例通过 |
-| M4 本地可用版 | 下载、对账、清理、搜索、设置、错误与恢复 UI | 杀进程恢复、损坏/丢失文件、磁盘错误、长列表场景通过 |
+| M4 本地可用版 | 下载、对账、清理、搜索、业务设置、错误与恢复 UI；使用系统默认外观，不含主题 | 杀进程恢复、损坏/丢失文件、磁盘错误、长列表场景通过；主题不纳入 MVP 验收 |
 | M5 iOS/iPadOS | 原生导航、后台音频、锁屏、中断、路由和后台下载适配 | 真机覆盖最低与当前系统；平台生命周期记录齐全；Apple 本地版可验收 |
 | M6 联网版 | 新后端/API 规格、账号隔离、同步和冲突规则 | 两个隔离客户端离线/在线/删除/冲突/切账号用例通过；Apple 双设备验证 |
 | M7 后续原生端 | Windows 或 Android，按产品优先级逐个开发 | 各自构建与平台验收；相同账号下与 Apple 同步；相同契约全绿 |
