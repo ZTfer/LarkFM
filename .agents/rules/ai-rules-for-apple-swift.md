@@ -1,0 +1,41 @@
+# Apple / Swift 原生客户端约定
+
+适用于 `apps/apple/`。旧 Flutter 规则（Riverpod、Isar、HOCON、禁用 Material）**不**适用于本端。
+
+## 包边界
+
+- 仅维护两个本地包：`LarkFMCore`、`LarkFMInfrastructure`。不要预建 `LarkFMDesign`。
+- `LarkFMCore` 只依赖 Foundation：Sendable 值类型、身份/归一化、用例与仓储/服务协议。禁止 `import SwiftUI` / `SwiftData` / `AVFoundation`。
+- `LarkFMInfrastructure` 依赖 Core，实现 SwiftData、网络、播放、下载与平台适配。`@Model` 类型不得离开本包，不得传入 UI。
+- App target（`Apps/macOS`、`Apps/iOS`）负责装配、Scene、菜单/生命周期；可复用页面放在 `Features/`。共享 Feature 代码禁止 `import AppKit`。
+
+## UI 与状态
+
+- SwiftUI + Observation（`@Observable` / `@State` / 环境注入）。
+- 状态流：用户事件 → FeatureModel → 用例 → 仓储/服务 → Sendable 快照 → UI。
+- 不使用全局 AppState；不用 UI 直接 `@Query` 跨 actor 持有模型。
+- 系统默认控件、语义颜色与字体；不做应用内主题。
+
+## SwiftData
+
+- 使用 `VersionedSchema` + `SchemaMigrationPlan`；本地库 `cloudKitDatabase: .none`。
+- 写入经受控入口（`@ModelActor` 或等价 actor）；保存失败必须 `rollback`，不得留下半成品。
+- 库打不开时展示恢复 UI，允许重试；**禁止**自动删库或 `fatalError` 作为产品恢复路径。
+
+## 并发与语言
+
+- Swift 6 语言模式、完整并发检查；跨隔离域只传 ID 与 Sendable 快照。
+- 最低部署：iOS 17.6 / macOS 14.6（与 Package `platforms` 对齐）。
+
+## 验收命令
+
+修改 `apps/apple/` 时，交付前必须实跑：
+
+```bash
+swift test --package-path apps/apple/Packages/LarkFMCore
+swift test --package-path apps/apple/Packages/LarkFMInfrastructure
+xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
+xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-iOS -destination 'generic/platform=iOS Simulator' build
+```
+
+未改动 `apps/desktop/` 时，不必为原生会话强制执行 Flutter 交付门。若同会话也改了 Flutter，则两边命令都要跑。

@@ -1,8 +1,8 @@
 # AGENTS.md
 
-LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose；现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Apple 与 Android 目前仍为骨架，Windows 工程尚未创建；共享契约、设计语义与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose；现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Apple 已完成 M1 工程基础（双 target + 两包 + SwiftData 样例），Android 仍为骨架，Windows 工程尚未创建；共享契约、设计语义与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
 
-当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；原生端遵循各平台约定。现有检查命令仍按本文件执行，原生实施阶段再补充命令路由。
+当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；Apple 原生遵循 [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md)。交付检查按变更路径分流：改 `apps/desktop` 跑 Flutter 门，改 `apps/apple` 跑原生命令（见下文）。
 
 > 本文件是所有 AI agent 工具的统一入口（AGENTS.md 标准）。`CLAUDE.md` / `GEMINI.md` / `.windsurfrules` 均为指向本文件的 symlink，请勿单独编辑它们。
 
@@ -11,7 +11,7 @@ LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Window
 ```text
 apps/
 ├── desktop/    # 旧 Flutter 参考实现：lib/、test/、assets/、platform targets
-├── apple/      # 原生 iOS/macOS 客户端（骨架）
+├── apple/      # 原生 iOS/macOS：双 target、LarkFMCore/Infrastructure、M1 起
 └── android/    # 原生 Android 客户端（骨架）
 packages/
 ├── contracts/  # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵
@@ -30,9 +30,10 @@ scripts/        # 仓库自动化脚本
 
 | 规则文件 | 适用场景 |
 |----------|----------|
+| [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md) | Apple 原生：Core/Infrastructure 包边界、SwiftData 写入与恢复、SwiftUI+Observation、Swift 6 并发、原生命令验收 |
 | [`.agents/rules/ai-rules-for-flutter-and-dart.md`](.agents/rules/ai-rules-for-flutter-and-dart.md) | Flutter/Dart 编码规范：分层架构（Pres/Domain/Data）、Riverpod 状态管理、自定义 AppRouter 导航、Isar 数据访问、`json_serializable` 序列化、自定义主题系统（禁用 Material Design）、命名约定与 SOLID 原则 |
 | [`.agents/rules/cross-platform-compatibility.md`](.agents/rules/cross-platform-compatibility.md) | 跨平台兼容性：文件名非法字符（Windows）、路径长度限制、换行符统一（LF）、大小写敏感差异、IDE 临时文件 gitignore、Flutter 多平台构建命令 |
-| [`.agents/rules/settings_storage_rules.md`](.agents/rules/settings_storage_rules.md) | 设置存储策略：普通设置持久化到 Isar 的 `AppSettingsModel`、`shared_preferences` 仅用于旧设置迁移与同步簿记、`flutter_secure_storage` 存敏感凭证、Riverpod 状态管理集成模式、自动下载策略枚举 |
+| [`.agents/rules/settings_storage_rules.md`](.agents/rules/settings_storage_rules.md) | 设置存储策略（旧 Flutter）：普通设置持久化到 Isar 的 `AppSettingsModel`、`shared_preferences` 仅用于旧设置迁移与同步簿记、`flutter_secure_storage` 存敏感凭证、Riverpod 状态管理集成模式、自动下载策略枚举 |
 
 ## 关键约束速查
 
@@ -104,45 +105,37 @@ scripts/        # 仓库自动化脚本
 
 ## 交付前检查
 
-交付代码前**必须**在仓库根目录执行以下命令，确认全部通过后方可提交：
+按**本次会话真实改动路径**选择交付门；同会话改了多端则对应门都要跑。agent 在宣告完成前必须实跑并记录关键结果行与退出码。
+
+### A. Apple 原生（改动 `apps/apple/` 或相关原约定）
+
+```bash
+swift test --package-path apps/apple/Packages/LarkFMCore
+swift test --package-path apps/apple/Packages/LarkFMInfrastructure
+xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
+xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-iOS -destination 'generic/platform=iOS Simulator' build
+```
+
+- 预期：`swift test` 全部通过；`xcodebuild` 末行 `** BUILD SUCCEEDED **`，退出码 `0`
+- 详细说明见 [apps/apple/README.md](apps/apple/README.md) 与 [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md)
+
+### B. 旧 Flutter（改动 `apps/desktop/`）
 
 ```bash
 cd apps/desktop
-flutter analyze   # 静态分析，要求零警告
-flutter test       # 全量测试
+flutter analyze   # 末行 No issues found!，退出码 0
+flutter test       # 末行 All tests passed!，退出码 0
 ```
 
-### 会话交付门（AI agent 必须执行）
+- skipped 用例（汇总行 `~N`）不阻塞，但须在交付总结注明数量；本次新增 skip 须说明原因
+- 未改动 `apps/desktop/` 的纯原生会话**不必**跑本门
 
-上述检查清单不变；对 AI agent 会话，它是**会话尾部的硬性交付门**，不是知晓即可的指引。agent 在输出最终总结、宣告任务完成之前，必须对本次会话产生的全部真实变更实际运行下面两条命令，并把实际结果记入交付总结——没有运行记录或任一命令未通过，变更不得宣告完成。
+**交付总结必须记录**：所跑命令的关键结果行与退出码。任一未通过时先修复并重跑；无法修复则粘贴失败输出并标注交付门未通过。
 
-**命令 1 —— 静态分析**
-
-```bash
-cd apps/desktop
-flutter analyze
-```
-
-- 预期输出：末行 `No issues found! (ran in Xs)`，退出码 `0`
-- 未通过：输出任何 `error •` / `warning •` / `info •` 条目、汇总行 `N issues found.`，或退出码非 `0`
-
-**命令 2 —— 全量测试**
-
-```bash
-cd apps/desktop
-flutter test
-```
-
-- 预期输出：末行 `All tests passed!`，退出码 `0`
-- 未通过：汇总行出现 `Some tests failed.`，或退出码非 `0`
-- skipped 用例（汇总行的 `~N` 标记）不阻塞交付门，但须在交付总结中注明数量；本次会话新增的 skip 须说明原因
-
-**交付总结必须记录**：两条命令各自的关键结果行与退出码。任一命令未通过时，先修复并重跑至通过；无法当场修复的，如实粘贴失败输出并明确标注交付门未通过，禁止在无验证结果的情况下宣称已修复。
-
-> 人类开发者入口见 [README.md](README.md#交付前检查)，同样写明了该验收路线与预期输出。
+> 人类开发者入口见 [README.md](README.md#交付前检查)。
 
 ### CI 策略
 
-本项目当前**未接入托管 CI**（无 GitHub Actions / GitLab CI 流水线），交付验收以开发者本地手动执行上述两条命令为准。
+本项目当前**未接入托管 CI**（无 GitHub Actions / GitLab CI 流水线），交付验收以开发者本地手动执行对应交付门为准。
 
-该取舍为有意保留：项目处于早期迭代阶段，测试套件与多平台构建矩阵尚未完全稳定，强制 CI 门会引入过高维护成本。如未来接入 CI，最小流水线应直接调用 `flutter analyze` 与 `flutter test` 两条命令作为通过条件。
+该取舍为有意保留：项目处于早期迭代阶段，测试套件与多平台构建矩阵尚未完全稳定，强制 CI 门会引入过高维护成本。如未来接入 CI，最小流水线应按路径分别调用 Flutter 与原生命令。
