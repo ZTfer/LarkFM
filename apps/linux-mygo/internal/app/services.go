@@ -10,11 +10,12 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/feeds"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/playback"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/platform"
 )
 
 // Stage is the delivery stage currently wired into the binary.
-const Stage = "L2"
+const Stage = "E1"
 
 // Phase is the bootstrap state of long-lived services.
 type Phase string
@@ -40,11 +41,13 @@ type Services struct {
 	open    StoreOpener
 	store   *persistence.Store
 	subs    core.SubscriptionRepository
-	preview *feeds.PreviewService
-	refresh *feeds.RefreshCoordinator
-	fetcher *feeds.Fetcher
-	redraw  func()
-	update  func(func())
+	preview  *feeds.PreviewService
+	refresh  *feeds.RefreshCoordinator
+	fetcher  *feeds.Fetcher
+	engine   playback.Engine
+	playback *playback.Controller
+	redraw   func()
+	update   func(func())
 	subCount int
 }
 
@@ -66,6 +69,11 @@ func WithFetcher(f *feeds.Fetcher) Option {
 	return func(s *Services) { s.fetcher = f }
 }
 
+// WithEngine injects a playback engine (tests use FakeEngine).
+func WithEngine(engine playback.Engine) Option {
+	return func(s *Services) { s.engine = engine }
+}
+
 // NewServices builds the default process services for a desktop session.
 func NewServices(opts ...Option) *Services {
 	s := &Services{
@@ -78,6 +86,9 @@ func NewServices(opts ...Option) *Services {
 	}
 	if s.fetcher == nil {
 		s.fetcher = feeds.NewFetcher()
+	}
+	if s.engine == nil {
+		s.engine = playback.NewMyGoEngine()
 	}
 	if s.path == "" {
 		path, err := platform.LibraryDBPath()
@@ -154,6 +165,10 @@ func (s *Services) Bootstrap() {
 	s.mu.Lock()
 	s.phase = PhaseLoading
 	s.lastErr = ""
+	if s.playback != nil {
+		_ = s.playback.Close()
+		s.playback = nil
+	}
 	if s.store != nil {
 		_ = s.store.Close()
 		s.store = nil
@@ -165,6 +180,7 @@ func (s *Services) Bootstrap() {
 	path := s.path
 	open := s.open
 	fetcher := s.fetcher
+	engine := s.engine
 	s.mu.Unlock()
 	s.notify()
 
@@ -191,11 +207,16 @@ func (s *Services) Bootstrap() {
 		return
 	}
 
+	ctrl := playback.NewController(engine, store.EpisodeStates())
+	ctrl.SetOnChange(func() { s.notify() })
+	_, _ = ctrl.RestoreMostRecent()
+
 	s.mu.Lock()
 	s.store = store
 	s.subs = repo
 	s.preview = &feeds.PreviewService{Fetcher: fetcher, Repo: repo}
 	s.refresh = feeds.NewRefreshCoordinator(repo, fetcher)
+	s.playback = ctrl
 	s.subCount = len(list)
 	s.phase = PhaseReady
 	s.lastErr = ""
@@ -283,6 +304,35 @@ func (s *Services) ListActiveSubscriptions() ([]core.SubscriptionSnapshot, error
 	return repo.ListSubscriptions(false)
 }
 
+// Playback returns the global playback controller when ready.
+func (s *Services) Playback() *playback.Controller {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.playback
+}
+
+// PlayEpisode starts or resumes an episode.
+func (s *Services) PlayEpisode(ep core.EpisodePlaybackIdentity) error {
+	s.mu.Lock()
+	ctrl := s.playback
+	s.mu.Unlock()
+	if ctrl == nil {
+		return fmt.Errorf("library not ready")
+	}
+	return ctrl.Play(ep)
+}
+
+// PausePlayback pauses and persists position.
+func (s *Services) PausePlayback() error {
+	s.mu.Lock()
+	ctrl := s.playback
+	s.mu.Unlock()
+	if ctrl == nil {
+		return nil
+	}
+	return ctrl.Pause()
+}
+
 // RunOnUI runs fn on the UI thread when Update is configured; otherwise runs inline.
 func (s *Services) RunOnUI(fn func()) {
 	s.mu.Lock()
@@ -314,12 +364,16 @@ func (s *Services) refreshCounts() {
 
 func (s *Services) fail(err error) {
 	s.mu.Lock()
+	if s.playback != nil {
+		_ = s.playback.Close()
+	}
 	s.phase = PhaseUnavailable
 	s.lastErr = err.Error()
 	s.store = nil
 	s.subs = nil
 	s.preview = nil
 	s.refresh = nil
+	s.playback = nil
 	s.subCount = 0
 	s.mu.Unlock()
 	s.notify()
@@ -338,6 +392,10 @@ func (s *Services) notify() {
 func (s *Services) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.playback != nil {
+		_ = s.playback.Close()
+		s.playback = nil
+	}
 	if s.store == nil {
 		return nil
 	}

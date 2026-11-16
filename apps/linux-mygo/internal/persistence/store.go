@@ -66,6 +66,11 @@ func (s *Store) Subscriptions() core.SubscriptionRepository {
 	return &subscriptionRepository{db: s.db}
 }
 
+// EpisodeStates returns the progress repository bound to this store.
+func (s *Store) EpisodeStates() core.EpisodeStateRepository {
+	return &episodeStateRepository{db: s.db}
+}
+
 func (s *Store) migrate() error {
 	if _, err := s.db.Exec(`
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -93,6 +98,8 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			sqlBody = schemaV1
 		case 2:
 			sqlBody = schemaV2
+		case 3:
+			sqlBody = schemaV3
 		default:
 			_ = tx.Rollback()
 			return fmt.Errorf("unknown schema version %d", next)

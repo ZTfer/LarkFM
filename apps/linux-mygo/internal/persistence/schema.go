@@ -1,7 +1,7 @@
 package persistence
 
 // SchemaVersion is the latest applied migration version.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 const schemaV1 = `
 CREATE TABLE IF NOT EXISTS feeds (
@@ -47,4 +47,22 @@ CREATE TABLE IF NOT EXISTS episodes (
 
 CREATE INDEX IF NOT EXISTS idx_episodes_feed
 	ON episodes(feed_key);
+`
+
+const schemaV3 = `
+CREATE TABLE IF NOT EXISTS episode_states (
+	composite_key TEXT PRIMARY KEY NOT NULL,
+	feed_key TEXT NOT NULL,
+	episode_key TEXT NOT NULL,
+	identity_source TEXT NOT NULL,
+	position_ms INTEGER NOT NULL,
+	duration_ms INTEGER,
+	is_completed INTEGER NOT NULL DEFAULT 0,
+	last_played_at TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	enclosure_url TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_episode_states_last_played
+	ON episode_states(last_played_at DESC);
 `

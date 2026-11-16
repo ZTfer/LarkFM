@@ -7,20 +7,24 @@ import (
 	"testing"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/playback"
 )
 
 func TestBootstrapReadyAndReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "library.sqlite")
-	s := NewServices(WithStorePath(path))
+	s := NewServices(WithStorePath(path), WithEngine(playback.NewFakeEngine()))
 	defer s.Close()
 
 	s.Bootstrap()
 	if s.Phase() != PhaseReady {
 		t.Fatalf("phase %s err %s", s.Phase(), s.LastError())
 	}
-	if s.StageLabel() != "L2" {
+	if s.StageLabel() != "E1" {
 		t.Fatalf("stage %s", s.StageLabel())
+	}
+	if s.Playback() == nil {
+		t.Fatal("nil playback")
 	}
 
 	repo := s.Subscriptions()
@@ -54,6 +58,7 @@ func TestBootstrapFailureRetryWithoutDeleting(t *testing.T) {
 	fail.Store(true)
 	s := NewServices(
 		WithStorePath(path),
+		WithEngine(playback.NewFakeEngine()),
 		WithStoreOpener(func(p string) (*persistence.Store, error) {
 			if fail.Load() {
 				return nil, fmt.Errorf("simulated lock")

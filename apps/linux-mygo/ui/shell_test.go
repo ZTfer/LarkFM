@@ -12,11 +12,12 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/feeds"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/playback"
 )
 
 func TestShellShowsReadyState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "library.sqlite")
-	services := app.NewServices(app.WithStorePath(path))
+	services := app.NewServices(app.WithStorePath(path), app.WithEngine(playback.NewFakeEngine()))
 	defer services.Close()
 	services.Bootstrap()
 
@@ -25,11 +26,11 @@ func TestShellShowsReadyState(t *testing.T) {
 	if !tt.HasText("LarkFM") {
 		t.Fatalf("missing brand, got %q", tt.Texts())
 	}
-	if !tt.HasText("Linux · MyGo · L2") {
+	if !tt.HasText("Linux · MyGo · E1") {
 		t.Fatalf("missing stage, got %q", tt.Texts())
 	}
-	if !tt.HasText("添加 RSS") {
-		t.Fatalf("missing add form, got %q", tt.Texts())
+	if !tt.HasText("播放器") {
+		t.Fatalf("missing player, got %q", tt.Texts())
 	}
 }
 
@@ -38,6 +39,7 @@ func TestShellRetryAfterFailure(t *testing.T) {
 	fail := true
 	services := app.NewServices(
 		app.WithStorePath(path),
+		app.WithEngine(playback.NewFakeEngine()),
 		app.WithStoreOpener(func(p string) (*persistence.Store, error) {
 			if fail {
 				return nil, fmt.Errorf("simulated failure")
@@ -64,7 +66,7 @@ func TestShellRetryAfterFailure(t *testing.T) {
 
 func TestShellConfirmSubscribeFromParsedFixture(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "library.sqlite")
-	services := app.NewServices(app.WithStorePath(path))
+	services := app.NewServices(app.WithStorePath(path), app.WithEngine(playback.NewFakeEngine()))
 	defer services.Close()
 	services.Bootstrap()
 

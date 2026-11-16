@@ -170,6 +170,9 @@ func (r *subscriptionRepository) DeletePodcast(feedKey core.FeedKey) (core.Delet
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM episodes WHERE feed_key = ?`, feedKey.Raw).Scan(&episodeCount); err != nil {
 		return core.DeletePodcastResult{}, err
 	}
+	if _, err := tx.Exec(`DELETE FROM episode_states WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
 	if _, err := tx.Exec(`DELETE FROM episodes WHERE feed_key = ?`, feedKey.Raw); err != nil {
 		return core.DeletePodcastResult{}, err
 	}

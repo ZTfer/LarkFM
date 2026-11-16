@@ -6,6 +6,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -13,16 +14,16 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
-// Shell is the root window content: library status, add preview, subscription list.
+// Shell is the root window content: library, add preview, list, and player bar.
 type Shell struct {
 	services *app.Services
 
-	urlInput   string
-	busy       bool
-	statusMsg  string
-	preview    *core.FeedPreview
-	selected   *core.FeedKey
-	episodes   []core.EpisodeSnapshot
+	urlInput  string
+	busy      bool
+	statusMsg string
+	preview   *core.FeedPreview
+	selected  *core.FeedKey
+	episodes  []core.EpisodeSnapshot
 }
 
 // NewShell wires the root view to process services.
@@ -40,6 +41,12 @@ func (s *Shell) Content() *ui.Content {
 
 func (s *Shell) view(c *ui.Context) {
 	t := c.Theme()
+	if ctrl := s.services.Playback(); ctrl != nil && ctrl.Status() == core.PlaybackPlaying {
+		ctrl.Tick()
+		// Keep the player bar position live while playing.
+		c.After(time.Second)
+	}
+
 	ui.Column(c).Fill().Gap(16).Padding(24).Children(func() {
 		ui.Text(c, "LarkFM").FontSize(28).Bold()
 		ui.Text(c, fmt.Sprintf("Linux · MyGo · %s", s.services.StageLabel())).
@@ -56,6 +63,7 @@ func (s *Shell) view(c *ui.Context) {
 			}
 		case app.PhaseReady:
 			s.readyBody(c, t)
+			s.playerBar(c, t)
 		}
 	})
 }
@@ -141,11 +149,59 @@ func (s *Shell) readyBody(c *ui.Context, t *ui.Theme) {
 			if len(s.episodes) == 0 {
 				ui.Text(c, "无剧集").TextColor(t.TextMuted)
 			}
-			for _, ep := range s.episodes {
-				ui.Text(c, ep.Title)
+			for i := range s.episodes {
+				ep := s.episodes[i]
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, ep.Title).Width(360)
+					if ui.PrimaryButton(c, "播放").Disabled(s.busy || ep.EnclosureURL == nil).Clicked() {
+						s.playEpisode(ep)
+					}
+				})
 			}
 		})
 	}
+}
+
+func (s *Shell) playerBar(c *ui.Context, t *ui.Theme) {
+	ctrl := s.services.Playback()
+	if ctrl == nil {
+		return
+	}
+	ui.Column(c).Gap(6).Children(func() {
+		ui.Text(c, "播放器").Bold()
+		cur := ctrl.Current()
+		if cur == nil {
+			ui.Text(c, "未在播放").TextColor(t.TextMuted)
+			return
+		}
+		ui.Text(c, cur.Title)
+		ui.Text(c, fmt.Sprintf("%s · %s / %s", ctrl.Status(), formatMs(ctrl.PositionMs()), formatMs(ctrl.DurationMs()))).
+			TextColor(t.TextMuted)
+		if err := ctrl.LastError(); err != "" {
+			ui.Text(c, err).TextColor(t.TextMuted)
+		}
+		ui.Row(c).Gap(8).Children(func() {
+			if ctrl.Status() == core.PlaybackPlaying {
+				if ui.PrimaryButton(c, "暂停").Clicked() {
+					_ = s.services.PausePlayback()
+				}
+			} else {
+				if ui.PrimaryButton(c, "继续").Disabled(s.busy).Clicked() {
+					s.playIdentity(*cur)
+				}
+			}
+			if ui.Button(c, "+15s").Clicked() {
+				_ = ctrl.SeekMs(ctrl.PositionMs() + 15_000)
+			}
+			if ui.Button(c, "-15s").Clicked() {
+				pos := ctrl.PositionMs() - 15_000
+				if pos < 0 {
+					pos = 0
+				}
+				_ = ctrl.SeekMs(pos)
+			}
+		})
+	})
 }
 
 func (s *Shell) startPreview() {
@@ -221,4 +277,44 @@ func (s *Shell) openSubscription(key core.FeedKey) {
 	k := key
 	s.selected = &k
 	s.episodes = eps
+}
+
+func (s *Shell) playEpisode(ep core.EpisodeSnapshot) {
+	if ep.EnclosureURL == nil {
+		return
+	}
+	identity := core.EpisodePlaybackIdentity{
+		FeedKey:      ep.FeedKey,
+		EpisodeKey:   ep.EpisodeKey,
+		Title:        ep.Title,
+		EnclosureURL: *ep.EnclosureURL,
+		DurationMs:   ep.DurationMs,
+	}
+	s.playIdentity(identity)
+}
+
+func (s *Shell) playIdentity(ep core.EpisodePlaybackIdentity) {
+	s.busy = true
+	s.statusMsg = "正在加载音频…"
+	go func() {
+		err := s.services.PlayEpisode(ep)
+		s.services.RunOnUI(func() {
+			s.busy = false
+			if err != nil {
+				s.statusMsg = err.Error()
+				return
+			}
+			s.statusMsg = "正在播放"
+		})
+	}()
+}
+
+func formatMs(ms int) string {
+	if ms < 0 {
+		ms = 0
+	}
+	sec := ms / 1000
+	m := sec / 60
+	s := sec % 60
+	return fmt.Sprintf("%d:%02d", m, s)
 }
