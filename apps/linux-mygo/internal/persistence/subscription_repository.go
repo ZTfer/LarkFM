@@ -13,6 +13,11 @@ type subscriptionRepository struct {
 }
 
 func (r *subscriptionRepository) UpsertFeedAndSubscribe(canonicalURL, title string, author *string) (core.SubscriptionSnapshot, error) {
+	parsed := core.ParsedFeed{Title: title, Author: author, FetchedAt: time.Now().UTC()}
+	return r.ConfirmSubscribe(canonicalURL, parsed)
+}
+
+func (r *subscriptionRepository) ConfirmSubscribe(canonicalURL string, parsed core.ParsedFeed) (core.SubscriptionSnapshot, error) {
 	key := core.FeedKeyFromCanonical(canonicalURL)
 	now := time.Now().UTC()
 
@@ -22,36 +27,29 @@ func (r *subscriptionRepository) UpsertFeedAndSubscribe(canonicalURL, title stri
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	_, err = tx.Exec(`
-INSERT INTO feeds(feed_key, canonical_url, title, author, summary, artwork_url, updated_at)
-VALUES (?, ?, ?, ?, NULL, NULL, ?)
-ON CONFLICT(feed_key) DO UPDATE SET
-	canonical_url = excluded.canonical_url,
-	title = excluded.title,
-	author = excluded.author,
-	updated_at = excluded.updated_at
-`, key.Raw, canonicalURL, title, nullString(author), now.Format(time.RFC3339Nano))
-	if err != nil {
+	if err := upsertFeedTx(tx, key, canonicalURL, parsed, now); err != nil {
 		return core.SubscriptionSnapshot{}, err
 	}
-
 	_, err = tx.Exec(`
 INSERT INTO subscriptions(
 	feed_key, status, subscribed_at, last_refreshed_at, last_refresh_error,
 	auto_download_enabled, auto_download_limit
-) VALUES (?, ?, ?, NULL, NULL, 0, ?)
+) VALUES (?, ?, ?, ?, NULL, 0, ?)
 ON CONFLICT(feed_key) DO UPDATE SET
 	status = excluded.status,
 	subscribed_at = CASE
 		WHEN subscriptions.status = 'cancelled' THEN excluded.subscribed_at
 		ELSE subscriptions.subscribed_at
 	END,
+	last_refreshed_at = excluded.last_refreshed_at,
 	last_refresh_error = NULL
-`, key.Raw, string(core.SubscriptionActive), now.Format(time.RFC3339Nano), int(core.AutoDownloadOne))
+`, key.Raw, string(core.SubscriptionActive), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), int(core.AutoDownloadOne))
 	if err != nil {
 		return core.SubscriptionSnapshot{}, err
 	}
-
+	if err := upsertEpisodesTx(tx, key, parsed.Episodes); err != nil {
+		return core.SubscriptionSnapshot{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return core.SubscriptionSnapshot{}, err
 	}
@@ -60,9 +58,134 @@ ON CONFLICT(feed_key) DO UPDATE SET
 		return core.SubscriptionSnapshot{}, err
 	}
 	if snap == nil {
-		return core.SubscriptionSnapshot{}, fmt.Errorf("subscription missing after upsert")
+		return core.SubscriptionSnapshot{}, fmt.Errorf("subscription missing after confirm")
 	}
 	return *snap, nil
+}
+
+func (r *subscriptionRepository) ApplyRefresh(feedKey core.FeedKey, parsed core.ParsedFeed, finalCanonicalURL *string) (core.RefreshApplyResult, error) {
+	now := time.Now().UTC()
+	tx, err := r.db.Begin()
+	if err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var canonical string
+	err = tx.QueryRow(`SELECT canonical_url FROM feeds WHERE feed_key = ?`, feedKey.Raw).Scan(&canonical)
+	if err == sql.ErrNoRows {
+		return core.RefreshApplyResult{}, fmt.Errorf("feed not found")
+	}
+	if err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+	if finalCanonicalURL != nil && *finalCanonicalURL != "" {
+		// Keep FeedKey stable; optionally record final URL string as canonical display if same host path — L2 keeps original canonical.
+		_ = finalCanonicalURL
+	}
+
+	if err := upsertFeedTx(tx, feedKey, canonical, parsed, now); err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+	_, err = tx.Exec(`
+UPDATE subscriptions
+SET last_refreshed_at = ?, last_refresh_error = NULL
+WHERE feed_key = ?
+`, now.Format(time.RFC3339Nano), feedKey.Raw)
+	if err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+
+	existing := map[string]struct{}{}
+	rows, err := tx.Query(`SELECT episode_key FROM episodes WHERE feed_key = ?`, feedKey.Raw)
+	if err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+	for rows.Next() {
+		var ek string
+		if err := rows.Scan(&ek); err != nil {
+			rows.Close()
+			return core.RefreshApplyResult{}, err
+		}
+		existing[ek] = struct{}{}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+
+	var newly []core.EpisodeSnapshot
+	for _, ep := range parsed.Episodes {
+		if _, ok := existing[ep.EpisodeKey.Raw]; !ok {
+			newly = append(newly, core.EpisodeSnapshot{
+				FeedKey:      feedKey,
+				EpisodeKey:   ep.EpisodeKey,
+				Title:        ep.Title,
+				PubDate:      ep.PubDate,
+				DurationMs:   ep.DurationMs,
+				EnclosureURL: ep.EnclosureURL,
+				Summary:      ep.Summary,
+			})
+		}
+	}
+	if err := upsertEpisodesTx(tx, feedKey, parsed.Episodes); err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+	snap, err := r.FetchSubscription(feedKey)
+	if err != nil {
+		return core.RefreshApplyResult{}, err
+	}
+	if snap == nil {
+		return core.RefreshApplyResult{}, fmt.Errorf("subscription missing after refresh")
+	}
+	return core.RefreshApplyResult{Subscription: *snap, NewlyInsertedEpisodes: newly}, nil
+}
+
+func (r *subscriptionRepository) MarkRefreshFailure(feedKey core.FeedKey, message string) error {
+	_, err := r.db.Exec(`
+UPDATE subscriptions SET last_refresh_error = ? WHERE feed_key = ?
+`, message, feedKey.Raw)
+	return err
+}
+
+func (r *subscriptionRepository) CancelSubscription(feedKey core.FeedKey) (core.SubscriptionSnapshot, error) {
+	return r.setStatus(feedKey, core.SubscriptionCancelled)
+}
+
+func (r *subscriptionRepository) Resubscribe(feedKey core.FeedKey) (core.SubscriptionSnapshot, error) {
+	return r.setStatus(feedKey, core.SubscriptionActive)
+}
+
+func (r *subscriptionRepository) DeletePodcast(feedKey core.FeedKey) (core.DeletePodcastResult, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var episodeCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM episodes WHERE feed_key = ?`, feedKey.Raw).Scan(&episodeCount); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM episodes WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM subscriptions WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM feeds WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	return core.DeletePodcastResult{
+		FeedKey:         feedKey,
+		RemovedEpisodes: episodeCount,
+	}, nil
 }
 
 func (r *subscriptionRepository) FetchSubscription(feedKey core.FeedKey) (*core.SubscriptionSnapshot, error) {
@@ -83,12 +206,48 @@ func (r *subscriptionRepository) ListSubscriptions(includingCancelled bool) ([]c
 	return r.querySubscriptions(`s.status = ?`, string(core.SubscriptionActive))
 }
 
-func (r *subscriptionRepository) CancelSubscription(feedKey core.FeedKey) (core.SubscriptionSnapshot, error) {
-	return r.setStatus(feedKey, core.SubscriptionCancelled)
-}
+func (r *subscriptionRepository) ListEpisodes(feedKey core.FeedKey, limit, offset int) ([]core.EpisodeSnapshot, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.db.Query(`
+SELECT episode_key, identity_source, title, pub_date, duration_ms, enclosure_url, summary
+FROM episodes
+WHERE feed_key = ?
+ORDER BY pub_date DESC, title ASC
+LIMIT ? OFFSET ?
+`, feedKey.Raw, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 
-func (r *subscriptionRepository) Resubscribe(feedKey core.FeedKey) (core.SubscriptionSnapshot, error) {
-	return r.setStatus(feedKey, core.SubscriptionActive)
+	var out []core.EpisodeSnapshot
+	for rows.Next() {
+		var (
+			ek, source, title string
+			pubDate, enc, summary sql.NullString
+			duration              sql.NullInt64
+		)
+		if err := rows.Scan(&ek, &source, &title, &pubDate, &duration, &enc, &summary); err != nil {
+			return nil, err
+		}
+		var dur *int
+		if duration.Valid {
+			v := int(duration.Int64)
+			dur = &v
+		}
+		out = append(out, core.EpisodeSnapshot{
+			FeedKey:      feedKey,
+			EpisodeKey:   core.EpisodeKey{Raw: ek, Source: core.EpisodeIdentitySource(source)},
+			Title:        title,
+			PubDate:      nullTimePtr(pubDate),
+			DurationMs:   dur,
+			EnclosureURL: nullStringPtr(enc),
+			Summary:      nullStringPtr(summary),
+		})
+	}
+	return out, rows.Err()
 }
 
 func (r *subscriptionRepository) setStatus(feedKey core.FeedKey, status core.SubscriptionStatus) (core.SubscriptionSnapshot, error) {
@@ -111,6 +270,64 @@ func (r *subscriptionRepository) setStatus(feedKey core.FeedKey, status core.Sub
 		return core.SubscriptionSnapshot{}, fmt.Errorf("subscription not found: %s", feedKey.Raw)
 	}
 	return *snap, nil
+}
+
+func upsertFeedTx(tx *sql.Tx, key core.FeedKey, canonicalURL string, parsed core.ParsedFeed, now time.Time) error {
+	_, err := tx.Exec(`
+INSERT INTO feeds(feed_key, canonical_url, title, author, summary, artwork_url, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(feed_key) DO UPDATE SET
+	canonical_url = excluded.canonical_url,
+	title = excluded.title,
+	author = excluded.author,
+	summary = excluded.summary,
+	artwork_url = excluded.artwork_url,
+	updated_at = excluded.updated_at
+`, key.Raw, canonicalURL, parsed.Title, nullString(parsed.Author), nullString(strPtr(parsed.Summary)), nullString(parsed.ArtworkURL), now.Format(time.RFC3339Nano))
+	return err
+}
+
+func upsertEpisodesTx(tx *sql.Tx, feedKey core.FeedKey, episodes []core.ParsedEpisode) error {
+	for _, ep := range episodes {
+		composite := feedKey.Raw + "|" + ep.EpisodeKey.Raw
+		var pub any
+		if ep.PubDate != nil {
+			pub = ep.PubDate.UTC().Format(time.RFC3339Nano)
+		}
+		var dur any
+		if ep.DurationMs != nil {
+			dur = *ep.DurationMs
+		}
+		_, err := tx.Exec(`
+INSERT INTO episodes(
+	composite_key, feed_key, episode_key, identity_source, title,
+	guid, link, enclosure_url, pub_date, duration_ms, summary, author
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(composite_key) DO UPDATE SET
+	identity_source = excluded.identity_source,
+	title = excluded.title,
+	guid = excluded.guid,
+	link = excluded.link,
+	enclosure_url = excluded.enclosure_url,
+	pub_date = excluded.pub_date,
+	duration_ms = excluded.duration_ms,
+	summary = excluded.summary,
+	author = excluded.author
+`, composite, feedKey.Raw, ep.EpisodeKey.Raw, string(ep.EpisodeKey.Source), ep.Title,
+			nullString(ep.GUID), nullString(ep.Link), nullString(ep.EnclosureURL), pub, dur,
+			nullString(ep.Summary), nullString(ep.Author))
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func strPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func (r *subscriptionRepository) querySubscriptions(where string, args ...any) ([]core.SubscriptionSnapshot, error) {
@@ -145,19 +362,13 @@ ORDER BY s.subscribed_at DESC`
 		); err != nil {
 			return nil, err
 		}
-		subAt, err := time.Parse(time.RFC3339Nano, subscribedAt)
+		subAt, err := parseTime(subscribedAt)
 		if err != nil {
-			subAt, err = time.Parse(time.RFC3339, subscribedAt)
-			if err != nil {
-				return nil, err
-			}
+			return nil, err
 		}
-		updAt, err := time.Parse(time.RFC3339Nano, updatedAt)
+		updAt, err := parseTime(updatedAt)
 		if err != nil {
-			updAt, err = time.Parse(time.RFC3339, updatedAt)
-			if err != nil {
-				return nil, err
-			}
+			return nil, err
 		}
 		feed := &core.FeedSnapshot{
 			FeedKey:      core.FeedKey{Raw: feedKey},
@@ -168,7 +379,7 @@ ORDER BY s.subscribed_at DESC`
 			ArtworkURL:   nullStringPtr(artwork),
 			UpdatedAt:    updAt,
 		}
-		snap := core.SubscriptionSnapshot{
+		out = append(out, core.SubscriptionSnapshot{
 			FeedKey:             core.FeedKey{Raw: feedKey},
 			Status:              core.SubscriptionStatus(status),
 			SubscribedAt:        subAt,
@@ -177,13 +388,16 @@ ORDER BY s.subscribed_at DESC`
 			AutoDownloadEnabled: autoEnabled != 0,
 			AutoDownloadLimit:   core.AutoDownloadLimit(autoLimit),
 			Feed:                feed,
-		}
-		out = append(out, snap)
+		})
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	return out, rows.Err()
+}
+
+func parseTime(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t, nil
 	}
-	return out, nil
+	return time.Parse(time.RFC3339, raw)
 }
 
 func nullString(v *string) any {
@@ -205,15 +419,11 @@ func nullTimePtr(v sql.NullString) *time.Time {
 	if !v.Valid || v.String == "" {
 		return nil
 	}
-	t, err := time.Parse(time.RFC3339Nano, v.String)
+	t, err := parseTime(v.String)
 	if err != nil {
-		t, err = time.Parse(time.RFC3339, v.String)
-		if err != nil {
-			return nil
-		}
+		return nil
 	}
 	return &t
 }
 
-// Ensure interface compliance.
 var _ core.SubscriptionRepository = (*subscriptionRepository)(nil)

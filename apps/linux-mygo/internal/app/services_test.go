@@ -19,7 +19,7 @@ func TestBootstrapReadyAndReload(t *testing.T) {
 	if s.Phase() != PhaseReady {
 		t.Fatalf("phase %s err %s", s.Phase(), s.LastError())
 	}
-	if s.StageLabel() != "L1" {
+	if s.StageLabel() != "L2" {
 		t.Fatalf("stage %s", s.StageLabel())
 	}
 

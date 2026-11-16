@@ -1,7 +1,7 @@
 # LarkFM Linux (MyGo) 功能迁移计划
 
 - 日期：2026-11-16
-- 状态：L0–L1 已在开发机落地（SQLite schema v1 + 恢复壳）；Linux 实机验收后置。不阻塞 Apple MVP。
+- 状态：L0–L2 已在开发机落地（Feed 预览/确认/刷新/删除）；Linux 实机验收后置。不阻塞 Apple MVP。
 - 代码落点：`apps/linux-mygo/`
 - 产品规则：[MVP 范围](../specs/2026-10-29_mvp_scope.md) F01–F14（Linux 系统集成替换 F12）
 - 契约：`packages/contracts/**/native-v1`
@@ -81,7 +81,7 @@ L0 工程壳 ──► L1 持久化 ──► L2 Feed ──► E1 体验切片
 |------|------|------|----------|
 | **L0** 工程壳 | `go.mod`、MyGo 空窗、目录约定、本地交付门 | 骨架目录 | **已完成（2026-11-16）**：`CGO_ENABLED=0 go test ./...` 通过；`go tool mygo build` 在 darwin/arm64 产出 `LarkFM.app`；Linux GTK 开窗后置 |
 | **L1** 持久化 | SQLite schema v1、仓储接口、不可变快照边界、恢复壳 | L0 | **已完成（2026-11-16）**：磁盘重开、取消/重订、注入失败重试不丢库；`go test` / `mygo vet` 绿 |
-| **L2** Feed 闭环 | 解析器 + F01–F04；执行 feeds native-v1 夹具 | L1 + 契约夹具 | 夹具全绿；真实 RSS 可订阅；取消/重订/删除正确 |
+| **L2** Feed 闭环 | 解析器 + F01–F04；执行 feeds native-v1 夹具 | L1 + 契约夹具 | **已完成（2026-11-16）**：基础/错误夹具绿；预览零写入；确认/刷新/取消/删除；UI 壳可操作；困难样本（alias/GUID 升级）后置补强 |
 | **E1** 最早体验 | L2 + 最小播放/进度/重启续播 | L2 稳定身份 | 演示脚本可每天试用（同 macOS E1） |
 | **L3** 收听闭环 | F05–F08、媒体键与基础菜单 | E1 | behavior 相关夹具 + 手工连续播放/睡眠 |
 | **L4** 离线 | F09–F11、启动对账 | L3 | 断网播本地、任务恢复、清理不误删在播文件 |

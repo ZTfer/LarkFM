@@ -1,12 +1,16 @@
 package core
 
 // SubscriptionRepository is the controlled write/read boundary for
-// subscriptions and feed catalog rows. L1 covers feed + subscription only;
-// episodes and refresh arrive in L2.
+// subscriptions, feed catalog and (from L2) episodes.
 type SubscriptionRepository interface {
 	UpsertFeedAndSubscribe(canonicalURL, title string, author *string) (SubscriptionSnapshot, error)
-	FetchSubscription(feedKey FeedKey) (*SubscriptionSnapshot, error)
-	ListSubscriptions(includingCancelled bool) ([]SubscriptionSnapshot, error)
+	ConfirmSubscribe(canonicalURL string, parsed ParsedFeed) (SubscriptionSnapshot, error)
+	ApplyRefresh(feedKey FeedKey, parsed ParsedFeed, finalCanonicalURL *string) (RefreshApplyResult, error)
+	MarkRefreshFailure(feedKey FeedKey, message string) error
 	CancelSubscription(feedKey FeedKey) (SubscriptionSnapshot, error)
 	Resubscribe(feedKey FeedKey) (SubscriptionSnapshot, error)
+	DeletePodcast(feedKey FeedKey) (DeletePodcastResult, error)
+	FetchSubscription(feedKey FeedKey) (*SubscriptionSnapshot, error)
+	ListSubscriptions(includingCancelled bool) ([]SubscriptionSnapshot, error)
+	ListEpisodes(feedKey FeedKey, limit, offset int) ([]EpisodeSnapshot, error)
 }

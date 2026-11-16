@@ -31,7 +31,6 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, &core.StoreError{Op: "open", Err: err}
 	}
-	// One writer; keep it simple for L1.
 	db.SetMaxOpenConns(1)
 
 	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
@@ -82,24 +81,37 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 		return err
 	}
 
-	if current >= SchemaVersion {
-		return nil
+	for current < SchemaVersion {
+		next := current + 1
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		var sqlBody string
+		switch next {
+		case 1:
+			sqlBody = schemaV1
+		case 2:
+			sqlBody = schemaV2
+		default:
+			_ = tx.Rollback()
+			return fmt.Errorf("unknown schema version %d", next)
+		}
+		if _, err := tx.Exec(sqlBody); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO schema_migrations(version, applied_at) VALUES (?, datetime('now'))`,
+			next,
+		); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		current = next
 	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if _, err := tx.Exec(schemaV1); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(
-		`INSERT INTO schema_migrations(version, applied_at) VALUES (?, datetime('now'))`,
-		SchemaVersion,
-	); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return nil
 }

@@ -3,16 +3,18 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/feeds"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/platform"
 )
 
 // Stage is the delivery stage currently wired into the binary.
-const Stage = "L1"
+const Stage = "L2"
 
 // Phase is the bootstrap state of long-lived services.
 type Phase string
@@ -31,14 +33,18 @@ type StoreOpener func(path string) (*persistence.Store, error)
 type Services struct {
 	mu sync.Mutex
 
-	stage    string
-	phase    Phase
-	lastErr  string
-	path     string
-	open     StoreOpener
-	store    *persistence.Store
-	subs     core.SubscriptionRepository
-	redraw   func()
+	stage   string
+	phase   Phase
+	lastErr string
+	path    string
+	open    StoreOpener
+	store   *persistence.Store
+	subs    core.SubscriptionRepository
+	preview *feeds.PreviewService
+	refresh *feeds.RefreshCoordinator
+	fetcher *feeds.Fetcher
+	redraw  func()
+	update  func(func())
 	subCount int
 }
 
@@ -55,6 +61,11 @@ func WithStoreOpener(open StoreOpener) Option {
 	return func(s *Services) { s.open = open }
 }
 
+// WithFetcher injects a custom HTTP fetcher (tests).
+func WithFetcher(f *feeds.Fetcher) Option {
+	return func(s *Services) { s.fetcher = f }
+}
+
 // NewServices builds the default process services for a desktop session.
 func NewServices(opts ...Option) *Services {
 	s := &Services{
@@ -65,10 +76,12 @@ func NewServices(opts ...Option) *Services {
 	for _, opt := range opts {
 		opt(s)
 	}
+	if s.fetcher == nil {
+		s.fetcher = feeds.NewFetcher()
+	}
 	if s.path == "" {
 		path, err := platform.LibraryDBPath()
 		if err != nil {
-			// Path resolution failure surfaces on Bootstrap.
 			s.path = ""
 			s.lastErr = err.Error()
 		} else {
@@ -82,6 +95,13 @@ func NewServices(opts ...Option) *Services {
 func (s *Services) SetRedraw(fn func()) {
 	s.mu.Lock()
 	s.redraw = fn
+	s.mu.Unlock()
+}
+
+// SetUpdate registers Window.Update for applying model changes on the UI thread.
+func (s *Services) SetUpdate(fn func(func())) {
+	s.mu.Lock()
+	s.update = fn
 	s.mu.Unlock()
 }
 
@@ -138,10 +158,13 @@ func (s *Services) Bootstrap() {
 		_ = s.store.Close()
 		s.store = nil
 		s.subs = nil
+		s.preview = nil
+		s.refresh = nil
 		s.subCount = 0
 	}
 	path := s.path
 	open := s.open
+	fetcher := s.fetcher
 	s.mu.Unlock()
 	s.notify()
 
@@ -171,6 +194,8 @@ func (s *Services) Bootstrap() {
 	s.mu.Lock()
 	s.store = store
 	s.subs = repo
+	s.preview = &feeds.PreviewService{Fetcher: fetcher, Repo: repo}
+	s.refresh = feeds.NewRefreshCoordinator(repo, fetcher)
 	s.subCount = len(list)
 	s.phase = PhaseReady
 	s.lastErr = ""
@@ -181,12 +206,120 @@ func (s *Services) Bootstrap() {
 // Retry is an alias of Bootstrap for recovery UI.
 func (s *Services) Retry() { s.Bootstrap() }
 
+// PreviewFeed fetches and parses without writing.
+func (s *Services) PreviewFeed(ctx context.Context, rawURL string) (core.FeedPreview, error) {
+	s.mu.Lock()
+	p := s.preview
+	s.mu.Unlock()
+	if p == nil {
+		return core.FeedPreview{}, fmt.Errorf("library not ready")
+	}
+	return p.Preview(ctx, rawURL)
+}
+
+// ConfirmPreview persists a preview as an active subscription.
+func (s *Services) ConfirmPreview(preview core.FeedPreview) (core.SubscriptionSnapshot, error) {
+	s.mu.Lock()
+	repo := s.subs
+	s.mu.Unlock()
+	if repo == nil {
+		return core.SubscriptionSnapshot{}, fmt.Errorf("library not ready")
+	}
+	snap, err := repo.ConfirmSubscribe(preview.CanonicalURL, preview.Parsed)
+	if err != nil {
+		return core.SubscriptionSnapshot{}, err
+	}
+	s.refreshCounts()
+	return snap, nil
+}
+
+// RefreshFeed refreshes one subscription.
+func (s *Services) RefreshFeed(ctx context.Context, feedKey core.FeedKey) error {
+	s.mu.Lock()
+	r := s.refresh
+	s.mu.Unlock()
+	if r == nil {
+		return fmt.Errorf("library not ready")
+	}
+	_, err := r.RefreshOne(ctx, feedKey)
+	s.refreshCounts()
+	return err
+}
+
+// CancelFeed cancels a subscription (keeps catalog rows).
+func (s *Services) CancelFeed(feedKey core.FeedKey) error {
+	s.mu.Lock()
+	repo := s.subs
+	s.mu.Unlock()
+	if repo == nil {
+		return fmt.Errorf("library not ready")
+	}
+	_, err := repo.CancelSubscription(feedKey)
+	s.refreshCounts()
+	return err
+}
+
+// DeleteFeed explicitly removes podcast data.
+func (s *Services) DeleteFeed(feedKey core.FeedKey) error {
+	s.mu.Lock()
+	repo := s.subs
+	s.mu.Unlock()
+	if repo == nil {
+		return fmt.Errorf("library not ready")
+	}
+	_, err := repo.DeletePodcast(feedKey)
+	s.refreshCounts()
+	return err
+}
+
+// ListActiveSubscriptions returns active subscriptions for the shell.
+func (s *Services) ListActiveSubscriptions() ([]core.SubscriptionSnapshot, error) {
+	s.mu.Lock()
+	repo := s.subs
+	s.mu.Unlock()
+	if repo == nil {
+		return nil, fmt.Errorf("library not ready")
+	}
+	return repo.ListSubscriptions(false)
+}
+
+// RunOnUI runs fn on the UI thread when Update is configured; otherwise runs inline.
+func (s *Services) RunOnUI(fn func()) {
+	s.mu.Lock()
+	update := s.update
+	s.mu.Unlock()
+	if update != nil {
+		update(fn)
+		return
+	}
+	fn()
+}
+
+func (s *Services) refreshCounts() {
+	s.mu.Lock()
+	repo := s.subs
+	s.mu.Unlock()
+	if repo == nil {
+		return
+	}
+	list, err := repo.ListSubscriptions(true)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	s.subCount = len(list)
+	s.mu.Unlock()
+	s.notify()
+}
+
 func (s *Services) fail(err error) {
 	s.mu.Lock()
 	s.phase = PhaseUnavailable
 	s.lastErr = err.Error()
 	s.store = nil
 	s.subs = nil
+	s.preview = nil
+	s.refresh = nil
 	s.subCount = 0
 	s.mu.Unlock()
 	s.notify()
@@ -211,6 +344,8 @@ func (s *Services) Close() error {
 	err := s.store.Close()
 	s.store = nil
 	s.subs = nil
+	s.preview = nil
+	s.refresh = nil
 	s.subCount = 0
 	s.phase = PhaseIdle
 	return err

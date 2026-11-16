@@ -27,6 +27,14 @@ func ErrInvalidURL(raw string) error {
 	return &ContractError{Code: "invalid-url", Message: raw}
 }
 
+func ErrUnsupportedFeed() error {
+	return &ContractError{Code: "unsupported-feed"}
+}
+
+func ErrMalformedXML() error {
+	return &ContractError{Code: "malformed-xml"}
+}
+
 // StoreError is a persistence open/read failure shown in the recovery shell.
 type StoreError struct {
 	Op  string

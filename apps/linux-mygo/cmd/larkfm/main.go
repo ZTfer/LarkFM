@@ -17,7 +17,7 @@ func main() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "LarkFM",
 			Width:     960,
-			Height:    640,
+			Height:    720,
 			MinWidth:  640,
 			MinHeight: 480,
 			StateKey:  "main",
@@ -25,6 +25,9 @@ func main() {
 		})
 		services.SetRedraw(func() {
 			win.Invalidate()
+		})
+		services.SetUpdate(func(fn func()) {
+			win.Update(fn)
 		})
 		services.Bootstrap()
 	})

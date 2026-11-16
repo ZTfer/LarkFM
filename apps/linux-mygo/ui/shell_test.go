@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/app"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/feeds"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
 )
 
@@ -18,15 +21,15 @@ func TestShellShowsReadyState(t *testing.T) {
 	services.Bootstrap()
 
 	shell := NewShell(services)
-	tt := ui.NewTester(shell.view, 960, 640)
+	tt := ui.NewTester(shell.view, 960, 720)
 	if !tt.HasText("LarkFM") {
 		t.Fatalf("missing brand, got %q", tt.Texts())
 	}
-	if !tt.HasText("Linux · MyGo · L1") {
+	if !tt.HasText("Linux · MyGo · L2") {
 		t.Fatalf("missing stage, got %q", tt.Texts())
 	}
-	if !tt.HasText("本地资料库已就绪") {
-		t.Fatalf("missing ready, got %q", tt.Texts())
+	if !tt.HasText("添加 RSS") {
+		t.Fatalf("missing add form, got %q", tt.Texts())
 	}
 }
 
@@ -46,7 +49,7 @@ func TestShellRetryAfterFailure(t *testing.T) {
 	services.Bootstrap()
 
 	shell := NewShell(services)
-	tt := ui.NewTester(shell.view, 960, 640)
+	tt := ui.NewTester(shell.view, 960, 720)
 	if !tt.HasText("无法打开本地资料库") {
 		t.Fatalf("missing unavailable, got %q", tt.Texts())
 	}
@@ -57,7 +60,34 @@ func TestShellRetryAfterFailure(t *testing.T) {
 	if services.Phase() != app.PhaseReady {
 		t.Fatalf("phase %s err %s", services.Phase(), services.LastError())
 	}
-	if !tt.HasText("本地资料库已就绪") {
-		t.Fatalf("missing ready after retry, got %q", tt.Texts())
+}
+
+func TestShellConfirmSubscribeFromParsedFixture(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.sqlite")
+	services := app.NewServices(app.WithStorePath(path))
+	defer services.Close()
+	services.Bootstrap()
+
+	data := []byte(`<?xml version="1.0"?><rss version="2.0"><channel><title>UI Show</title><description>d</description>
+<item><title>Ep</title><guid>g1</guid><enclosure url="https://cdn.example.com/a.mp3" type="audio/mpeg"/></item>
+</channel></rss>`)
+	parsed, err := feeds.ParseRSS(data, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical := "https://example.com/ui-feed.xml"
+	preview := core.FeedPreview{
+		FeedURL:      canonical,
+		CanonicalURL: canonical,
+		FeedKey:      core.FeedKeyFromCanonical(canonical),
+		Parsed:       parsed,
+	}
+	if _, err := services.ConfirmPreview(preview); err != nil {
+		t.Fatal(err)
+	}
+	shell := NewShell(services)
+	tt := ui.NewTester(shell.view, 960, 720)
+	if !tt.HasText("UI Show") {
+		t.Fatalf("missing subscription title, got %q", tt.Texts())
 	}
 }

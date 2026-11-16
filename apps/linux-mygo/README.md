@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**L1 持久化**（SQLite schema v1 + 开库/重试壳）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
+当前阶段：**L2 Feed 闭环**（解析/预览确认/刷新/取消删除 + schema v2 episodes）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
 
 ## 工具链（已冻结）
 
