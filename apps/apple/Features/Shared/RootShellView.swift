@@ -188,14 +188,15 @@ struct RootShellView: View {
                 #if os(macOS)
                 HStack {
                     SettingsLink {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.primary.opacity(0.85))
-                            .frame(width: 32, height: 32)
+                        Label("Settings", systemImage: "gearshape")
+                            .labelStyle(.iconOnly)
+                            .font(.system(size: 13))
+                            .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
                     .help("Settings")
+                    .accessibilityLabel("Settings")
                     Spacer()
                 }
                 .padding(.horizontal, 14)
@@ -295,7 +296,7 @@ struct RootShellView: View {
             ContentUnavailableView(
                 "Settings",
                 systemImage: "gearshape",
-                description: Text("Open Settings from the LarkFM menu, or press ⌘,")
+                description: Text("Open Settings from the app menu, or press ⌘,")
             )
             #endif
         case .subscription:

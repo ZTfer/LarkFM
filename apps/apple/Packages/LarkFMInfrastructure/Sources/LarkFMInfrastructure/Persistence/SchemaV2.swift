@@ -16,19 +16,21 @@ public enum LarkFMSchemaV2: VersionedSchema {
 }
 
 public enum LarkFMMigrationPlan: SchemaMigrationPlan {
+    /// V4 is intentionally omitted: its model set matches V3 (same SwiftData checksum),
+    /// which triggers `Duplicate version checksums across stages detected` at open.
+    /// Refresh bookkeeping landed as fields on existing models, not a new entity set.
     public static var schemas: [any VersionedSchema.Type] {
         [
             LarkFMSchemaV1.self,
             LarkFMSchemaV2.self,
             LarkFMSchemaV3.self,
-            LarkFMSchemaV4.self,
             LarkFMSchemaV5.self,
             LarkFMSchemaV6.self,
         ]
     }
 
     public static var stages: [MigrationStage] {
-        [migrateV1toV2, migrateV2toV3, migrateV3toV4, migrateV4toV5, migrateV5toV6]
+        [migrateV1toV2, migrateV2toV3, migrateV3toV5, migrateV5toV6]
     }
 
     static let migrateV1toV2 = MigrationStage.lightweight(
@@ -41,13 +43,8 @@ public enum LarkFMMigrationPlan: SchemaMigrationPlan {
         toVersion: LarkFMSchemaV3.self
     )
 
-    static let migrateV3toV4 = MigrationStage.lightweight(
+    static let migrateV3toV5 = MigrationStage.lightweight(
         fromVersion: LarkFMSchemaV3.self,
-        toVersion: LarkFMSchemaV4.self
-    )
-
-    static let migrateV4toV5 = MigrationStage.lightweight(
-        fromVersion: LarkFMSchemaV4.self,
         toVersion: LarkFMSchemaV5.self
     )
 
