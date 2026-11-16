@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	appSupportName = "LarkFM"
-	libraryFile    = "library.sqlite"
+	appSupportName   = "LarkFM"
+	libraryFile      = "library.sqlite"
+	playbackCacheDir = "playback-cache"
 )
 
 // DataDir returns the per-user application data directory for LarkFM.
@@ -48,4 +49,13 @@ func LibraryDBPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, libraryFile), nil
+}
+
+// PlaybackCacheDir is where completed HTTP enclosures are kept for replay.
+func PlaybackCacheDir() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, playbackCacheDir), nil
 }

@@ -92,7 +92,11 @@ func NewServices(opts ...Option) *Services {
 		s.fetcher = feeds.NewFetcher()
 	}
 	if s.engine == nil {
-		s.engine = playback.NewMyGoEngine()
+		eng := playback.NewMyGoEngine()
+		if dir, err := platform.PlaybackCacheDir(); err == nil {
+			eng.SetCacheDir(dir)
+		}
+		s.engine = eng
 	}
 	if s.path == "" {
 		path, err := platform.LibraryDBPath()

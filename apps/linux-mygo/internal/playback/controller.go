@@ -7,6 +7,9 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
+// PreviousRestartMs: MediaPrevious seeks to 0 only when past this position.
+const PreviousRestartMs = 3000
+
 // Controller is the global player: load/play/pause/seek + progress + queue/sleep.
 type Controller struct {
 	mu sync.Mutex
@@ -23,18 +26,23 @@ type Controller struct {
 	continuousPlay  bool
 	sleep           *core.SleepTimer
 	handlingEnd     bool
+	gen             int
 	onChange        func()
 }
 
 // NewController wires an engine and progress store.
 func NewController(engine Engine, states core.EpisodeStateRepository) *Controller {
-	return &Controller{
+	c := &Controller{
 		engine:         engine,
 		states:         states,
 		status:         core.PlaybackIdle,
 		continuousPlay: true,
 		sleep:          core.NewSleepTimer(),
 	}
+	if engine != nil {
+		engine.SetOnEnd(func() { c.HandleEnded() })
+	}
+	return c
 }
 
 // AttachQueueHistory enables continuous play and history writes.
@@ -127,43 +135,81 @@ func (c *Controller) DurationMs() int {
 	return c.engine.DurationMs()
 }
 
-// Play loads (if needed) and starts the episode. Resumes saved progress when available.
+// Buffering reports whether the engine is waiting on network bytes.
+func (c *Controller) Buffering() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.engine == nil {
+		return false
+	}
+	return c.engine.Buffering()
+}
+
+// Play starts loading the episode asynchronously. Returns nil once loading is
+// scheduled; check Status / LastError for the outcome.
 func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 	c.mu.Lock()
 	c.status = core.PlaybackLoading
 	c.lastError = ""
 	c.sleep.ClearFiredFlag()
+	cp := ep
+	c.current = &cp
+	c.gen++
+	gen := c.gen
+	engine := c.engine
+	states := c.states
 	c.mu.Unlock()
 	c.notify()
 
-	if err := c.engine.Load(ep.PlaybackURL()); err != nil {
-		c.fail(err)
-		return err
-	}
-
-	startMs := 0
-	if c.states != nil {
-		if st, err := c.states.FetchState(ep.FeedKey, ep.EpisodeKey); err == nil && st != nil && !st.IsCompleted {
-			startMs = st.PositionMs
+	go func() {
+		if err := engine.Load(ep.PlaybackURL()); err != nil {
+			c.finishLoad(gen, ep, err, false)
+			return
 		}
-	}
-	if startMs > 0 {
-		_ = c.engine.SeekMs(startMs)
-	}
-	if err := c.engine.Play(); err != nil {
-		c.fail(err)
-		return err
-	}
+		startMs := 0
+		if states != nil {
+			if st, err := states.FetchState(ep.FeedKey, ep.EpisodeKey); err == nil && st != nil && !st.IsCompleted {
+				startMs = st.PositionMs
+			}
+		}
+		if startMs > 0 {
+			_ = engine.SeekMs(startMs)
+		}
+		if err := engine.Play(); err != nil {
+			c.finishLoad(gen, ep, err, false)
+			return
+		}
+		c.finishLoad(gen, ep, nil, true)
+	}()
+	return nil
+}
 
+func (c *Controller) finishLoad(gen int, ep core.EpisodePlaybackIdentity, err error, playing bool) {
 	c.mu.Lock()
+	if gen != c.gen {
+		c.mu.Unlock()
+		return
+	}
+	if err != nil {
+		c.status = core.PlaybackFailed
+		c.lastError = err.Error()
+		c.mu.Unlock()
+		c.notify()
+		return
+	}
 	cp := ep
 	c.current = &cp
-	c.status = core.PlaybackPlaying
+	if playing {
+		c.status = core.PlaybackPlaying
+	} else {
+		c.status = core.PlaybackPaused
+	}
+	c.lastError = ""
 	c.mu.Unlock()
 	_ = c.persistNow(false)
 	_ = c.recordHistory(ep)
+	c.maybeWarmNext()
 	c.notify()
-	return nil
 }
 
 // Pause stops playback and immediately persists position.
@@ -173,9 +219,10 @@ func (c *Controller) Pause() error {
 		c.mu.Unlock()
 		return nil
 	}
+	engine := c.engine
 	c.mu.Unlock()
 
-	if err := c.engine.Pause(); err != nil {
+	if err := engine.Pause(); err != nil {
 		c.fail(err)
 		return err
 	}
@@ -204,7 +251,17 @@ func (c *Controller) SeekMs(positionMs int) error {
 	return nil
 }
 
-// Tick persists progress while playing, polls sleep minutes, and detects natural end.
+// SeekToStartIfPast restarts the current episode when far enough in (Previous).
+func (c *Controller) SeekToStartIfPast() bool {
+	if c.PositionMs() <= PreviousRestartMs {
+		return false
+	}
+	_ = c.SeekMs(0)
+	return true
+}
+
+// Tick persists progress while playing and polls sleep minutes.
+// Natural end is handled by Engine OnEnd → HandleEnded.
 func (c *Controller) Tick() {
 	c.mu.Lock()
 	status := c.status
@@ -217,13 +274,6 @@ func (c *Controller) Tick() {
 	now := time.Now()
 	if sleep != nil && sleep.PollMinutes(now) {
 		_ = c.Pause()
-		return
-	}
-
-	dur := c.engine.DurationMs()
-	pos := c.engine.PositionMs()
-	if dur > 0 && pos >= dur {
-		c.HandleEnded()
 		return
 	}
 
@@ -248,6 +298,7 @@ func (c *Controller) HandleEnded() {
 	continuous := c.continuousPlay
 	queue := c.queue
 	states := c.states
+	engine := c.engine
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
@@ -255,7 +306,7 @@ func (c *Controller) HandleEnded() {
 		c.mu.Unlock()
 	}()
 
-	_ = c.engine.Pause()
+	_ = engine.Pause()
 	if states != nil {
 		_ = states.MarkCompleted(cur.FeedKey, cur.EpisodeKey)
 	}
@@ -279,10 +330,34 @@ func (c *Controller) HandleEnded() {
 		}
 	}
 
+	if engine != nil {
+		engine.DropWarm()
+	}
 	c.mu.Lock()
 	c.status = core.PlaybackEnded
 	c.mu.Unlock()
 	c.notify()
+}
+
+func (c *Controller) maybeWarmNext() {
+	c.mu.Lock()
+	continuous := c.continuousPlay
+	queue := c.queue
+	engine := c.engine
+	c.mu.Unlock()
+	if !continuous || queue == nil || engine == nil {
+		return
+	}
+	next, err := queue.PeekFront()
+	if err != nil || next == nil {
+		engine.DropWarm()
+		return
+	}
+	id, ok := next.PlaybackIdentity()
+	if !ok {
+		return
+	}
+	engine.Warm(id.PlaybackURL())
 }
 
 // RestoreMostRecent loads the latest episode state as paused without autoplay.
@@ -333,11 +408,14 @@ func (c *Controller) RestoreMostRecent() (*core.EpisodeStateSnapshot, error) {
 // Close releases the engine.
 func (c *Controller) Close() error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.engine == nil {
+	c.gen++ // invalidate in-flight loads
+	engine := c.engine
+	c.mu.Unlock()
+	if engine == nil {
 		return nil
 	}
-	return c.engine.Close()
+	engine.DropWarm()
+	return engine.Close()
 }
 
 func (c *Controller) recordHistory(ep core.EpisodePlaybackIdentity) error {
@@ -363,16 +441,17 @@ func (c *Controller) persistNow(force bool) error {
 	cur := c.current
 	states := c.states
 	last := c.lastPersisted
+	engine := c.engine
 	c.mu.Unlock()
-	if cur == nil || states == nil {
+	if cur == nil || states == nil || engine == nil {
 		return nil
 	}
 	now := time.Now()
 	if !force && !core.ShouldThrottlePersist(now, last) {
 		return nil
 	}
-	pos := c.engine.PositionMs()
-	dur := c.engine.DurationMs()
+	pos := engine.PositionMs()
+	dur := engine.DurationMs()
 	var durPtr *int
 	if dur > 0 {
 		durPtr = &dur

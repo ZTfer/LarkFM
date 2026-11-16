@@ -8,6 +8,8 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
 )
 
+// wait helpers live in async_test.go
+
 func testEpisode() core.EpisodePlaybackIdentity {
 	return core.EpisodePlaybackIdentity{
 		FeedKey:      core.FeedKey{Raw: "feed1"},
@@ -30,6 +32,7 @@ func TestPausePersistsPosition(t *testing.T) {
 	if err := ctrl.Play(ep); err != nil {
 		t.Fatal(err)
 	}
+	waitStatus(t, ctrl, core.PlaybackPlaying)
 	if err := ctrl.SeekMs(12_000); err != nil {
 		t.Fatal(err)
 	}

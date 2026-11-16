@@ -41,7 +41,9 @@ func TestContinuousPlayConsumesQueue(t *testing.T) {
 	if err := ctrl.Play(a); err != nil {
 		t.Fatal(err)
 	}
+	waitStatus(t, ctrl, core.PlaybackPlaying)
 	ctrl.HandleEnded()
+	waitStatus(t, ctrl, core.PlaybackPlaying)
 	cur := ctrl.Current()
 	if cur == nil || cur.EpisodeKey.Raw != "b" {
 		t.Fatalf("current %#v", cur)
@@ -76,7 +78,11 @@ func TestSleepEndOfEpisodeBlocksContinuousPlay(t *testing.T) {
 	if err := ctrl.Play(a); err != nil {
 		t.Fatal(err)
 	}
+	waitStatus(t, ctrl, core.PlaybackPlaying)
 	ctrl.HandleEnded()
+	if ctrl.Status() != core.PlaybackPaused {
+		t.Fatalf("status %s", ctrl.Status())
+	}
 	cur := ctrl.Current()
 	if cur == nil || cur.EpisodeKey.Raw != "a" {
 		t.Fatalf("should stay on a, got %#v", cur)

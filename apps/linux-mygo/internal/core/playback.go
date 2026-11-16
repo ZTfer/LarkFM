@@ -19,6 +19,8 @@ type EpisodePlaybackIdentity struct {
 	FeedKey      FeedKey
 	EpisodeKey   EpisodeKey
 	Title        string
+	PodcastTitle string // show / feed title for Now Playing Artist
+	ArtworkURL   string // optional cover for Now Playing
 	EnclosureURL string
 	DurationMs   *int
 	LocalPath    string // optional local file; empty → remote enclosure

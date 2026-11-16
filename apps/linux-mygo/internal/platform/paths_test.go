@@ -27,3 +27,13 @@ func TestLibraryDBPathUsesDataDir(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaybackCacheDir(t *testing.T) {
+	path, err := PlaybackCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(path) != "playback-cache" {
+		t.Fatalf("base %s", filepath.Base(path))
+	}
+}

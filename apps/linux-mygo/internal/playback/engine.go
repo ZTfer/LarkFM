@@ -11,4 +11,10 @@ type Engine interface {
 	DurationMs() int
 	Playing() bool
 	Close() error
+	SetOnEnd(fn func())
+	Buffering() bool
+	// Warm starts fetching url without interrupting current playback.
+	Warm(url string)
+	// DropWarm cancels any in-flight warm fetch.
+	DropWarm()
 }

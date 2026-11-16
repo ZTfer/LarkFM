@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 const (
@@ -18,6 +20,8 @@ const (
 	memPreferMax = 8 << 20
 	// headBytes is enough magic for MyGo format sniffing before OpenStream.
 	headBytes = 16
+	// starvedAfter marks a wait as buffering for the UI.
+	starvedAfter = 250 * time.Millisecond
 )
 
 // progressiveSource is an HTTP body that grows while readers wait for bytes.
@@ -33,8 +37,10 @@ type progressiveSource struct {
 	pos    int64
 	done   bool
 	err    error
-	cancel context.CancelFunc
-	closed bool
+	cancel       context.CancelFunc
+	closed       bool
+	waitingSince atomic.Int64 // unix nano while blocked in waitFor/Read, else 0
+	url          string
 }
 
 // openProgressive starts a GET and returns as soon as the response headers
@@ -44,7 +50,7 @@ func openProgressive(client *http.Client, url string) (*progressiveSource, error
 		client = http.DefaultClient
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &progressiveSource{cancel: cancel}
+	s := &progressiveSource{cancel: cancel, url: url}
 	s.cond = sync.NewCond(&s.mu)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -163,10 +169,26 @@ func (s *progressiveSource) finish(err error) {
 func (s *progressiveSource) waitFor(need int64) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.beginWait()
 	for s.n < need && !s.done {
 		s.cond.Wait()
 	}
+	s.endWait()
 	return s.n
+}
+
+func (s *progressiveSource) beginWait() {
+	s.waitingSince.Store(time.Now().UnixNano())
+}
+
+func (s *progressiveSource) endWait() {
+	s.waitingSince.Store(0)
+}
+
+// Starved reports whether a Read/wait has blocked longer than starvedAfter.
+func (s *progressiveSource) Starved() bool {
+	since := s.waitingSince.Load()
+	return since != 0 && time.Now().UnixNano()-since >= int64(starvedAfter)
 }
 
 func (s *progressiveSource) available() int64 {
@@ -197,9 +219,11 @@ func (s *progressiveSource) Progress() float64 {
 func (s *progressiveSource) Read(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.beginWait()
 	for s.n <= s.pos && !s.done {
 		s.cond.Wait()
 	}
+	s.endWait()
 	if s.n <= s.pos {
 		if s.err != nil {
 			return 0, s.err

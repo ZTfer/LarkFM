@@ -10,9 +10,16 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/audio"
+	_ "github.com/egoist/mygo/audio/aac"
+	_ "github.com/egoist/mygo/audio/flac"
 	_ "github.com/egoist/mygo/audio/mp3"
+	_ "github.com/egoist/mygo/audio/mp4"
 	_ "github.com/egoist/mygo/audio/vorbis"
 )
+
+func init() {
+	audio.SetLatency(audio.LatencyPlayback)
+}
 
 // MyGoEngine plays local files or HTTP enclosures via MyGo audio streams.
 // HTTP bodies are fetched progressively (play while downloading).
@@ -21,13 +28,16 @@ type MyGoEngine struct {
 	player *audio.Player
 	src    *progressiveSource // HTTP progressive body; nil for local files
 	client *http.Client
+	cache  *playCache
+	onEnd  func()
+
+	warmURL string
+	warmSrc *progressiveSource
 }
 
 // NewMyGoEngine builds the production audio engine.
 func NewMyGoEngine() *MyGoEngine {
 	return &MyGoEngine{
-		// No overall Timeout: long enclosures must keep streaming;
-		// Close cancels the request via progressiveSource context.
 		client: &http.Client{
 			Transport: &http.Transport{
 				Proxy: http.ProxyFromEnvironment,
@@ -44,26 +54,26 @@ func NewMyGoEngine() *MyGoEngine {
 	}
 }
 
+// SetCacheDir enables on-disk playback cache under dir.
+func (e *MyGoEngine) SetCacheDir(dir string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if dir == "" {
+		e.cache = nil
+		return
+	}
+	e.cache = newPlayCache(dir)
+}
+
 func (e *MyGoEngine) Load(url string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if err := e.closeLocked(); err != nil {
+	if err := e.closeCurrentLocked(); err != nil {
 		return err
 	}
 
 	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
-		src, err := openProgressive(e.client, url)
-		if err != nil {
-			return err
-		}
-		player, err := audio.OpenStream(src)
-		if err != nil {
-			_ = src.Close()
-			return err
-		}
-		e.player = player
-		e.src = src
-		return nil
+		return e.loadHTTPLocked(url)
 	}
 
 	f, err := os.Open(url)
@@ -75,9 +85,85 @@ func (e *MyGoEngine) Load(url string) error {
 		_ = f.Close()
 		return err
 	}
-	// OpenStream closes f with the player.
-	e.player = player
+	e.attachPlayerLocked(player)
 	return nil
+}
+
+func (e *MyGoEngine) loadHTTPLocked(url string) error {
+	if e.cache != nil {
+		if f, ok := e.cache.Lookup(url); ok {
+			player, err := audio.OpenStream(f)
+			if err != nil {
+				_ = f.Close()
+			} else {
+				e.attachPlayerLocked(player)
+				return nil
+			}
+		}
+	}
+
+	if e.warmURL == url && e.warmSrc != nil {
+		src := e.warmSrc
+		e.warmSrc, e.warmURL = nil, ""
+		player, err := audio.OpenStream(src)
+		if err != nil {
+			_ = src.Close()
+			return err
+		}
+		e.src = src
+		e.attachPlayerLocked(player)
+		e.watchCacheLocked(url, src)
+		return nil
+	}
+	e.dropWarmLocked()
+
+	src, err := openProgressive(e.client, url)
+	if err != nil {
+		return err
+	}
+	player, err := audio.OpenStream(src)
+	if err != nil {
+		_ = src.Close()
+		return err
+	}
+	e.src = src
+	e.attachPlayerLocked(player)
+	e.watchCacheLocked(url, src)
+	return nil
+}
+
+func (e *MyGoEngine) attachPlayerLocked(player *audio.Player) {
+	e.player = player
+	fn := e.onEnd
+	if fn != nil {
+		player.OnEnd(fn)
+	}
+}
+
+func (e *MyGoEngine) watchCacheLocked(url string, src *progressiveSource) {
+	if e.cache == nil || src == nil {
+		return
+	}
+	cache := e.cache
+	go func() {
+		for {
+			time.Sleep(500 * time.Millisecond)
+			src.mu.Lock()
+			done, err, part, n, size := src.done, src.err, src.part, src.n, src.size
+			src.mu.Unlock()
+			if !done {
+				continue
+			}
+			if err != nil || part == "" {
+				return
+			}
+			if size > 0 && n != size {
+				return
+			}
+			_ = cache.StoreFile(url, part)
+			return
+		}
+	}()
 }
 
 func (e *MyGoEngine) Play() error {
@@ -140,6 +226,25 @@ func (e *MyGoEngine) Playing() bool {
 	return e.player.Playing()
 }
 
+func (e *MyGoEngine) SetOnEnd(fn func()) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.onEnd = fn
+	if e.player != nil && fn != nil {
+		e.player.OnEnd(fn)
+	}
+}
+
+func (e *MyGoEngine) Buffering() bool {
+	e.mu.Lock()
+	src := e.src
+	e.mu.Unlock()
+	if src == nil {
+		return false
+	}
+	return src.Starved()
+}
+
 // BufferedFraction returns how much of the HTTP body has arrived (0 if unknown).
 func (e *MyGoEngine) BufferedFraction() float64 {
 	e.mu.Lock()
@@ -150,20 +255,78 @@ func (e *MyGoEngine) BufferedFraction() float64 {
 	return e.src.Progress()
 }
 
+func (e *MyGoEngine) Warm(url string) {
+	if url == "" || (!strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://")) {
+		return
+	}
+	e.mu.Lock()
+	if e.warmURL == url && e.warmSrc != nil {
+		e.mu.Unlock()
+		return
+	}
+	e.dropWarmLocked()
+	if e.cache != nil {
+		if f, ok := e.cache.Lookup(url); ok {
+			_ = f.Close()
+			e.warmURL = url
+			e.mu.Unlock()
+			return
+		}
+	}
+	client := e.client
+	e.mu.Unlock()
+
+	go func() {
+		src, err := openProgressive(client, url)
+		if err != nil {
+			return
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.warmURL != "" && e.warmURL != url {
+			_ = src.Close()
+			return
+		}
+		// Another Warm raced; keep newest.
+		if e.warmSrc != nil {
+			_ = e.warmSrc.Close()
+		}
+		e.warmURL = url
+		e.warmSrc = src
+	}()
+
+	e.mu.Lock()
+	e.warmURL = url
+	e.mu.Unlock()
+}
+
+func (e *MyGoEngine) DropWarm() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.dropWarmLocked()
+}
+
+func (e *MyGoEngine) dropWarmLocked() {
+	if e.warmSrc != nil {
+		_ = e.warmSrc.Close()
+		e.warmSrc = nil
+	}
+	e.warmURL = ""
+}
+
 func (e *MyGoEngine) Close() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.closeLocked()
+	e.dropWarmLocked()
+	return e.closeCurrentLocked()
 }
 
-func (e *MyGoEngine) closeLocked() error {
+func (e *MyGoEngine) closeCurrentLocked() error {
 	if e.player != nil {
-		// Closes the progressive source / file via closingDecoder.
 		e.player.Close()
 		e.player = nil
 	}
 	if e.src != nil {
-		// Idempotent if the player already closed it; covers Load failures.
 		_ = e.src.Close()
 		e.src = nil
 	}

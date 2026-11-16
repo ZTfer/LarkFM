@@ -44,6 +44,7 @@ type QueueRepository interface {
 	AddToEnd(entry QueueEntrySnapshot) (QueueInsertResult, error)
 	Remove(feedKey FeedKey, episodeKey EpisodeKey) error
 	Move(from, to int) error
+	PeekFront() (*QueueEntrySnapshot, error)
 	DequeueFront() (*QueueEntrySnapshot, error)
 	RemoveAllForFeed(feedKey FeedKey) error
 }

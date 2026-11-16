@@ -113,6 +113,15 @@ func (r *queueRepository) Move(from, to int) error {
 	return tx.Commit()
 }
 
+func (r *queueRepository) PeekFront() (*core.QueueEntrySnapshot, error) {
+	items, err := r.ListQueue()
+	if err != nil || len(items) == 0 {
+		return nil, err
+	}
+	front := items[0]
+	return &front, nil
+}
+
 func (r *queueRepository) DequeueFront() (*core.QueueEntrySnapshot, error) {
 	items, err := r.ListQueue()
 	if err != nil || len(items) == 0 {

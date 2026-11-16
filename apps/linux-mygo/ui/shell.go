@@ -6,6 +6,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -345,8 +347,14 @@ func (s *Shell) playerBar(c *ui.Context, t *ui.Theme) {
 			ui.Text(c, "未在播放").TextColor(t.TextMuted)
 		} else {
 			ui.Text(c, cur.Title)
-			ui.Text(c, fmt.Sprintf("%s · %s / %s", ctrl.Status(), formatMs(ctrl.PositionMs()), formatMs(ctrl.DurationMs()))).
-				TextColor(t.TextMuted)
+			if cur.PodcastTitle != "" {
+				ui.Text(c, cur.PodcastTitle).TextColor(t.TextMuted)
+			}
+			line := fmt.Sprintf("%s · %s / %s", ctrl.Status(), formatMs(ctrl.PositionMs()), formatMs(ctrl.DurationMs()))
+			if ctrl.Buffering() {
+				line += " · 缓冲中…"
+			}
+			ui.Text(c, line).TextColor(t.TextMuted)
 			if err := ctrl.LastError(); err != "" {
 				ui.Text(c, err).TextColor(t.TextMuted)
 			}
@@ -438,6 +446,10 @@ func (s *Shell) bindNowPlayingOnce() {
 		case mygo.MediaSeek:
 			_ = ctrl.SeekMs(int(pos / time.Millisecond))
 			s.publishNowPlaying()
+		case mygo.MediaPrevious:
+			if ctrl.SeekToStartIfPast() {
+				s.publishNowPlaying()
+			}
 		case mygo.MediaNext:
 			if q := s.services.Queue(); q != nil {
 				if next, err := q.DequeueFront(); err == nil && next != nil {
@@ -460,17 +472,60 @@ func (s *Shell) publishNowPlaying() {
 		mygo.NowPlaying.Clear()
 		return
 	}
-	cmds := mygo.MediaPlay | mygo.MediaPause | mygo.MediaStop | mygo.MediaSeek | mygo.MediaNext
-	mygo.NowPlaying.Set(mygo.NowPlayingInfo{
+	cmds := mygo.MediaPlay | mygo.MediaPause | mygo.MediaStop | mygo.MediaSeek | mygo.MediaNext | mygo.MediaPrevious
+	info := mygo.NowPlayingInfo{
 		Title:    cur.Title,
+		Artist:   cur.PodcastTitle,
+		Album:    cur.PodcastTitle,
 		Duration: time.Duration(ctrl.DurationMs()) * time.Millisecond,
 		Commands: cmds,
-	})
+	}
+	mygo.NowPlaying.Set(info)
 	state := mygo.PlaybackPaused
 	if ctrl.Status() == core.PlaybackPlaying {
 		state = mygo.PlaybackPlaying
 	}
 	mygo.NowPlaying.SetPlayback(state, time.Duration(ctrl.PositionMs())*time.Millisecond)
+	if cur.ArtworkURL != "" {
+		url := cur.ArtworkURL
+		title := cur.Title
+		go s.fetchArtwork(url, title)
+	}
+}
+
+func (s *Shell) fetchArtwork(url, title string) {
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil || len(data) == 0 {
+		return
+	}
+	s.services.RunOnUI(func() {
+		ctrl := s.services.Playback()
+		if ctrl == nil {
+			return
+		}
+		cur := ctrl.Current()
+		if cur == nil || cur.Title != title {
+			return
+		}
+		cmds := mygo.MediaPlay | mygo.MediaPause | mygo.MediaStop | mygo.MediaSeek | mygo.MediaNext | mygo.MediaPrevious
+		mygo.NowPlaying.Set(mygo.NowPlayingInfo{
+			Title:    cur.Title,
+			Artist:   cur.PodcastTitle,
+			Album:    cur.PodcastTitle,
+			Artwork:  data,
+			Duration: time.Duration(ctrl.DurationMs()) * time.Millisecond,
+			Commands: cmds,
+		})
+	})
 }
 
 func (s *Shell) togglePlayPause() {
@@ -574,7 +629,25 @@ func (s *Shell) playEpisode(ep core.EpisodeSnapshot) {
 		EnclosureURL: *ep.EnclosureURL,
 		DurationMs:   ep.DurationMs,
 	}
+	s.fillPodcastMeta(&identity)
 	s.playIdentity(identity)
+}
+
+func (s *Shell) fillPodcastMeta(id *core.EpisodePlaybackIdentity) {
+	subs, err := s.services.ListActiveSubscriptions()
+	if err != nil {
+		return
+	}
+	for _, sub := range subs {
+		if sub.FeedKey.Raw != id.FeedKey.Raw || sub.Feed == nil {
+			continue
+		}
+		id.PodcastTitle = sub.Feed.Title
+		if sub.Feed.ArtworkURL != nil {
+			id.ArtworkURL = *sub.Feed.ArtworkURL
+		}
+		return
+	}
 }
 
 func (s *Shell) playFavorite(item core.FavoriteSnapshot) {
@@ -606,17 +679,32 @@ func (s *Shell) playHistory(item core.ListeningHistorySnapshot) {
 func (s *Shell) playIdentity(ep core.EpisodePlaybackIdentity) {
 	s.busy = true
 	s.statusMsg = "正在加载音频…"
+	_ = s.services.PlayEpisode(ep)
+	s.publishNowPlaying()
+	// Clear busy once loading finishes (async Play).
 	go func() {
-		err := s.services.PlayEpisode(ep)
-		s.services.RunOnUI(func() {
-			s.busy = false
-			if err != nil {
-				s.statusMsg = err.Error()
+		deadline := time.Now().Add(3 * time.Minute)
+		for time.Now().Before(deadline) {
+			ctrl := s.services.Playback()
+			if ctrl == nil {
 				return
 			}
-			s.statusMsg = "正在播放"
-			s.publishNowPlaying()
-		})
+			st := ctrl.Status()
+			if st != core.PlaybackLoading {
+				s.services.RunOnUI(func() {
+					s.busy = false
+					if st == core.PlaybackFailed {
+						s.statusMsg = ctrl.LastError()
+					} else {
+						s.statusMsg = "正在播放"
+					}
+					s.publishNowPlaying()
+				})
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		s.services.RunOnUI(func() { s.busy = false })
 	}()
 }
 

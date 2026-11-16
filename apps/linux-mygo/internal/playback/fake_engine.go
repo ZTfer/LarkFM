@@ -14,6 +14,10 @@ type FakeEngine struct {
 	durationMs int
 	startedAt  time.Time
 	basePos    int
+	onEnd      func()
+	loadCount  int
+	warmURL    string
+	lastLoad   string
 }
 
 // NewFakeEngine returns a 60s fake media source.
@@ -25,9 +29,14 @@ func (e *FakeEngine) Load(url string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.url = url
+	e.lastLoad = url
+	e.loadCount++
 	e.playing = false
 	e.positionMs = 0
 	e.basePos = 0
+	if e.warmURL == url {
+		e.warmURL = ""
+	}
 	return nil
 }
 
@@ -95,6 +104,52 @@ func (e *FakeEngine) Close() error {
 	e.playing = false
 	e.url = ""
 	return nil
+}
+
+func (e *FakeEngine) SetOnEnd(fn func()) {
+	e.mu.Lock()
+	e.onEnd = fn
+	e.mu.Unlock()
+}
+
+func (e *FakeEngine) Buffering() bool { return false }
+
+func (e *FakeEngine) Warm(url string) {
+	e.mu.Lock()
+	e.warmURL = url
+	e.mu.Unlock()
+}
+
+func (e *FakeEngine) DropWarm() {
+	e.mu.Lock()
+	e.warmURL = ""
+	e.mu.Unlock()
+}
+
+// FireEnd invokes the OnEnd callback (tests).
+func (e *FakeEngine) FireEnd() {
+	e.mu.Lock()
+	fn := e.onEnd
+	e.playing = false
+	e.positionMs = e.durationMs
+	e.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+// LoadCount returns how many times Load was called.
+func (e *FakeEngine) LoadCount() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.loadCount
+}
+
+// WarmURL returns the URL last passed to Warm.
+func (e *FakeEngine) WarmURL() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.warmURL
 }
 
 func (e *FakeEngine) liveLocked() int {

@@ -56,7 +56,7 @@ apps/linux-mygo/
 | 本地库 | SQLite + 显式 migration（L1） | 不复用 Isar / SwiftData |
 | 网络 | `net/http` | Feed 与后续 API |
 | 凭证 | Linux keyring（L6） | 禁止明文长期存 token |
-| 播放 | MyGo `audio`（mp3/vorbis） | HTTP 边下边播已落地；媒体键/队列 → L3；手动下载管理仍属 L4 |
+| 播放 | MyGo `audio`（mp3/vorbis/aac/mp4/flac） | 边下边播 + 异步 Load/OnEnd + 队列预取 + 播放缓存；托盘/单实例；手动下载管理仍属 L4 |
 | 同步 | `supabase-go` 或契约 HTTP（L6） | 语义自实现 |
 | 契约 | `packages/contracts/**/native-v1` | 与 Apple 同一组夹具 |
 
@@ -71,11 +71,15 @@ L3+ 音频引擎与桌面集成可对照官方示例播放器 [egoist/mygo-music
 | 主线程命令 + 后台加载 `post` 回主线程 | `player.go` `New` / `load*` | L3 队列切集不卡 UI |
 | 媒体键 / Control Center | `mygo.NowPlaying.OnCommand` + `Set` / `SetPlayback` | F12′ |
 | 队列顺序与 shuffle 分离 | `queue` + `order` + `at` | F06 |
-| 边下边播 / seek 等待未到字节 | `stream.go` 模式 | **已落地**：`progressiveSource` + `MyGoEngine`（替代整文件临时下载）；缓冲 UI / prefetch 后置 |
-| 暂停/seek 淡入淡出 | `fade.go` | 可选体验，非 MVP 阻塞 |
-| 会话恢复 | README「Session restore」+ Player 队列状态 | 与我们的 EpisodeState 续播叠加，不替代 |
+| 边下边播 / seek 等待未到字节 | `stream.go` 模式 | **已落地**：`progressiveSource` + 缓冲提示 |
+| 异步 Load + gen / OnEnd | `player.go` `loadSkipping` | **已落地**：`Controller.Play` 后台加载；`OnEnd` 切下一集 |
+| 下一集预取 | `ahead.go` | **已落地**：`Engine.Warm` + 队列 PeekFront |
+| 媒体键 / Control Center | `NowPlaying` | **已落地**：元数据/封面/Previous（>3s 回开头） |
+| 单实例 / 托盘 / 关窗隐藏 | `app.Run` | **已落地**：`cmd/larkfm` |
+| 暂停/seek 淡入淡出 | `fade.go` | 不做（非 MVP） |
+| 会话恢复 | Session restore | EpisodeState 续播；整段队列 session 后置 |
 
-HTTP enclosure 经 `progressiveSource`（可等待字节的 ReadSeeker）喂给 `audio.OpenStream`；本地文件仍直接打开。`Engine` 可替换，业务规则在 `internal/core` / `playback.Controller`。
+HTTP enclosure 经 `progressiveSource` 边下边播，完整体可写入 `playback-cache`；`Engine` 可替换，业务在 `playback.Controller`。
 
 ## 边界
 
