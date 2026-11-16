@@ -27,4 +27,4 @@ go tool mygo vet .
 
 - Linux 实机对真实 RSS / GTK 开窗未在本记录验证。
 - FeedAlias、GUID 升级、签名 enclosure 变化等 M2-06 困难样本未全覆盖（可在后续 L2 补强）。
-- 尚无播放续播（E1）。
+- 播放续播见 E1 记录（同日）。

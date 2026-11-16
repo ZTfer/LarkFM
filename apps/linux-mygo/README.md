@@ -36,7 +36,7 @@ apps/linux-mygo/
 │   ├── core/             # 领域值类型、用例、能力协议（无 UI / SDK）
 │   ├── persistence/      # SQLite（L1+）
 │   ├── feeds/            # 抓取与解析（L2+）
-│   ├── playback/         # 播放（L3 / E1）
+│   ├── playback/         # 播放（E1 最小；L3 队列/睡眠）
 │   ├── downloads/        # 下载（L4）
 │   ├── sync/             # 联网同步（L6）
 │   └── platform/         # 路径、keyring、发行版差异
@@ -56,7 +56,7 @@ apps/linux-mygo/
 | 本地库 | SQLite + 显式 migration（L1） | 不复用 Isar / SwiftData |
 | 网络 | `net/http` | Feed 与后续 API |
 | 凭证 | Linux keyring（L6） | 禁止明文长期存 token |
-| 播放 | 待 spike 后冻结（L3 前） | 媒体键、休眠、续播 |
+| 播放 | MyGo `audio`（mp3/vorbis；E1） | 媒体键/休眠/队列 → L3；大文件流式 → L4 |
 | 同步 | `supabase-go` 或契约 HTTP（L6） | 语义自实现 |
 | 契约 | `packages/contracts/**/native-v1` | 与 Apple 同一组夹具 |
 

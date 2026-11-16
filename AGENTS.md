@@ -1,6 +1,6 @@
 # AGENTS.md
 
-LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose；Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，L2 Feed 闭环）；现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Apple 已完成 M1 工程基础（双 target + 两包 + SwiftData 样例），Android 仍为骨架，linux-mygo 已可 `go test`；Windows 工程尚未创建；共享契约、设计语义与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose；Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，E1 最早体验：Feed + 最小播放续播）；现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Apple 已完成 M1 工程基础（双 target + 两包 + SwiftData 样例），Android 仍为骨架，linux-mygo 已可 `go test`；Windows 工程尚未创建；共享契约、设计语义与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
 
 当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；Apple 原生遵循 [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md)。交付检查按变更路径分流：改 `apps/desktop` 跑 Flutter 门，改 `apps/apple` 跑原生命令，改 `apps/linux-mygo` 跑 Linux MyGo 门（见下文）。
 

@@ -18,7 +18,7 @@
 | Apple | Swift 6、SwiftUI、Observation、SwiftData、AVFoundation、URLSession | 首先开发，macOS 验证业务闭环，随后完成 iOS/iPadOS |
 | Windows | C#、.NET、WinUI 3、Windows App SDK、SQLite | Apple 稳定后单独启动 |
 | Android | Kotlin、Jetpack Compose、Coroutines/Flow、Room、Media3 | Apple 稳定后单独启动；与 Windows 的先后顺序届时决定 |
-| Linux | MyGo + Go（试验线，`apps/linux-mygo`） | 骨架与迁移计划已立；完整实现后置于 Apple 本地闭环之后，不阻塞 MVP |
+| Linux | MyGo + Go（试验线，`apps/linux-mygo`） | E1 最早体验已在开发机落地；Linux 实机与完整收听闭环后置于 Apple 本地闭环之后，不阻塞 MVP |
 
 Apple 内部共享 Swift 业务与基础设施代码；Apple、Windows、Android 之间共享协议与数据文件。三个平台分别实现领域逻辑、本地数据库、播放器、下载器和 UI。无需 KMP、Rust 内核、FFI、Flutter 容器或跨端 UI 框架。
 
@@ -66,7 +66,7 @@ apps/
       LarkFMDesign/              # 后续按实际复用需求评估，macOS MVP 不创建
   windows/                       # 后续创建 C# solution
   android/                       # 后续创建 Gradle 工程
-  linux-mygo/                    # Linux MyGo 试验线（骨架）
+  linux-mygo/                    # Linux MyGo 试验线（E1）
   desktop/                       # 旧 Flutter 参考实现，当前保留原路径
 packages/
   contracts/
