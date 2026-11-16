@@ -84,24 +84,16 @@ struct RootShellView: View {
     }
 
     private var libraryChrome: some View {
-        ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
             librarySplit
-
             if let playback = services.playback, playback.current != nil {
-                HStack(spacing: 0) {
-                    Spacer(minLength: columnVisibility == .detailOnly ? 16 : 100)
-                    PlayerBarView(
-                        playback: playback,
-                        artworkURL: artworkURL(for: playback.current?.feedKey),
-                        publishedAt: nil
-                    )
-                    Spacer(minLength: 16)
-                }
-                .padding(.bottom, 16)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                Divider()
+                PlayerBarView(
+                    playback: playback,
+                    artworkURL: artworkURL(for: playback.current?.feedKey)
+                )
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: services.playback?.current?.id)
     }
 
     private var librarySplit: some View {
@@ -116,14 +108,20 @@ struct RootShellView: View {
                     }
                 }
             )) {
-                Section {
-                    sidebarItem("Queue", systemImage: "house", selection: .queue)
-                    sidebarItem("Search", systemImage: "square.grid.2x2", selection: .search)
-                    sidebarItem("Favorites", systemImage: "star", selection: .favorites)
-                    sidebarItem("Downloads", systemImage: "externaldrive", selection: .downloads)
-                    sidebarItem("History", systemImage: "clock", selection: .history)
+                Section("Library") {
+                    Label("Queue", systemImage: "list.bullet")
+                        .tag(LibrarySidebarSelection.queue)
+                    Label("Search", systemImage: "magnifyingglass")
+                        .tag(LibrarySidebarSelection.search)
+                    Label("Favorites", systemImage: "star")
+                        .tag(LibrarySidebarSelection.favorites)
+                    Label("Downloads", systemImage: "arrow.down.circle")
+                        .tag(LibrarySidebarSelection.downloads)
+                    Label("History", systemImage: "clock")
+                        .tag(LibrarySidebarSelection.history)
                     #if os(iOS)
-                    sidebarItem("Settings", systemImage: "gearshape", selection: .settings)
+                    Label("Settings", systemImage: "gearshape")
+                        .tag(LibrarySidebarSelection.settings)
                     #endif
                 }
 
@@ -143,7 +141,6 @@ struct RootShellView: View {
                                     .lineLimit(1)
                             }
                             .tag(LibrarySidebarSelection.subscription(item.feedKey.rawValue))
-                            .listRowBackground(sidebarRowBackground(isSelected: library.selection == .subscription(item.feedKey.rawValue)))
                             .contextMenu {
                                 Button("Refresh") { services.refresh(feedKey: item.feedKey) }
                                 Button("Cancel Subscription") {
@@ -165,7 +162,6 @@ struct RootShellView: View {
                         ForEach(library.cancelledSubscriptions) { item in
                             Text(item.feed?.title ?? item.feedKey.rawValue)
                                 .tag(LibrarySidebarSelection.subscription(item.feedKey.rawValue))
-                                .listRowBackground(sidebarRowBackground(isSelected: library.selection == .subscription(item.feedKey.rawValue)))
                                 .contextMenu {
                                     Button("Resubscribe") {
                                         Task {
@@ -224,42 +220,18 @@ struct RootShellView: View {
         } detail: {
             detailContent
                 .toolbar {
-                    if let playback = services.playback {
-                        ToolbarItemGroup(placement: .primaryAction) {
-                            PlaybackTopActions(playback: playback)
-                            Button {
-                                withAnimation {
-                                    columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
-                                }
-                            } label: {
-                                Image(systemName: "sidebar.trailing")
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            withAnimation {
+                                columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
                             }
-                            .help("Toggle Sidebar")
+                        } label: {
+                            Image(systemName: "sidebar.leading")
                         }
+                        .help("Toggle Sidebar")
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    // Reserve space so list content clears the floating player.
-                    Color.clear.frame(height: services.playback?.current == nil ? 0 : 84)
-                }
         }
-    }
-
-    @ViewBuilder
-    private func sidebarItem(
-        _ title: String,
-        systemImage: String,
-        selection: LibrarySidebarSelection
-    ) -> some View {
-        Label(title, systemImage: systemImage)
-            .tag(selection)
-            .listRowBackground(sidebarRowBackground(isSelected: library.selection == selection))
-    }
-
-    private func sidebarRowBackground(isSelected: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(isSelected ? Color.primary.opacity(0.06) : Color.clear)
-            .padding(.vertical, 1)
     }
 
     private func artworkURL(for feedKey: FeedKey?) -> String? {

@@ -14,6 +14,7 @@ struct LarkFMApp: App {
                     services.persistPlaybackForTermination()
                 }
         }
+        .defaultSize(width: 1100, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("LarkFM") {
