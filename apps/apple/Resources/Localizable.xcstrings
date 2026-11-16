@@ -4,13 +4,13 @@
     "" : {
 
     },
-    "%@×" : {
-
-    },
     "%lld episodes" : {
 
     },
     "%llds" : {
+
+    },
+    "×%@" : {
 
     },
     "1 hour" : {
@@ -165,9 +165,6 @@
     "Completed" : {
 
     },
-    "Continuous" : {
-
-    },
     "Continuous play" : {
       "localizations" : {
         "en" : {
@@ -303,6 +300,9 @@
     "Estimating…" : {
 
     },
+    "Export Diagnostics" : {
+
+    },
     "Export Diagnostics…" : {
       "localizations" : {
         "en" : {
@@ -388,6 +388,9 @@
           }
         }
       }
+    },
+    "General" : {
+
     },
     "History" : {
       "localizations" : {
@@ -549,6 +552,9 @@
     "Off" : {
 
     },
+    "Open Settings from the app menu, or press ⌘," : {
+
+    },
     "Opening library…" : {
 
     },
@@ -590,7 +596,13 @@
         }
       }
     },
+    "Play/Pause" : {
+
+    },
     "Playback" : {
+
+    },
+    "Playback position" : {
 
     },
     "Podcast" : {
@@ -631,7 +643,13 @@
         }
       }
     },
+    "Refresh All" : {
+
+    },
     "Refresh Subscription" : {
+
+    },
+    "Remove from Queue" : {
 
     },
     "Remove played downloads…" : {
@@ -748,7 +766,13 @@
     "Skip back" : {
 
     },
+    "Skip Backward" : {
+
+    },
     "Skip forward" : {
+
+    },
+    "Skip Forward" : {
 
     },
     "Skipped existing: %lld" : {
@@ -801,6 +825,9 @@
     "This feed was already in your library. Episodes were refreshed." : {
 
     },
+    "Toggle Sidebar" : {
+
+    },
     "Try another title fragment." : {
 
     },
@@ -819,6 +846,9 @@
           }
         }
       }
+    },
+    "Untitled episode" : {
+
     },
     "Use podcast context menu or episode delete for scoped cleanup." : {
 
