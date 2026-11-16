@@ -2,7 +2,7 @@ package playback
 
 import (
 	"fmt"
-	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -15,17 +15,32 @@ import (
 )
 
 // MyGoEngine plays local files or HTTP enclosures via MyGo audio streams.
+// HTTP bodies are fetched progressively (play while downloading).
 type MyGoEngine struct {
-	mu       sync.Mutex
-	player   *audio.Player
-	tempPath string
-	client   *http.Client
+	mu     sync.Mutex
+	player *audio.Player
+	src    *progressiveSource // HTTP progressive body; nil for local files
+	client *http.Client
 }
 
 // NewMyGoEngine builds the production audio engine.
 func NewMyGoEngine() *MyGoEngine {
 	return &MyGoEngine{
-		client: &http.Client{Timeout: 2 * time.Minute},
+		// No overall Timeout: long enclosures must keep streaming;
+		// Close cancels the request via progressiveSource context.
+		client: &http.Client{
+			Transport: &http.Transport{
+				Proxy: http.ProxyFromEnvironment,
+				DialContext: (&net.Dialer{
+					Timeout:   30 * time.Second,
+					KeepAlive: 30 * time.Second,
+				}).DialContext,
+				TLSHandshakeTimeout:   15 * time.Second,
+				ResponseHeaderTimeout: 30 * time.Second,
+				IdleConnTimeout:       90 * time.Second,
+				ForceAttemptHTTP2:     true,
+			},
+		},
 	}
 }
 
@@ -36,36 +51,32 @@ func (e *MyGoEngine) Load(url string) error {
 		return err
 	}
 
-	path := url
-	cleanup := false
 	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
-		tmp, err := e.download(url)
+		src, err := openProgressive(e.client, url)
 		if err != nil {
 			return err
 		}
-		path = tmp
-		cleanup = true
+		player, err := audio.OpenStream(src)
+		if err != nil {
+			_ = src.Close()
+			return err
+		}
+		e.player = player
+		e.src = src
+		return nil
 	}
 
-	f, err := os.Open(path)
+	f, err := os.Open(url)
 	if err != nil {
-		if cleanup {
-			_ = os.Remove(path)
-		}
 		return err
 	}
 	player, err := audio.OpenStream(f)
 	if err != nil {
 		_ = f.Close()
-		if cleanup {
-			_ = os.Remove(path)
-		}
 		return err
 	}
+	// OpenStream closes f with the player.
 	e.player = player
-	if cleanup {
-		e.tempPath = path
-	}
 	return nil
 }
 
@@ -129,6 +140,16 @@ func (e *MyGoEngine) Playing() bool {
 	return e.player.Playing()
 }
 
+// BufferedFraction returns how much of the HTTP body has arrived (0 if unknown).
+func (e *MyGoEngine) BufferedFraction() float64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.src == nil {
+		return 1
+	}
+	return e.src.Progress()
+}
+
 func (e *MyGoEngine) Close() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -137,40 +158,16 @@ func (e *MyGoEngine) Close() error {
 
 func (e *MyGoEngine) closeLocked() error {
 	if e.player != nil {
+		// Closes the progressive source / file via closingDecoder.
 		e.player.Close()
 		e.player = nil
 	}
-	if e.tempPath != "" {
-		_ = os.Remove(e.tempPath)
-		e.tempPath = ""
+	if e.src != nil {
+		// Idempotent if the player already closed it; covers Load failures.
+		_ = e.src.Close()
+		e.src = nil
 	}
 	return nil
-}
-
-func (e *MyGoEngine) download(url string) (string, error) {
-	resp, err := e.client.Get(url)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("http %d", resp.StatusCode)
-	}
-	f, err := os.CreateTemp("", "larkfm-audio-*")
-	if err != nil {
-		return "", err
-	}
-	path := f.Name()
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(path)
-		return "", err
-	}
-	return path, nil
 }
 
 var _ Engine = (*MyGoEngine)(nil)

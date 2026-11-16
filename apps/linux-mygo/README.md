@@ -56,7 +56,7 @@ apps/linux-mygo/
 | 本地库 | SQLite + 显式 migration（L1） | 不复用 Isar / SwiftData |
 | 网络 | `net/http` | Feed 与后续 API |
 | 凭证 | Linux keyring（L6） | 禁止明文长期存 token |
-| 播放 | MyGo `audio`（mp3/vorbis；E1） | 媒体键/休眠/队列 → L3；大文件流式 → L4 |
+| 播放 | MyGo `audio`（mp3/vorbis） | HTTP 边下边播已落地；媒体键/队列 → L3；手动下载管理仍属 L4 |
 | 同步 | `supabase-go` 或契约 HTTP（L6） | 语义自实现 |
 | 契约 | `packages/contracts/**/native-v1` | 与 Apple 同一组夹具 |
 
@@ -71,11 +71,11 @@ L3+ 音频引擎与桌面集成可对照官方示例播放器 [egoist/mygo-music
 | 主线程命令 + 后台加载 `post` 回主线程 | `player.go` `New` / `load*` | L3 队列切集不卡 UI |
 | 媒体键 / Control Center | `mygo.NowPlaying.OnCommand` + `Set` / `SetPlayback` | F12′ |
 | 队列顺序与 shuffle 分离 | `queue` + `order` + `at` | F06 |
-| 边下边播 / seek 未到字节显示 loading | `download.go` / `ahead.go` / `Loading()` | L4 长 enclosure（替代 E1 整文件临时下载） |
+| 边下边播 / seek 等待未到字节 | `stream.go` 模式 | **已落地**：`progressiveSource` + `MyGoEngine`（替代整文件临时下载）；缓冲 UI / prefetch 后置 |
 | 暂停/seek 淡入淡出 | `fade.go` | 可选体验，非 MVP 阻塞 |
 | 会话恢复 | README「Session restore」+ Player 队列状态 | 与我们的 EpisodeState 续播叠加，不替代 |
 
-当前 E1 已用 `audio.OpenStream` + `Controller`；升级时保持 `Engine` 可替换，业务规则仍在 `internal/core` / `playback.Controller`。
+HTTP enclosure 经 `progressiveSource`（可等待字节的 ReadSeeker）喂给 `audio.OpenStream`；本地文件仍直接打开。`Engine` 可替换，业务规则在 `internal/core` / `playback.Controller`。
 
 ## 边界
 
