@@ -19,7 +19,7 @@ public protocol SubscriptionRepository: Sendable {
         feedKey: FeedKey,
         parsed: ParsedFeed,
         finalURL: URL?
-    ) async throws -> SubscriptionSnapshot
+    ) async throws -> RefreshApplyResult
 
     func markRefreshFailure(feedKey: FeedKey, message: String) async throws
 
@@ -28,8 +28,15 @@ public protocol SubscriptionRepository: Sendable {
     func deletePodcast(feedKey: FeedKey) async throws -> DeletePodcastResult
 
     func fetchSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot?
+    func updateAutoDownload(
+        feedKey: FeedKey,
+        enabled: Bool,
+        limit: AutoDownloadLimit
+    ) async throws -> SubscriptionSnapshot
     func listSubscriptions(includingCancelled: Bool) async throws -> [SubscriptionSnapshot]
     func listEpisodes(feedKey: FeedKey, limit: Int, offset: Int) async throws -> [EpisodeSnapshot]
+    /// Search podcast titles and episode titles (local only).
+    func searchTitles(query: String, limit: Int) async throws -> [SearchHit]
 
     /// Resolve stable feed key for a URL, honoring FeedAlias.
     func resolveFeedKey(for url: URL) async throws -> FeedKey

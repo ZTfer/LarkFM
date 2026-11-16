@@ -43,6 +43,8 @@ public struct SubscriptionSnapshot: Hashable, Sendable, Identifiable {
     public let subscribedAt: Date
     public let lastRefreshedAt: Date?
     public let lastRefreshError: String?
+    public let autoDownloadEnabled: Bool
+    public let autoDownloadLimit: AutoDownloadLimit
     public let feed: FeedSnapshot?
 
     public init(
@@ -51,6 +53,8 @@ public struct SubscriptionSnapshot: Hashable, Sendable, Identifiable {
         subscribedAt: Date = Date(),
         lastRefreshedAt: Date? = nil,
         lastRefreshError: String? = nil,
+        autoDownloadEnabled: Bool = false,
+        autoDownloadLimit: AutoDownloadLimit = .one,
         feed: FeedSnapshot? = nil
     ) {
         self.feedKey = feedKey
@@ -58,6 +62,8 @@ public struct SubscriptionSnapshot: Hashable, Sendable, Identifiable {
         self.subscribedAt = subscribedAt
         self.lastRefreshedAt = lastRefreshedAt
         self.lastRefreshError = lastRefreshError
+        self.autoDownloadEnabled = autoDownloadEnabled
+        self.autoDownloadLimit = autoDownloadLimit
         self.feed = feed
     }
 }

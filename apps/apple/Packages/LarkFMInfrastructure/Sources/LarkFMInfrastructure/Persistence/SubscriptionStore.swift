@@ -67,6 +67,8 @@ public actor SubscriptionStore: SubscriptionRepository {
             let subscription = SubscriptionRecord(
                 feedKey: key,
                 statusRaw: SubscriptionStatus.active.rawValue,
+                autoDownloadEnabled: AutoDownloadSettings.enabled(),
+                autoDownloadLimit: AutoDownloadSettings.limit().rawValue,
                 feed: feed
             )
             modelContext.insert(subscription)
@@ -85,7 +87,7 @@ public actor SubscriptionStore: SubscriptionRepository {
         feedKey: FeedKey,
         parsed: ParsedFeed,
         finalURL: URL?
-    ) async throws -> SubscriptionSnapshot {
+    ) async throws -> RefreshApplyResult {
         let key = feedKey.rawValue
         guard let feed = try fetchFeed(feedKey: key) else {
             throw PersistenceError.notFound
@@ -110,7 +112,7 @@ public actor SubscriptionStore: SubscriptionRepository {
             }
         }
 
-        try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
+        let inserted = try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
 
         subscription.lastRefreshedAt = Date()
         subscription.lastRefreshError = nil
@@ -119,7 +121,7 @@ public actor SubscriptionStore: SubscriptionRepository {
         guard let snapshot = try makeSubscriptionSnapshot(feedKey: feedKey) else {
             throw PersistenceError.notFound
         }
-        return snapshot
+        return RefreshApplyResult(subscription: snapshot, newlyInsertedEpisodes: inserted)
     }
 
     public func markRefreshFailure(feedKey: FeedKey, message: String) async throws {
@@ -238,23 +240,69 @@ public actor SubscriptionStore: SubscriptionRepository {
         descriptor.fetchLimit = limit
         descriptor.fetchOffset = offset
         let records = try modelContext.fetch(descriptor)
-        return records.map { record in
-            let source = EpisodeIdentitySource(rawValue: record.identitySourceRaw) ?? .guid
-            return EpisodeSnapshot(
-                feedKey: FeedKey(rawValue: record.feedKey),
-                episodeKey: EpisodeKey(rawValue: record.episodeKey, source: source),
-                title: record.title,
-                pubDate: record.pubDate,
-                durationMs: record.durationMs,
-                enclosureURL: record.enclosureURL,
-                summary: record.summary
-            )
+        return records.map(makeEpisodeSnapshot(from:))
+    }
+
+    public func updateAutoDownload(
+        feedKey: FeedKey,
+        enabled: Bool,
+        limit: AutoDownloadLimit
+    ) async throws -> SubscriptionSnapshot {
+        guard let subscription = try fetchSubscriptionRecord(feedKey: feedKey.rawValue) else {
+            throw PersistenceError.notFound
         }
+        subscription.autoDownloadEnabled = enabled
+        subscription.autoDownloadLimit = limit.rawValue
+        try saveOrRollback()
+        guard let snapshot = try makeSubscriptionSnapshot(feedKey: feedKey) else {
+            throw PersistenceError.notFound
+        }
+        return snapshot
+    }
+
+    public func searchTitles(query: String, limit: Int) async throws -> [SearchHit] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        var hits: [SearchHit] = []
+        let feeds = try modelContext.fetch(FetchDescriptor<FeedRecord>())
+        for feed in feeds where SearchMatching.matches(title: feed.title, query: trimmed) {
+            hits.append(
+                SearchHit(
+                    kind: .podcast,
+                    feedKey: FeedKey(rawValue: feed.feedKey),
+                    title: feed.title,
+                    subtitle: feed.author
+                )
+            )
+            if hits.count >= limit { return hits }
+        }
+
+        let episodes = try modelContext.fetch(
+            FetchDescriptor<EpisodeRecord>(sortBy: [SortDescriptor(\.pubDate, order: .reverse)])
+        )
+        for episode in episodes where SearchMatching.matches(title: episode.title, query: trimmed) {
+            let source = EpisodeIdentitySource(rawValue: episode.identitySourceRaw) ?? .guid
+            hits.append(
+                SearchHit(
+                    kind: .episode,
+                    feedKey: FeedKey(rawValue: episode.feedKey),
+                    episodeKey: EpisodeKey(rawValue: episode.episodeKey, source: source),
+                    title: episode.title,
+                    subtitle: nil,
+                    enclosureURL: episode.enclosureURL,
+                    durationMs: episode.durationMs
+                )
+            )
+            if hits.count >= limit { return hits }
+        }
+        return hits
     }
 
     // MARK: - Episode upsert + identity upgrade
 
-    private func upsertEpisodes(feedKey: String, episodes: [ParsedEpisode]) throws {
+    @discardableResult
+    private func upsertEpisodes(feedKey: String, episodes: [ParsedEpisode]) throws -> [EpisodeSnapshot] {
         let existingDescriptor = FetchDescriptor<EpisodeRecord>(
             predicate: #Predicate { $0.feedKey == feedKey }
         )
@@ -274,6 +322,7 @@ public actor SubscriptionStore: SubscriptionRepository {
             )
         }
 
+        var inserted: [EpisodeSnapshot] = []
         for episode in episodes {
             if let upgrade = EpisodeIdentityUpgrade.uniqueUpgradeCandidate(
                 incoming: episode,
@@ -306,8 +355,10 @@ public actor SubscriptionStore: SubscriptionRepository {
                     author: episode.author
                 )
                 modelContext.insert(record)
+                inserted.append(makeEpisodeSnapshot(from: record))
             }
         }
+        return inserted
     }
 
     private func migrateEpisodeIdentity(
@@ -439,7 +490,22 @@ public actor SubscriptionStore: SubscriptionRepository {
             subscribedAt: record.subscribedAt,
             lastRefreshedAt: record.lastRefreshedAt,
             lastRefreshError: record.lastRefreshError,
+            autoDownloadEnabled: record.autoDownloadEnabled,
+            autoDownloadLimit: AutoDownloadLimit(rawValue: record.autoDownloadLimit) ?? .one,
             feed: feedSnapshot
+        )
+    }
+
+    private func makeEpisodeSnapshot(from record: EpisodeRecord) -> EpisodeSnapshot {
+        let source = EpisodeIdentitySource(rawValue: record.identitySourceRaw) ?? .guid
+        return EpisodeSnapshot(
+            feedKey: FeedKey(rawValue: record.feedKey),
+            episodeKey: EpisodeKey(rawValue: record.episodeKey, source: source),
+            title: record.title,
+            pubDate: record.pubDate,
+            durationMs: record.durationMs,
+            enclosureURL: record.enclosureURL,
+            summary: record.summary
         )
     }
 }

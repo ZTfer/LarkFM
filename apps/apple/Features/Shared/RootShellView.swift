@@ -101,12 +101,18 @@ struct RootShellView: View {
                 }
             )) {
                 Section("Library") {
+                    Label("Search", systemImage: "magnifyingglass")
+                        .tag(LibrarySidebarSelection.search)
                     Label("Queue", systemImage: "list.bullet")
                         .tag(LibrarySidebarSelection.queue)
                     Label("Favorites", systemImage: "star")
                         .tag(LibrarySidebarSelection.favorites)
                     Label("History", systemImage: "clock")
                         .tag(LibrarySidebarSelection.history)
+                    Label("Downloads", systemImage: "arrow.down.circle")
+                        .tag(LibrarySidebarSelection.downloads)
+                    Label("Settings", systemImage: "gearshape")
+                        .tag(LibrarySidebarSelection.settings)
                 }
                 Section("Subscriptions") {
                     if library.activeSubscriptions.isEmpty {
@@ -180,12 +186,18 @@ struct RootShellView: View {
     @ViewBuilder
     private var detailContent: some View {
         switch library.selection {
+        case .search:
+            SearchView(services: services)
         case .queue:
             queueDetail
         case .favorites:
             favoritesDetail
         case .history:
             historyDetail
+        case .downloads:
+            DownloadsView(services: services)
+        case .settings:
+            SettingsView(services: services)
         case .subscription:
             subscriptionDetail
         case nil:
@@ -306,24 +318,69 @@ struct RootShellView: View {
 
     @ViewBuilder
     private func detailHeader(_ sub: SubscriptionSnapshot) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                if let author = sub.feed?.author, !author.isEmpty {
-                    Text(author).font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let author = sub.feed?.author, !author.isEmpty {
+                        Text(author).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if let refreshed = sub.lastRefreshedAt {
+                        Text("Last refresh \(refreshed.formatted())")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                if let refreshed = sub.lastRefreshedAt {
-                    Text("Last refresh \(refreshed.formatted())")
-                        .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if sub.status == .active {
+                    Button("Refresh") { services.refresh(feedKey: sub.feedKey) }
+                    Button("Download Visible") {
+                        Task { _ = await services.downloadAllVisible(library.episodes) }
+                    }
+                    Button("Cancel Subscription") { Task { await library.cancelSelected() } }
+                } else {
+                    Button("Resubscribe") { Task { await library.resubscribeSelected() } }
                 }
+                Button("Delete…", role: .destructive) { library.confirmDeleteSelected() }
             }
-            Spacer()
-            if sub.status == .active {
-                Button("Refresh") { services.refresh(feedKey: sub.feedKey) }
-                Button("Cancel Subscription") { Task { await library.cancelSelected() } }
-            } else {
-                Button("Resubscribe") { Task { await library.resubscribeSelected() } }
+            Toggle(
+                "Auto-download new episodes",
+                isOn: Binding(
+                    get: { sub.autoDownloadEnabled },
+                    set: { enabled in
+                        Task {
+                            _ = try? await services.subscriptionRepository?.updateAutoDownload(
+                                feedKey: sub.feedKey,
+                                enabled: enabled,
+                                limit: sub.autoDownloadLimit
+                            )
+                            services.libraryRevision &+= 1
+                        }
+                    }
+                )
+            )
+            .toggleStyle(.switch)
+            if sub.autoDownloadEnabled {
+                Picker(
+                    "Limit",
+                    selection: Binding(
+                        get: { sub.autoDownloadLimit },
+                        set: { limit in
+                            Task {
+                                _ = try? await services.subscriptionRepository?.updateAutoDownload(
+                                    feedKey: sub.feedKey,
+                                    enabled: true,
+                                    limit: limit
+                                )
+                                services.libraryRevision &+= 1
+                            }
+                        }
+                    )
+                ) {
+                    ForEach(AutoDownloadLimit.allCases, id: \.rawValue) { limit in
+                        Text("Latest \(limit.rawValue)").tag(limit)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
-            Button("Delete…", role: .destructive) { library.confirmDeleteSelected() }
         }
         .padding(12)
     }
@@ -345,17 +402,20 @@ struct RootShellView: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button { play(episode) } label: {
+            Button {
+                Task { await services.playEpisode(episode) }
+            } label: {
                 Image(systemName: "play.circle.fill").font(.title2)
             }
             .buttonStyle(.borderless)
-            .disabled(playbackURL(for: episode) == nil)
+            .disabled(episode.enclosureURL == nil)
             .accessibilityLabel("Play")
         }
         .padding(.vertical, 2)
         .contextMenu {
             Button("Play Next") { Task { await services.playNext(episode) } }
             Button("Add to End") { Task { await services.addToEnd(episode) } }
+            Button("Download") { Task { await services.download(episode) } }
             Button("Favorite") { Task { await services.toggleFavorite(episode) } }
             Button("Mark Played") {
                 Task { await services.markEpisode(episode, completed: true) }
@@ -364,19 +424,6 @@ struct RootShellView: View {
                 Task { await services.markEpisode(episode, completed: false) }
             }
         }
-    }
-
-    private func play(_ episode: EpisodeSnapshot) {
-        guard let url = playbackURL(for: episode), let playback = services.playback else { return }
-        playback.play(
-            EpisodePlaybackIdentity(
-                feedKey: episode.feedKey,
-                episodeKey: episode.episodeKey,
-                title: episode.title,
-                enclosureURL: url,
-                durationMs: episode.durationMs
-            )
-        )
     }
 
     private func playFavorite(_ item: FavoriteSnapshot) {
@@ -403,12 +450,6 @@ struct RootShellView: View {
                 durationMs: item.durationMs
             )
         )
-    }
-
-    private func playbackURL(for episode: EpisodeSnapshot) -> URL? {
-        guard let raw = episode.enclosureURL, let url = URL(string: raw),
-              url.scheme == "http" || url.scheme == "https" else { return nil }
-        return url
     }
 
     private func durationLabel(_ ms: Int) -> String {

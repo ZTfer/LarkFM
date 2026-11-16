@@ -8,6 +8,9 @@ enum LibrarySidebarSelection: Hashable {
     case queue
     case favorites
     case history
+    case search
+    case downloads
+    case settings
 }
 
 @MainActor
@@ -69,7 +72,7 @@ final class LibraryModel {
                         episodes = []
                     }
                 }
-            case .queue, .favorites, .history:
+            case .queue, .favorites, .history, .search, .downloads, .settings:
                 episodes = []
             case nil:
                 selection = activeSubscriptions.first.map { .subscription($0.feedKey.rawValue) }

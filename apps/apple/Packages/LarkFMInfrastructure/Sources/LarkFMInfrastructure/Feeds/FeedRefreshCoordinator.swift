@@ -12,6 +12,7 @@ public final class FeedRefreshCoordinator {
     private let fetcher: any FeedFetching
     private let repository: any SubscriptionRepository
     private let onLibraryChanged: @MainActor () -> Void
+    private let onRefreshSucceeded: @MainActor (SubscriptionSnapshot, [EpisodeSnapshot]) -> Void
     private var interval: RefreshInterval
     private var generations: [String: UInt64] = [:]
     private var inFlight: [String: Task<FeedRefreshOutcome, Never>] = [:]
@@ -23,13 +24,15 @@ public final class FeedRefreshCoordinator {
         repository: any SubscriptionRepository,
         interval: RefreshInterval = RefreshSettings.load(),
         maxConcurrent: Int = 2,
-        onLibraryChanged: @escaping @MainActor () -> Void = {}
+        onLibraryChanged: @escaping @MainActor () -> Void = {},
+        onRefreshSucceeded: @escaping @MainActor (SubscriptionSnapshot, [EpisodeSnapshot]) -> Void = { _, _ in }
     ) {
         self.fetcher = fetcher
         self.repository = repository
         self.interval = interval
         self.maxConcurrent = max(1, maxConcurrent)
         self.onLibraryChanged = onLibraryChanged
+        self.onRefreshSucceeded = onRefreshSucceeded
     }
 
     public func setInterval(_ interval: RefreshInterval) {
@@ -152,7 +155,7 @@ public final class FeedRefreshCoordinator {
                 return FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: .staleDiscarded)
             }
 
-            _ = try await repository.applyRefresh(
+            let applied = try await repository.applyRefresh(
                 feedKey: feedKey,
                 parsed: parsed,
                 finalURL: finalURL
@@ -161,6 +164,7 @@ public final class FeedRefreshCoordinator {
                 return FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: .staleDiscarded)
             }
             onLibraryChanged()
+            onRefreshSucceeded(applied.subscription, applied.newlyInsertedEpisodes)
             return FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: .succeeded)
         } catch {
             let message = String(describing: error)

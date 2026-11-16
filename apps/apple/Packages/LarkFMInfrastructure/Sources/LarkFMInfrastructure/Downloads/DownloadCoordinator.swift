@@ -1,0 +1,429 @@
+import Foundation
+import LarkFMCore
+import Observation
+
+@MainActor
+@Observable
+public final class DownloadCoordinator {
+    public static let maxConcurrent = 2
+
+    public private(set) var jobs: [DownloadJobSnapshot] = []
+    public private(set) var assets: [DownloadAssetSnapshot] = []
+    public private(set) var lastErrorMessage: String?
+    public var revision: UInt64 = 0
+
+    private let store: DownloadStore
+    private let files: DownloadFileStore
+    private let transport: any DownloadTransporting
+    private var inFlight: [String: Task<Void, Never>] = [:]
+    private var pauseRequested: Set<String> = []
+
+    public init(
+        store: DownloadStore,
+        files: DownloadFileStore,
+        transport: any DownloadTransporting = URLSessionDownloadTransport()
+    ) {
+        self.store = store
+        self.files = files
+        self.transport = transport
+    }
+
+    public func reconcileOnLaunch() async {
+        await reloadSnapshots()
+        // Mark incomplete jobs as paused so user can resume; drop orphan partials without jobs.
+        for job in jobs where job.status == .downloading || job.status == .pending {
+            let paused = DownloadJobSnapshot(
+                feedKey: job.feedKey,
+                episodeKey: job.episodeKey,
+                title: job.title,
+                enclosureURL: job.enclosureURL,
+                status: .paused,
+                progress: job.progress,
+                errorMessage: job.errorMessage,
+                updatedAt: Date()
+            )
+            try? await store.upsertJob(paused)
+        }
+
+        for asset in assets {
+            guard let relative = asset.relativePath else {
+                if asset.isValid {
+                    try? await store.upsertAsset(
+                        DownloadAssetSnapshot(
+                            feedKey: asset.feedKey,
+                            episodeKey: asset.episodeKey,
+                            title: asset.title,
+                            enclosureURL: asset.enclosureURL,
+                            relativePath: nil,
+                            byteSize: nil,
+                            isValid: false,
+                            updatedAt: Date()
+                        )
+                    )
+                }
+                continue
+            }
+            if !files.fileExists(relativePath: relative) {
+                try? await store.upsertAsset(
+                    DownloadAssetSnapshot(
+                        feedKey: asset.feedKey,
+                        episodeKey: asset.episodeKey,
+                        title: asset.title,
+                        enclosureURL: asset.enclosureURL,
+                        relativePath: relative,
+                        byteSize: nil,
+                        isValid: false,
+                        updatedAt: Date()
+                    )
+                )
+            }
+        }
+
+        let knownPaths = Set(assets.compactMap(\.relativePath))
+        for name in files.listRelativeFiles() where name.hasSuffix(".audio") {
+            if !knownPaths.contains(name) {
+                try? files.removeRelativePath(name)
+            }
+        }
+        for name in files.listRelativeFiles() where name.hasSuffix(".partial") {
+            // Keep partials that still have a paused job; otherwise remove.
+            let stem = String(name.dropLast(".partial".count))
+            let hasJob = jobs.contains {
+                DownloadFileNaming.relativePath(feedKey: $0.feedKey, episodeKey: $0.episodeKey) == stem
+                    && ($0.status == .paused || $0.status == .pending)
+            }
+            if !hasJob {
+                try? files.removeRelativePath(name)
+            }
+        }
+
+        await reloadSnapshots()
+        pumpQueue()
+    }
+
+    public func enqueue(
+        feedKey: FeedKey,
+        episodeKey: EpisodeKey,
+        title: String,
+        enclosureURL: String
+    ) async -> Bool {
+        if let asset = try? await store.fetchAsset(feedKey: feedKey, episodeKey: episodeKey),
+           asset.isValid,
+           let path = asset.relativePath,
+           files.fileExists(relativePath: path) {
+            return false
+        }
+        if let existing = try? await store.fetchJob(feedKey: feedKey, episodeKey: episodeKey),
+           existing.status == .pending || existing.status == .downloading || existing.status == .paused {
+            return false
+        }
+        let job = DownloadJobSnapshot(
+            feedKey: feedKey,
+            episodeKey: episodeKey,
+            title: title,
+            enclosureURL: enclosureURL,
+            status: .pending,
+            progress: 0
+        )
+        try? await store.upsertJob(job)
+        await reloadSnapshots()
+        pumpQueue()
+        return true
+    }
+
+    public func enqueueBatch(_ episodes: [EpisodeSnapshot]) async -> BatchDownloadResult {
+        var added = 0
+        var already = 0
+        var failed = 0
+        for episode in episodes {
+            guard let enclosure = episode.enclosureURL, !enclosure.isEmpty else {
+                failed += 1
+                continue
+            }
+            let ok = await enqueue(
+                feedKey: episode.feedKey,
+                episodeKey: episode.episodeKey,
+                title: episode.title,
+                enclosureURL: enclosure
+            )
+            if ok { added += 1 } else { already += 1 }
+        }
+        return BatchDownloadResult(added: added, alreadyPresent: already, failed: failed)
+    }
+
+    public func pause(feedKey: FeedKey, episodeKey: EpisodeKey) {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        pauseRequested.insert(key)
+        inFlight[key]?.cancel()
+    }
+
+    public func resume(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        pauseRequested.remove(key)
+        guard var job = try? await store.fetchJob(feedKey: feedKey, episodeKey: episodeKey) else { return }
+        if job.status == .paused || job.status == .failed {
+            job = DownloadJobSnapshot(
+                feedKey: job.feedKey,
+                episodeKey: job.episodeKey,
+                title: job.title,
+                enclosureURL: job.enclosureURL,
+                status: .pending,
+                progress: job.progress,
+                errorMessage: nil
+            )
+            try? await store.upsertJob(job)
+            await reloadSnapshots()
+            pumpQueue()
+        }
+    }
+
+    public func cancel(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        pauseRequested.remove(key)
+        inFlight[key]?.cancel()
+        inFlight[key] = nil
+        files.removeTemporary(feedKey: feedKey, episodeKey: episodeKey)
+        try? await store.deleteJob(feedKey: feedKey, episodeKey: episodeKey)
+        await reloadSnapshots()
+        pumpQueue()
+    }
+
+    public func retry(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        await resume(feedKey: feedKey, episodeKey: episodeKey)
+    }
+
+    public func localFileURL(feedKey: FeedKey, episodeKey: EpisodeKey) async -> URL? {
+        guard let asset = try? await store.fetchAsset(feedKey: feedKey, episodeKey: episodeKey),
+              asset.isValid,
+              let relative = asset.relativePath,
+              files.fileExists(relativePath: relative) else {
+            if let asset = try? await store.fetchAsset(feedKey: feedKey, episodeKey: episodeKey),
+               asset.isValid {
+                try? await store.upsertAsset(
+                    DownloadAssetSnapshot(
+                        feedKey: asset.feedKey,
+                        episodeKey: asset.episodeKey,
+                        title: asset.title,
+                        enclosureURL: asset.enclosureURL,
+                        relativePath: asset.relativePath,
+                        byteSize: asset.byteSize,
+                        isValid: false,
+                        updatedAt: Date()
+                    )
+                )
+                await reloadSnapshots()
+            }
+            return nil
+        }
+        return files.absoluteURL(relativePath: relative)
+    }
+
+    public func applyAutoDownload(
+        subscription: SubscriptionSnapshot,
+        newlyInserted: [EpisodeSnapshot]
+    ) async {
+        guard subscription.autoDownloadEnabled else { return }
+        let eligible = newlyInserted
+            .filter { $0.pubDate != nil }
+            .filter { $0.enclosureURL != nil && !($0.enclosureURL?.isEmpty ?? true) }
+            .sorted { ($0.pubDate ?? .distantPast) > ($1.pubDate ?? .distantPast) }
+            .prefix(subscription.autoDownloadLimit.rawValue)
+        _ = await enqueueBatch(Array(eligible))
+    }
+
+    // MARK: - Private
+
+    private func pumpQueue() {
+        let activeCount = inFlight.count
+        let slots = Self.maxConcurrent - activeCount
+        guard slots > 0 else { return }
+        let pending = jobs.filter { $0.status == .pending }.prefix(slots)
+        for job in pending {
+            start(job)
+        }
+    }
+
+    private func start(_ job: DownloadJobSnapshot) {
+        let key = job.compositeKey
+        guard inFlight[key] == nil else { return }
+        let task = Task { @MainActor in
+            defer {
+                self.inFlight[key] = nil
+                self.pumpQueue()
+            }
+            await self.run(job)
+        }
+        inFlight[key] = task
+    }
+
+    private func run(_ job: DownloadJobSnapshot) async {
+        let key = job.compositeKey
+        guard let url = URL(string: job.enclosureURL) else {
+            try? await store.upsertJob(
+                DownloadJobSnapshot(
+                    feedKey: job.feedKey,
+                    episodeKey: job.episodeKey,
+                    title: job.title,
+                    enclosureURL: job.enclosureURL,
+                    status: .failed,
+                    progress: job.progress,
+                    errorMessage: "Invalid enclosure URL"
+                )
+            )
+            await reloadSnapshots()
+            return
+        }
+
+        try? await store.upsertJob(
+            DownloadJobSnapshot(
+                feedKey: job.feedKey,
+                episodeKey: job.episodeKey,
+                title: job.title,
+                enclosureURL: job.enclosureURL,
+                status: .downloading,
+                progress: job.progress
+            )
+        )
+        await reloadSnapshots()
+
+        let destination = files.temporaryURL(feedKey: job.feedKey, episodeKey: job.episodeKey)
+        let resumeData = try? await store.fetchResumeData(feedKey: job.feedKey, episodeKey: job.episodeKey)
+
+        do {
+            let result = try await transport.download(
+                from: url,
+                destination: destination,
+                resumeData: resumeData
+            ) { [weak self] progress in
+                Task { @MainActor in
+                    guard let self else { return }
+                    try? await self.store.upsertJob(
+                        DownloadJobSnapshot(
+                            feedKey: job.feedKey,
+                            episodeKey: job.episodeKey,
+                            title: job.title,
+                            enclosureURL: job.enclosureURL,
+                            status: .downloading,
+                            progress: progress
+                        )
+                    )
+                    await self.reloadSnapshots()
+                }
+            }
+
+            if pauseRequested.contains(key) || Task.isCancelled {
+                pauseRequested.remove(key)
+                try? await store.upsertJob(
+                    DownloadJobSnapshot(
+                        feedKey: job.feedKey,
+                        episodeKey: job.episodeKey,
+                        title: job.title,
+                        enclosureURL: job.enclosureURL,
+                        status: .paused,
+                        progress: job.progress
+                    ),
+                    resumeData: result.resumeData
+                )
+                await reloadSnapshots()
+                return
+            }
+
+            let committed = try files.commitTemporary(
+                feedKey: job.feedKey,
+                episodeKey: job.episodeKey,
+                from: result.temporaryFileURL
+            )
+            try await store.upsertAsset(
+                DownloadAssetSnapshot(
+                    feedKey: job.feedKey,
+                    episodeKey: job.episodeKey,
+                    title: job.title,
+                    enclosureURL: job.enclosureURL,
+                    relativePath: committed.relativePath,
+                    byteSize: committed.byteSize,
+                    isValid: true
+                )
+            )
+            try await store.deleteJob(feedKey: job.feedKey, episodeKey: job.episodeKey)
+            await reloadSnapshots()
+        } catch DownloadTransportError.cancelled {
+            if pauseRequested.contains(key) {
+                pauseRequested.remove(key)
+                try? await store.upsertJob(
+                    DownloadJobSnapshot(
+                        feedKey: job.feedKey,
+                        episodeKey: job.episodeKey,
+                        title: job.title,
+                        enclosureURL: job.enclosureURL,
+                        status: .paused,
+                        progress: job.progress
+                    )
+                )
+            }
+            await reloadSnapshots()
+        } catch DownloadTransportError.resumeInvalid {
+            lastErrorMessage = "Resume data expired; retrying from scratch."
+            files.removeTemporary(feedKey: job.feedKey, episodeKey: job.episodeKey)
+            try? await store.upsertJob(
+                DownloadJobSnapshot(
+                    feedKey: job.feedKey,
+                    episodeKey: job.episodeKey,
+                    title: job.title,
+                    enclosureURL: job.enclosureURL,
+                    status: .pending,
+                    progress: 0,
+                    errorMessage: lastErrorMessage
+                ),
+                resumeData: Data()
+            )
+            // Clear resume by rewriting with nil via delete+insert path: upsert with empty then clear
+            try? await store.deleteJob(feedKey: job.feedKey, episodeKey: job.episodeKey)
+            try? await store.upsertJob(
+                DownloadJobSnapshot(
+                    feedKey: job.feedKey,
+                    episodeKey: job.episodeKey,
+                    title: job.title,
+                    enclosureURL: job.enclosureURL,
+                    status: .pending,
+                    progress: 0,
+                    errorMessage: lastErrorMessage
+                )
+            )
+            await reloadSnapshots()
+        } catch DownloadFileStoreError.spaceInsufficient {
+            lastErrorMessage = "Not enough disk space."
+            try? await store.upsertJob(
+                DownloadJobSnapshot(
+                    feedKey: job.feedKey,
+                    episodeKey: job.episodeKey,
+                    title: job.title,
+                    enclosureURL: job.enclosureURL,
+                    status: .failed,
+                    progress: job.progress,
+                    errorMessage: lastErrorMessage
+                )
+            )
+            await reloadSnapshots()
+        } catch {
+            lastErrorMessage = String(describing: error)
+            try? await store.upsertJob(
+                DownloadJobSnapshot(
+                    feedKey: job.feedKey,
+                    episodeKey: job.episodeKey,
+                    title: job.title,
+                    enclosureURL: job.enclosureURL,
+                    status: .failed,
+                    progress: job.progress,
+                    errorMessage: lastErrorMessage
+                )
+            )
+            await reloadSnapshots()
+        }
+    }
+
+    private func reloadSnapshots() async {
+        jobs = (try? await store.listJobs()) ?? []
+        assets = (try? await store.listAssets()) ?? []
+        revision &+= 1
+    }
+}

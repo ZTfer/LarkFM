@@ -332,10 +332,11 @@ func refreshMergeAndPartialFailure() async throws {
     #expect(metrics.episodesPerFeed == 100)
     #expect(metrics.seedSeconds >= 0)
     print(
-        "[M2-07 baseline] feeds=\(metrics.feedCount) eps/feed=\(metrics.episodesPerFeed) "
+        "[M4 baseline] feeds=\(metrics.feedCount) eps/feed=\(metrics.episodesPerFeed) "
             + "openMs=\(String(format: "%.1f", metrics.openStoreMs)) "
             + "seedSec=\(String(format: "%.2f", metrics.seedSeconds)) "
             + "listMs=\(String(format: "%.1f", metrics.listSubscriptionsMs)) "
-            + "pageMs=\(String(format: "%.1f", metrics.firstPageEpisodesMs))"
+            + "pageMs=\(String(format: "%.1f", metrics.firstPageEpisodesMs)) "
+            + "searchMs=\(String(format: "%.1f", metrics.searchTitlesMs))"
     )
 }

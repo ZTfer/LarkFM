@@ -48,7 +48,7 @@ public final class PersistenceStore: Sendable {
             throw StoreBootstrapError.injectedFailure
         }
 
-        let schema = Schema(versionedSchema: LarkFMSchemaV5.self)
+        let schema = Schema(versionedSchema: LarkFMSchemaV6.self)
         let modelConfiguration: ModelConfiguration
         if configuration.inMemory {
             modelConfiguration = ModelConfiguration(
@@ -100,5 +100,9 @@ public final class PersistenceStore: Sendable {
 
     public func makeListeningHistoryRepository() -> ListeningHistoryStore {
         ListeningHistoryStore(modelContainer: container)
+    }
+
+    public func makeDownloadRepository() -> DownloadStore {
+        DownloadStore(modelContainer: container)
     }
 }

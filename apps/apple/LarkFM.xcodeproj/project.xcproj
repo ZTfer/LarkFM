@@ -8,6 +8,8 @@
     "development": "en",
     "supported": [
       "Base",
+      "en",
+      "zh-Hans",
     ],
   },
   "packages": [
@@ -25,6 +27,14 @@
     {
       "kind": "folder",
       "path": "Features",
+      "target-membership": [
+        "LarkFM-macOS",
+        "LarkFM-iOS",
+      ],
+    },
+    {
+      "kind": "folder",
+      "path": "Resources",
       "target-membership": [
         "LarkFM-macOS",
         "LarkFM-iOS",

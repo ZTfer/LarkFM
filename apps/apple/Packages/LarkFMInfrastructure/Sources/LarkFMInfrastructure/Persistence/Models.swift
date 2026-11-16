@@ -40,6 +40,8 @@ public final class SubscriptionRecord {
     public var subscribedAt: Date
     public var lastRefreshedAt: Date?
     public var lastRefreshError: String?
+    public var autoDownloadEnabled: Bool
+    public var autoDownloadLimit: Int
     public var feed: FeedRecord?
 
     public init(
@@ -48,6 +50,8 @@ public final class SubscriptionRecord {
         subscribedAt: Date = Date(),
         lastRefreshedAt: Date? = nil,
         lastRefreshError: String? = nil,
+        autoDownloadEnabled: Bool = false,
+        autoDownloadLimit: Int = 1,
         feed: FeedRecord? = nil
     ) {
         self.feedKey = feedKey
@@ -55,6 +59,8 @@ public final class SubscriptionRecord {
         self.subscribedAt = subscribedAt
         self.lastRefreshedAt = lastRefreshedAt
         self.lastRefreshError = lastRefreshError
+        self.autoDownloadEnabled = autoDownloadEnabled
+        self.autoDownloadLimit = autoDownloadLimit
         self.feed = feed
     }
 }
@@ -250,5 +256,76 @@ public final class ListeningHistoryRecord {
         self.enclosureURL = enclosureURL
         self.durationMs = durationMs
         self.lastListenedAt = lastListenedAt
+    }
+}
+
+@Model
+public final class DownloadAssetRecord {
+    @Attribute(.unique) public var compositeKey: String
+    public var feedKey: String
+    public var episodeKey: String
+    public var title: String
+    public var enclosureURL: String
+    public var relativePath: String?
+    public var byteSize: Int64?
+    public var isValid: Bool
+    public var updatedAt: Date
+
+    public init(
+        feedKey: String,
+        episodeKey: String,
+        title: String,
+        enclosureURL: String,
+        relativePath: String? = nil,
+        byteSize: Int64? = nil,
+        isValid: Bool = false,
+        updatedAt: Date = Date()
+    ) {
+        self.compositeKey = "\(feedKey)|\(episodeKey)"
+        self.feedKey = feedKey
+        self.episodeKey = episodeKey
+        self.title = title
+        self.enclosureURL = enclosureURL
+        self.relativePath = relativePath
+        self.byteSize = byteSize
+        self.isValid = isValid
+        self.updatedAt = updatedAt
+    }
+}
+
+@Model
+public final class DownloadJobRecord {
+    @Attribute(.unique) public var compositeKey: String
+    public var feedKey: String
+    public var episodeKey: String
+    public var title: String
+    public var enclosureURL: String
+    public var statusRaw: String
+    public var progress: Double
+    public var errorMessage: String?
+    public var resumeDataBlob: Data?
+    public var updatedAt: Date
+
+    public init(
+        feedKey: String,
+        episodeKey: String,
+        title: String,
+        enclosureURL: String,
+        statusRaw: String,
+        progress: Double = 0,
+        errorMessage: String? = nil,
+        resumeDataBlob: Data? = nil,
+        updatedAt: Date = Date()
+    ) {
+        self.compositeKey = "\(feedKey)|\(episodeKey)"
+        self.feedKey = feedKey
+        self.episodeKey = episodeKey
+        self.title = title
+        self.enclosureURL = enclosureURL
+        self.statusRaw = statusRaw
+        self.progress = progress
+        self.errorMessage = errorMessage
+        self.resumeDataBlob = resumeDataBlob
+        self.updatedAt = updatedAt
     }
 }

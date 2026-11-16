@@ -34,6 +34,15 @@ struct LarkFMApp: App {
                     services.playback?.skipForward()
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [.command])
+                Divider()
+                Button("Export Diagnostics") {
+                    let text = services.exportDiagnostics()
+                    let panel = NSSavePanel()
+                    panel.nameFieldStringValue = "larkfm-diagnostics.txt"
+                    if panel.runModal() == .OK, let url = panel.url {
+                        try? text.write(to: url, atomically: true, encoding: .utf8)
+                    }
+                }
             }
         }
     }

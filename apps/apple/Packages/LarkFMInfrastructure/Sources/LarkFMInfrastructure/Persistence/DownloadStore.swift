@@ -1,0 +1,183 @@
+import Foundation
+import LarkFMCore
+import SwiftData
+
+@ModelActor
+public actor DownloadStore: DownloadRepository {
+    public func listAssets() async throws -> [DownloadAssetSnapshot] {
+        let descriptor = FetchDescriptor<DownloadAssetRecord>(
+            sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
+        )
+        return try modelContext.fetch(descriptor).map(makeAssetSnapshot(from:))
+    }
+
+    public func listJobs() async throws -> [DownloadJobSnapshot] {
+        let descriptor = FetchDescriptor<DownloadJobRecord>(
+            sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
+        )
+        return try modelContext.fetch(descriptor).map(makeJobSnapshot(from:))
+    }
+
+    public func fetchAsset(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> DownloadAssetSnapshot? {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        guard let record = try fetchAssetRecord(compositeKey: key) else { return nil }
+        return makeAssetSnapshot(from: record)
+    }
+
+    public func fetchJob(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> DownloadJobSnapshot? {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        guard let record = try fetchJobRecord(compositeKey: key) else { return nil }
+        return makeJobSnapshot(from: record)
+    }
+
+    public func fetchResumeData(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> Data? {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        return try fetchJobRecord(compositeKey: key)?.resumeDataBlob
+    }
+
+    public func upsertJob(_ job: DownloadJobSnapshot) async throws {
+        try await upsertJob(job, resumeData: nil)
+    }
+
+    public func upsertJob(_ job: DownloadJobSnapshot, resumeData: Data?) async throws {
+        let key = job.compositeKey
+        if let record = try fetchJobRecord(compositeKey: key) {
+            record.title = job.title
+            record.enclosureURL = job.enclosureURL
+            record.statusRaw = job.status.rawValue
+            record.progress = job.progress
+            record.errorMessage = job.errorMessage
+            record.updatedAt = job.updatedAt
+            if let resumeData {
+                record.resumeDataBlob = resumeData
+            }
+            if job.status == .completed || job.status == .failed {
+                // Keep resume data only while paused/downloading.
+                if job.status != .paused && job.status != .downloading {
+                    record.resumeDataBlob = nil
+                }
+            }
+        } else {
+            modelContext.insert(
+                DownloadJobRecord(
+                    feedKey: job.feedKey.rawValue,
+                    episodeKey: job.episodeKey.rawValue,
+                    title: job.title,
+                    enclosureURL: job.enclosureURL,
+                    statusRaw: job.status.rawValue,
+                    progress: job.progress,
+                    errorMessage: job.errorMessage,
+                    resumeDataBlob: resumeData,
+                    updatedAt: job.updatedAt
+                )
+            )
+        }
+        try saveOrRollback()
+    }
+
+    public func upsertAsset(_ asset: DownloadAssetSnapshot) async throws {
+        let key = asset.compositeKey
+        if let record = try fetchAssetRecord(compositeKey: key) {
+            record.title = asset.title
+            record.enclosureURL = asset.enclosureURL
+            record.relativePath = asset.relativePath
+            record.byteSize = asset.byteSize
+            record.isValid = asset.isValid
+            record.updatedAt = asset.updatedAt
+        } else {
+            modelContext.insert(
+                DownloadAssetRecord(
+                    feedKey: asset.feedKey.rawValue,
+                    episodeKey: asset.episodeKey.rawValue,
+                    title: asset.title,
+                    enclosureURL: asset.enclosureURL,
+                    relativePath: asset.relativePath,
+                    byteSize: asset.byteSize,
+                    isValid: asset.isValid,
+                    updatedAt: asset.updatedAt
+                )
+            )
+        }
+        try saveOrRollback()
+    }
+
+    public func deleteJob(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        if let record = try fetchJobRecord(compositeKey: key) {
+            modelContext.delete(record)
+            try saveOrRollback()
+        }
+    }
+
+    public func deleteAsset(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        if let record = try fetchAssetRecord(compositeKey: key) {
+            modelContext.delete(record)
+            try saveOrRollback()
+        }
+    }
+
+    public func removeAll(forFeedKey feedKey: FeedKey) async throws {
+        let key = feedKey.rawValue
+        let assets = try modelContext.fetch(
+            FetchDescriptor<DownloadAssetRecord>(predicate: #Predicate { $0.feedKey == key })
+        )
+        for asset in assets { modelContext.delete(asset) }
+        let jobs = try modelContext.fetch(
+            FetchDescriptor<DownloadJobRecord>(predicate: #Predicate { $0.feedKey == key })
+        )
+        for job in jobs { modelContext.delete(job) }
+        try saveOrRollback()
+    }
+
+    private func fetchAssetRecord(compositeKey: String) throws -> DownloadAssetRecord? {
+        var descriptor = FetchDescriptor<DownloadAssetRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
+    private func fetchJobRecord(compositeKey: String) throws -> DownloadJobRecord? {
+        var descriptor = FetchDescriptor<DownloadJobRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
+    private func saveOrRollback() throws {
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw PersistenceError.saveFailed(String(describing: error))
+        }
+    }
+
+    private func makeAssetSnapshot(from record: DownloadAssetRecord) -> DownloadAssetSnapshot {
+        DownloadAssetSnapshot(
+            feedKey: FeedKey(rawValue: record.feedKey),
+            episodeKey: EpisodeKey(rawValue: record.episodeKey, source: .guid),
+            title: record.title,
+            enclosureURL: record.enclosureURL,
+            relativePath: record.relativePath,
+            byteSize: record.byteSize,
+            isValid: record.isValid,
+            updatedAt: record.updatedAt
+        )
+    }
+
+    private func makeJobSnapshot(from record: DownloadJobRecord) -> DownloadJobSnapshot {
+        DownloadJobSnapshot(
+            feedKey: FeedKey(rawValue: record.feedKey),
+            episodeKey: EpisodeKey(rawValue: record.episodeKey, source: .guid),
+            title: record.title,
+            enclosureURL: record.enclosureURL,
+            status: DownloadJobStatus(rawValue: record.statusRaw) ?? .failed,
+            progress: record.progress,
+            errorMessage: record.errorMessage,
+            updatedAt: record.updatedAt
+        )
+    }
+}

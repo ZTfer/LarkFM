@@ -11,6 +11,25 @@ public enum SyntheticLibrarySeeder {
         public let listSubscriptionsMs: Double
         public let firstPageEpisodesMs: Double
         public let openStoreMs: Double
+        public let searchTitlesMs: Double
+
+        public init(
+            feedCount: Int,
+            episodesPerFeed: Int,
+            seedSeconds: Double,
+            listSubscriptionsMs: Double,
+            firstPageEpisodesMs: Double,
+            openStoreMs: Double,
+            searchTitlesMs: Double = 0
+        ) {
+            self.feedCount = feedCount
+            self.episodesPerFeed = episodesPerFeed
+            self.seedSeconds = seedSeconds
+            self.listSubscriptionsMs = listSubscriptionsMs
+            self.firstPageEpisodesMs = firstPageEpisodesMs
+            self.openStoreMs = openStoreMs
+            self.searchTitlesMs = searchTitlesMs
+        }
     }
 
     /// Seeds `feedCount` feeds × `episodesPerFeed` episodes into an open store.
@@ -89,13 +108,18 @@ public enum SyntheticLibrarySeeder {
         _ = try await repository.listEpisodes(feedKey: feedKey, limit: 50, offset: 0)
         let pageMs = Date().timeIntervalSince(pageStart) * 1000
 
+        let searchStart = Date()
+        _ = try await repository.searchTitles(query: "Episode 1", limit: 50)
+        let searchMs = Date().timeIntervalSince(searchStart) * 1000
+
         return Metrics(
             feedCount: feedCount,
             episodesPerFeed: episodesPerFeed,
             seedSeconds: seedSeconds,
             listSubscriptionsMs: listMs,
             firstPageEpisodesMs: pageMs,
-            openStoreMs: openMs
+            openStoreMs: openMs,
+            searchTitlesMs: searchMs
         )
     }
 }

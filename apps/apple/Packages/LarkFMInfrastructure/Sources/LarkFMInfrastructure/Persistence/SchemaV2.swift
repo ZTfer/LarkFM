@@ -23,11 +23,12 @@ public enum LarkFMMigrationPlan: SchemaMigrationPlan {
             LarkFMSchemaV3.self,
             LarkFMSchemaV4.self,
             LarkFMSchemaV5.self,
+            LarkFMSchemaV6.self,
         ]
     }
 
     public static var stages: [MigrationStage] {
-        [migrateV1toV2, migrateV2toV3, migrateV3toV4, migrateV4toV5]
+        [migrateV1toV2, migrateV2toV3, migrateV3toV4, migrateV4toV5, migrateV5toV6]
     }
 
     static let migrateV1toV2 = MigrationStage.lightweight(
@@ -48,5 +49,10 @@ public enum LarkFMMigrationPlan: SchemaMigrationPlan {
     static let migrateV4toV5 = MigrationStage.lightweight(
         fromVersion: LarkFMSchemaV4.self,
         toVersion: LarkFMSchemaV5.self
+    )
+
+    static let migrateV5toV6 = MigrationStage.lightweight(
+        fromVersion: LarkFMSchemaV5.self,
+        toVersion: LarkFMSchemaV6.self
     )
 }
