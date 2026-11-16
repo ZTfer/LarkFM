@@ -13,6 +13,8 @@ public protocol PlaybackEngine: AnyObject {
     func pause()
     func seek(toMs positionMs: Int) async
     func stop()
+    func setRate(_ rate: Float)
     func currentPositionMs() -> Int
     func currentDurationMs() -> Int?
+    func currentRate() -> Float
 }

@@ -22,15 +22,7 @@ struct PlayerBarView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    Button {
-                        playback.togglePlayPause()
-                    } label: {
-                        Image(systemName: playPauseSymbol)
-                            .font(.title2)
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(!canToggle)
-                    .accessibilityLabel(playPauseAccessibilityLabel)
+                    controlButtons
                 }
 
                 HStack(spacing: 8) {
@@ -43,7 +35,7 @@ struct PlayerBarView: View {
                             get: { isSeeking ? seekDraft : Double(displayPositionMs) },
                             set: { seekDraft = $0 }
                         ),
-                        in: 0...Double(max(durationMs, 1)),
+                        in: 0...Double(max(sliderMax, 1)),
                         onEditingChanged: { editing in
                             if editing {
                                 isSeeking = true
@@ -54,10 +46,22 @@ struct PlayerBarView: View {
                             }
                         }
                     )
-                    Text(formatMs(durationMs))
+                    .disabled(durationMs == nil)
+                    Text(durationMs.map(formatMs) ?? "--:--")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(minWidth: 44, alignment: .trailing)
+                }
+
+                HStack {
+                    rateMenu
+                    sleepMenu
+                    Spacer()
+                    Toggle("Continuous", isOn: Binding(
+                        get: { playback.continuousPlay },
+                        set: { playback.continuousPlay = $0 }
+                    ))
+                    .font(.caption)
                 }
             }
             .padding(.horizontal, 16)
@@ -66,17 +70,76 @@ struct PlayerBarView: View {
         }
     }
 
-    private var durationMs: Int {
-        playback.durationMs ?? playback.current?.durationMs ?? 0
+    private var controlButtons: some View {
+        HStack(spacing: 10) {
+            Button { playback.skipBackward() } label: {
+                Image(systemName: "gobackward.\(PlaybackSettings.skipBackSeconds())")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Skip back")
+
+            Button { playback.togglePlayPause() } label: {
+                Image(systemName: playPauseSymbol)
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!canToggle)
+            .accessibilityLabel(playPauseAccessibilityLabel)
+
+            Button { playback.skipForward() } label: {
+                Image(systemName: "goforward.\(PlaybackSettings.skipForwardSeconds())")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Skip forward")
+        }
+    }
+
+    private var rateMenu: some View {
+        Menu("\(String(format: "%g", playback.rate))×") {
+            ForEach(PlaybackRateOption.allCases, id: \.rawValue) { option in
+                Button("\(String(format: "%g", option.rawValue))×") {
+                    playback.setRate(option.rawValue)
+                }
+            }
+        }
+        .font(.caption)
+    }
+
+    private var sleepMenu: some View {
+        Menu(sleepLabel) {
+            Button("Off") { playback.sleepTimer.setMode(.off) }
+            Button("15 min") { playback.sleepTimer.setMode(.minutes(15)) }
+            Button("30 min") { playback.sleepTimer.setMode(.minutes(30)) }
+            Button("45 min") { playback.sleepTimer.setMode(.minutes(45)) }
+            Button("60 min") { playback.sleepTimer.setMode(.minutes(60)) }
+            Button("End of Episode") { playback.sleepTimer.setMode(.endOfEpisode) }
+        }
+        .font(.caption)
+    }
+
+    private var sleepLabel: String {
+        switch playback.sleepTimer.state.mode {
+        case .off: return "Sleep"
+        case .minutes(let m): return "Sleep \(m)m"
+        case .endOfEpisode: return "Sleep EOE"
+        }
+    }
+
+    private var durationMs: Int? {
+        playback.durationMs ?? playback.current?.durationMs
+    }
+
+    private var sliderMax: Int {
+        durationMs ?? max(playback.positionMs, 1)
     }
 
     private var displayPositionMs: Int {
-        min(playback.positionMs, max(durationMs, playback.positionMs))
+        min(playback.positionMs, max(sliderMax, playback.positionMs))
     }
 
     private var canToggle: Bool {
         switch playback.status {
-        case .playing, .paused, .ended:
+        case .playing, .paused, .ended, .failed:
             return true
         default:
             return false
@@ -84,16 +147,12 @@ struct PlayerBarView: View {
     }
 
     private var playPauseSymbol: String {
-        if case .playing = playback.status {
-            return "pause.fill"
-        }
+        if case .playing = playback.status { return "pause.fill" }
         return "play.fill"
     }
 
     private var playPauseAccessibilityLabel: String {
-        if case .playing = playback.status {
-            return "Pause"
-        }
+        if case .playing = playback.status { return "Pause" }
         return "Play"
     }
 

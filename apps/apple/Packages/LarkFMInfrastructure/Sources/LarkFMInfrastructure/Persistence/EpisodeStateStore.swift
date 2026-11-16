@@ -52,6 +52,54 @@ public actor EpisodeStateStore: EpisodeStateRepository {
         return makeSnapshot(from: record)
     }
 
+    public func markCompleted(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        if let existing = try fetchRecord(compositeKey: key) {
+            existing.isCompleted = true
+            existing.lastPlayedAt = Date()
+        } else {
+            modelContext.insert(
+                EpisodeStateRecord(
+                    feedKey: feedKey.rawValue,
+                    episodeKey: episodeKey.rawValue,
+                    identitySourceRaw: episodeKey.source.rawValue,
+                    positionMs: 0,
+                    isCompleted: true
+                )
+            )
+        }
+        try saveOrRollback()
+    }
+
+    public func markUnplayed(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        if let existing = try fetchRecord(compositeKey: key) {
+            existing.isCompleted = false
+            existing.positionMs = 0
+            existing.lastPlayedAt = Date()
+        } else {
+            modelContext.insert(
+                EpisodeStateRecord(
+                    feedKey: feedKey.rawValue,
+                    episodeKey: episodeKey.rawValue,
+                    identitySourceRaw: episodeKey.source.rawValue,
+                    positionMs: 0,
+                    isCompleted: false
+                )
+            )
+        }
+        try saveOrRollback()
+    }
+
+    private func saveOrRollback() throws {
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw PersistenceError.saveFailed(String(describing: error))
+        }
+    }
+
     private func fetchRecord(compositeKey: String) throws -> EpisodeStateRecord? {
         var descriptor = FetchDescriptor<EpisodeStateRecord>(
             predicate: #Predicate { $0.compositeKey == compositeKey }

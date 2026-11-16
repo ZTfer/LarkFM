@@ -9,7 +9,7 @@ public enum ApplicationServicesPhase: Equatable, Sendable {
     case unavailable(message: String)
 }
 
-/// App-scoped service root. Lives across page navigation; owns persistence, playback, refresh.
+/// App-scoped service root: persistence, playback, refresh, queue, library UX.
 @MainActor
 @Observable
 public final class ApplicationServices {
@@ -19,11 +19,16 @@ public final class ApplicationServices {
     public private(set) var subscriptionRepository: (any SubscriptionRepository)?
     public private(set) var playback: PlaybackController?
     public private(set) var refreshCoordinator: FeedRefreshCoordinator?
+    public private(set) var queueRepository: (any QueueRepository)?
+    public private(set) var favoriteRepository: (any FavoriteRepository)?
+    public private(set) var historyRepository: (any ListeningHistoryRepository)?
+    public private(set) var episodeStateRepository: (any EpisodeStateRepository)?
 
-    /// Bumped when the library catalog changes so UI can reload.
     public var libraryRevision: UInt64 = 0
+    public var queueRevision: UInt64 = 0
 
     private var store: PersistenceStore?
+    private let nowPlaying = NowPlayingBridge()
     private let configurationFactory: @Sendable () throws -> PersistenceStoreConfiguration
     private let fetcherFactory: @Sendable () -> any FeedFetching
 
@@ -51,12 +56,26 @@ public final class ApplicationServices {
             store = opened
             let repository = opened.makeSubscriptionRepository()
             subscriptionRepository = repository
+            let queue = opened.makeQueueRepository()
+            let favorites = opened.makeFavoriteRepository()
+            let history = opened.makeListeningHistoryRepository()
+            let episodeState = opened.makeEpisodeStateRepository()
+            queueRepository = queue
+            favoriteRepository = favorites
+            historyRepository = history
+            episodeStateRepository = episodeState
+
             let engine = AVPlayerEngine()
             let controller = PlaybackController(
                 engine: engine,
-                stateRepository: opened.makeEpisodeStateRepository()
+                stateRepository: episodeState
             )
+            controller.attach(queue: queue, history: history) { [weak self] in
+                self?.nowPlaying.publish()
+            }
             playback = controller
+            nowPlaying.attach(playback: controller)
+
             let coordinator = FeedRefreshCoordinator(
                 fetcher: fetcherFactory(),
                 repository: repository,
@@ -84,7 +103,6 @@ public final class ApplicationServices {
         }
     }
 
-    /// Retries opening the store. Never deletes the on-disk library.
     public func retryOpenStore() {
         bootstrap()
     }
@@ -130,15 +148,110 @@ public final class ApplicationServices {
             playback?.stopAndClear()
             await playback?.waitForPendingCommands()
         }
+        try? await queueRepository?.removeAll(forFeedKey: feedKey)
+        try? await favoriteRepository?.removeAll(forFeedKey: feedKey)
+        try? await historyRepository?.removeAll(forFeedKey: feedKey)
         let result = try await repository.deletePodcast(feedKey: feedKey)
         libraryRevision &+= 1
+        queueRevision &+= 1
         return result
+    }
+
+    public func playNext(_ episode: EpisodeSnapshot) async {
+        guard let queueRepository else { return }
+        let entry = QueueEntrySnapshot(
+            feedKey: episode.feedKey,
+            episodeKey: episode.episodeKey,
+            title: episode.title,
+            enclosureURL: episode.enclosureURL,
+            durationMs: episode.durationMs,
+            sortIndex: 0
+        )
+        _ = try? await queueRepository.playNext(entry)
+        queueRevision &+= 1
+    }
+
+    public func addToEnd(_ episode: EpisodeSnapshot) async {
+        guard let queueRepository else { return }
+        let entry = QueueEntrySnapshot(
+            feedKey: episode.feedKey,
+            episodeKey: episode.episodeKey,
+            title: episode.title,
+            enclosureURL: episode.enclosureURL,
+            durationMs: episode.durationMs,
+            sortIndex: 0
+        )
+        _ = try? await queueRepository.addToEnd(entry)
+        queueRevision &+= 1
+    }
+
+    public func removeFromQueue(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        try? await queueRepository?.remove(feedKey: feedKey, episodeKey: episodeKey)
+        queueRevision &+= 1
+    }
+
+    public func toggleFavorite(_ episode: EpisodeSnapshot) async {
+        guard let favoriteRepository else { return }
+        let isFav = (try? await favoriteRepository.isFavorite(
+            feedKey: episode.feedKey,
+            episodeKey: episode.episodeKey
+        )) ?? false
+        if isFav {
+            try? await favoriteRepository.removeFavorite(
+                feedKey: episode.feedKey,
+                episodeKey: episode.episodeKey
+            )
+        } else {
+            try? await favoriteRepository.addFavorite(
+                FavoriteSnapshot(
+                    feedKey: episode.feedKey,
+                    episodeKey: episode.episodeKey,
+                    title: episode.title,
+                    enclosureURL: episode.enclosureURL,
+                    durationMs: episode.durationMs
+                )
+            )
+        }
+        libraryRevision &+= 1
+    }
+
+    public func clearListeningHistory() async {
+        try? await historyRepository?.clearHistory()
+        libraryRevision &+= 1
+    }
+
+    public func markEpisode(_ episode: EpisodeSnapshot, completed: Bool) async {
+        if playback?.current?.episodeKey == episode.episodeKey,
+           playback?.current?.feedKey == episode.feedKey {
+            if completed {
+                playback?.markCompleted()
+            } else {
+                playback?.markUnplayed()
+            }
+            return
+        }
+        if completed {
+            try? await episodeStateRepository?.markCompleted(
+                feedKey: episode.feedKey,
+                episodeKey: episode.episodeKey
+            )
+        } else {
+            try? await episodeStateRepository?.markUnplayed(
+                feedKey: episode.feedKey,
+                episodeKey: episode.episodeKey
+            )
+        }
+        libraryRevision &+= 1
     }
 
     private func clearServices() {
         store = nil
         subscriptionRepository = nil
         playback = nil
+        queueRepository = nil
+        favoriteRepository = nil
+        historyRepository = nil
+        episodeStateRepository = nil
         refreshCoordinator?.stopTimer()
         refreshCoordinator = nil
     }

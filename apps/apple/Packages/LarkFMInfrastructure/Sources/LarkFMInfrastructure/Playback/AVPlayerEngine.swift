@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import LarkFMCore
 
-/// AVPlayer-backed engine. E1: foreground playback only; full audio session / Now Playing is M3.
+/// AVPlayer-backed engine with rate control (M3).
 @MainActor
 public final class AVPlayerEngine: PlaybackEngine {
     public var boundSessionID: PlaybackSessionID?
@@ -14,8 +14,13 @@ public final class AVPlayerEngine: PlaybackEngine {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var itemStatusObservation: NSKeyValueObservation?
+    private var desiredRate: Float = 1
 
     public init() {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
             queue: .main
@@ -73,6 +78,7 @@ public final class AVPlayerEngine: PlaybackEngine {
 
     public func play() {
         player.play()
+        player.rate = desiredRate
         if let session = boundSessionID {
             onStatus?(.playing, session)
         }
@@ -98,6 +104,13 @@ public final class AVPlayerEngine: PlaybackEngine {
         boundSessionID = nil
     }
 
+    public func setRate(_ rate: Float) {
+        desiredRate = rate
+        if player.timeControlStatus == .playing || player.rate > 0 {
+            player.rate = rate
+        }
+    }
+
     public func currentPositionMs() -> Int {
         let seconds = player.currentTime().seconds
         guard seconds.isFinite else { return 0 }
@@ -110,6 +123,8 @@ public final class AVPlayerEngine: PlaybackEngine {
         }
         return Int(duration * 1000)
     }
+
+    public func currentRate() -> Float { desiredRate }
 
     private func clearItemObservers() {
         if let endObserver {

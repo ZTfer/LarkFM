@@ -159,3 +159,96 @@ public final class EpisodeStateRecord {
         self.enclosureURL = enclosureURL
     }
 }
+
+@Model
+public final class QueueEntryRecord {
+    @Attribute(.unique) public var compositeKey: String
+    public var feedKey: String
+    public var episodeKey: String
+    public var identitySourceRaw: String
+    public var title: String
+    public var enclosureURL: String?
+    public var durationMs: Int?
+    public var sortIndex: Int
+
+    public init(
+        feedKey: String,
+        episodeKey: String,
+        identitySourceRaw: String,
+        title: String,
+        enclosureURL: String? = nil,
+        durationMs: Int? = nil,
+        sortIndex: Int
+    ) {
+        self.compositeKey = "\(feedKey)|\(episodeKey)"
+        self.feedKey = feedKey
+        self.episodeKey = episodeKey
+        self.identitySourceRaw = identitySourceRaw
+        self.title = title
+        self.enclosureURL = enclosureURL
+        self.durationMs = durationMs
+        self.sortIndex = sortIndex
+    }
+}
+
+@Model
+public final class FavoriteRecord {
+    @Attribute(.unique) public var compositeKey: String
+    public var feedKey: String
+    public var episodeKey: String
+    public var identitySourceRaw: String
+    public var title: String
+    public var enclosureURL: String?
+    public var durationMs: Int?
+    public var favoritedAt: Date
+
+    public init(
+        feedKey: String,
+        episodeKey: String,
+        identitySourceRaw: String,
+        title: String,
+        enclosureURL: String? = nil,
+        durationMs: Int? = nil,
+        favoritedAt: Date = Date()
+    ) {
+        self.compositeKey = "\(feedKey)|\(episodeKey)"
+        self.feedKey = feedKey
+        self.episodeKey = episodeKey
+        self.identitySourceRaw = identitySourceRaw
+        self.title = title
+        self.enclosureURL = enclosureURL
+        self.durationMs = durationMs
+        self.favoritedAt = favoritedAt
+    }
+}
+
+@Model
+public final class ListeningHistoryRecord {
+    @Attribute(.unique) public var compositeKey: String
+    public var feedKey: String
+    public var episodeKey: String
+    public var identitySourceRaw: String
+    public var title: String
+    public var enclosureURL: String?
+    public var durationMs: Int?
+    public var lastListenedAt: Date
+
+    public init(
+        feedKey: String,
+        episodeKey: String,
+        identitySourceRaw: String,
+        title: String,
+        enclosureURL: String? = nil,
+        durationMs: Int? = nil,
+        lastListenedAt: Date = Date()
+    ) {
+        self.compositeKey = "\(feedKey)|\(episodeKey)"
+        self.feedKey = feedKey
+        self.episodeKey = episodeKey
+        self.identitySourceRaw = identitySourceRaw
+        self.title = title
+        self.enclosureURL = enclosureURL
+        self.durationMs = durationMs
+        self.lastListenedAt = lastListenedAt
+    }
+}

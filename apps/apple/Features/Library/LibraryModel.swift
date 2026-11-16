@@ -3,16 +3,25 @@ import LarkFMCore
 import LarkFMInfrastructure
 import Observation
 
+enum LibrarySidebarSelection: Hashable {
+    case subscription(String)
+    case queue
+    case favorites
+    case history
+}
+
 @MainActor
 @Observable
 final class LibraryModel {
     var activeSubscriptions: [SubscriptionSnapshot] = []
     var cancelledSubscriptions: [SubscriptionSnapshot] = []
-    var selectedFeedKey: FeedKey?
+    var queue: [QueueEntrySnapshot] = []
+    var favorites: [FavoriteSnapshot] = []
+    var history: [ListeningHistorySnapshot] = []
+    var selection: LibrarySidebarSelection?
     var episodes: [EpisodeSnapshot] = []
     var errorMessage: String?
     var deleteConfirmFeedKey: FeedKey?
-    var lastDeleteIncomplete: String?
 
     private let services: ApplicationServices
 
@@ -20,9 +29,16 @@ final class LibraryModel {
         self.services = services
     }
 
+    var selectedFeedKey: FeedKey? {
+        if case .subscription(let raw) = selection {
+            return FeedKey(rawValue: raw)
+        }
+        return nil
+    }
+
     var selectedSubscription: SubscriptionSnapshot? {
-        let all = activeSubscriptions + cancelledSubscriptions
-        return all.first { $0.feedKey == selectedFeedKey }
+        guard let key = selectedFeedKey else { return nil }
+        return (activeSubscriptions + cancelledSubscriptions).first { $0.feedKey == key }
     }
 
     func reload() async {
@@ -36,16 +52,29 @@ final class LibraryModel {
             let all = try await repository.listSubscriptions(includingCancelled: true)
             activeSubscriptions = all.filter { $0.status == .active }
             cancelledSubscriptions = all.filter { $0.status == .cancelled }
-            if let selected = selectedFeedKey,
-               all.contains(where: { $0.feedKey == selected }) {
-                try await loadEpisodes(for: selected)
-            } else {
-                selectedFeedKey = activeSubscriptions.first?.feedKey
-                    ?? cancelledSubscriptions.first?.feedKey
-                if let key = selectedFeedKey {
+            queue = (try? await services.queueRepository?.listQueue()) ?? []
+            favorites = (try? await services.favoriteRepository?.listFavorites()) ?? []
+            history = (try? await services.historyRepository?.listHistory(limit: 100)) ?? []
+
+            switch selection {
+            case .subscription(let raw):
+                let key = FeedKey(rawValue: raw)
+                if all.contains(where: { $0.feedKey == key }) {
                     try await loadEpisodes(for: key)
                 } else {
-                    episodes = []
+                    selection = activeSubscriptions.first.map { .subscription($0.feedKey.rawValue) }
+                    if let key = selectedFeedKey {
+                        try await loadEpisodes(for: key)
+                    } else {
+                        episodes = []
+                    }
+                }
+            case .queue, .favorites, .history:
+                episodes = []
+            case nil:
+                selection = activeSubscriptions.first.map { .subscription($0.feedKey.rawValue) }
+                if let key = selectedFeedKey {
+                    try await loadEpisodes(for: key)
                 }
             }
             errorMessage = nil
@@ -54,8 +83,8 @@ final class LibraryModel {
         }
     }
 
-    func select(feedKey: FeedKey) async {
-        selectedFeedKey = feedKey
+    func selectSubscription(feedKey: FeedKey) async {
+        selection = .subscription(feedKey.rawValue)
         do {
             try await loadEpisodes(for: feedKey)
         } catch {
@@ -93,11 +122,9 @@ final class LibraryModel {
         do {
             let result = try await services.deletePodcast(feedKey: key)
             if let incomplete = result.incompleteMessage {
-                lastDeleteIncomplete = incomplete
                 errorMessage = incomplete
             } else {
-                lastDeleteIncomplete = nil
-                selectedFeedKey = nil
+                selection = nil
             }
             await reload()
         } catch {

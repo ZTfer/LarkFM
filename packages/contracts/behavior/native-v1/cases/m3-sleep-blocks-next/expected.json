@@ -1,0 +1,8 @@
+{
+  "events": ["play-a", "queue-b", "sleep-end-of-episode", "natural-end"],
+  "expected": {
+    "currentEpisode": "a",
+    "queueCount": 1,
+    "status": "ended-or-paused"
+  }
+}

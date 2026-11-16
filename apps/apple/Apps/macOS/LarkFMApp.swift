@@ -16,6 +16,25 @@ struct LarkFMApp: App {
         }
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandMenu("LarkFM") {
+                Button("Refresh All") {
+                    services.refreshAll()
+                }
+                .keyboardShortcut("r", modifiers: [.command])
+                Divider()
+                Button("Play/Pause") {
+                    services.playback?.togglePlayPause()
+                }
+                .keyboardShortcut("p", modifiers: [.command])
+                Button("Skip Backward") {
+                    services.playback?.skipBackward()
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.command])
+                Button("Skip Forward") {
+                    services.playback?.skipForward()
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.command])
+            }
         }
     }
 }

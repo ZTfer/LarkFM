@@ -49,12 +49,22 @@ final class FakePlaybackEngine: PlaybackEngine {
         boundSessionID = nil
     }
 
+    private var rate: Float = 1
+    func setRate(_ rate: Float) { self.rate = rate }
+    func currentRate() -> Float { rate }
+
     func currentPositionMs() -> Int { positionMs }
     func currentDurationMs() -> Int? { durationMs }
 
     func emitPosition(_ ms: Int, session: PlaybackSessionID) {
         positionMs = ms
         onPositionMs?(ms, session)
+    }
+
+    func emitEnded() {
+        if let session = boundSessionID {
+            onEnded?(session)
+        }
     }
 }
 
@@ -71,6 +81,52 @@ actor InMemoryEpisodeStateRepository: EpisodeStateRepository {
 
     func fetchMostRecentlyPlayed() async throws -> EpisodeStateSnapshot? {
         states.values.max(by: { $0.lastPlayedAt < $1.lastPlayedAt })
+    }
+
+    func markCompleted(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        if let existing = states[key] {
+            states[key] = EpisodeStateSnapshot(
+                feedKey: feedKey,
+                episodeKey: episodeKey,
+                positionMs: existing.positionMs,
+                durationMs: existing.durationMs,
+                isCompleted: true,
+                lastPlayedAt: Date(),
+                title: existing.title,
+                enclosureURL: existing.enclosureURL
+            )
+        } else {
+            states[key] = EpisodeStateSnapshot(
+                feedKey: feedKey,
+                episodeKey: episodeKey,
+                positionMs: 0,
+                isCompleted: true
+            )
+        }
+    }
+
+    func markUnplayed(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        if let existing = states[key] {
+            states[key] = EpisodeStateSnapshot(
+                feedKey: feedKey,
+                episodeKey: episodeKey,
+                positionMs: 0,
+                durationMs: existing.durationMs,
+                isCompleted: false,
+                lastPlayedAt: Date(),
+                title: existing.title,
+                enclosureURL: existing.enclosureURL
+            )
+        } else {
+            states[key] = EpisodeStateSnapshot(
+                feedKey: feedKey,
+                episodeKey: episodeKey,
+                positionMs: 0,
+                isCompleted: false
+            )
+        }
     }
 }
 
