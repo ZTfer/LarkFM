@@ -18,7 +18,7 @@
 | Apple | Swift 6、SwiftUI、Observation、SwiftData、AVFoundation、URLSession | 首先开发，macOS 验证业务闭环，随后完成 iOS/iPadOS |
 | Windows | C#、.NET、WinUI 3、Windows App SDK、SQLite | Apple 稳定后单独启动 |
 | Android | Kotlin、Jetpack Compose、Coroutines/Flow、Room、Media3 | Apple 稳定后单独启动；与 Windows 的先后顺序届时决定 |
-| Linux | 暂无首发计划 | 有产品需求后另立方案 |
+| Linux | MyGo + Go（试验线，`apps/linux-mygo`） | 骨架与迁移计划已立；完整实现后置于 Apple 本地闭环之后，不阻塞 MVP |
 
 Apple 内部共享 Swift 业务与基础设施代码；Apple、Windows、Android 之间共享协议与数据文件。三个平台分别实现领域逻辑、本地数据库、播放器、下载器和 UI。无需 KMP、Rust 内核、FFI、Flutter 容器或跨端 UI 框架。
 
@@ -66,6 +66,7 @@ apps/
       LarkFMDesign/              # 后续按实际复用需求评估，macOS MVP 不创建
   windows/                       # 后续创建 C# solution
   android/                       # 后续创建 Gradle 工程
+  linux-mygo/                    # Linux MyGo 试验线（骨架）
   desktop/                       # 旧 Flutter 参考实现，当前保留原路径
 packages/
   contracts/
@@ -262,6 +263,14 @@ CloudKit 不作为产品主同步通道：本项目需要 Windows/Android 与 Ap
 - Material 3 遵循 Android 交互与无障碍，品牌 token 定义颜色语义；执行同一组 native-v1 契约。
 
 Windows 与 Android 目前只确定路线。具体版本和兼容矩阵在各端启动时冻结，避免现在锁定尚未使用的依赖版本。两端不与 Apple 全量重写并行推进。
+
+### 10.3 Linux（MyGo 试验线）
+
+- 目录：`apps/linux-mygo`；壳层使用 [MyGo](https://mygo.run)（优先原生 `ui`），业务在 Go `internal/` 自实现。
+- 本地库 SQLite + 显式 migration；凭证走 Linux keyring；播放栈在启动阶段验证后冻结。
+- 执行与 Apple 同一组 `native-v1` 夹具；不迁 Flutter Isar 数据，不共享 SwiftData / FFI 内核。
+- 账号同步在本地闭环后按统一 Supabase 协议接入（`supabase-go` 或契约 HTTP）。
+- 分阶段路线与 F01–F14 对照见 [Linux MyGo 功能迁移计划](../plans/2026-11-16_linux_mygo_migration_plan.md)。本端为试验线，不改变 Apple 优先的交付顺序。
 
 ## 11. 分阶段执行与验收
 

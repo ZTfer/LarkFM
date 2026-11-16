@@ -18,6 +18,7 @@
 | 开发 Apple 原生客户端、了解 Windows/Android 后续路线 | [superpowers/specs/2026-10-29-native-platform-architecture.md](superpowers/specs/2026-10-29-native-platform-architecture.md) |
 | 确认 macOS MVP 范围、默认行为与后置功能 | [superpowers/specs/2026-10-29_mvp_scope.md](superpowers/specs/2026-10-29_mvp_scope.md) |
 | 按阶段安排 MVP 开发、查看近期任务与交付门 | [superpowers/plans/2026-10-29_mvp_delivery_plan.md](superpowers/plans/2026-10-29_mvp_delivery_plan.md) |
+| Linux MyGo 试验线功能迁移（F01–F14 / L0–L6） | [superpowers/plans/2026-11-16_linux_mygo_migration_plan.md](superpowers/plans/2026-11-16_linux_mygo_migration_plan.md) |
 | 查阅 M1 阶段验证记录（工具链、命令、退出码） | [superpowers/records/2026-11-15_m1_verification.md](superpowers/records/2026-11-15_m1_verification.md) |
 | 查阅 M2-01～03 Feed 契约/解析/添加闭环验证 | [superpowers/records/2026-11-15_m2_01_03_verification.md](superpowers/records/2026-11-15_m2_01_03_verification.md) |
 | 执行 MVP 验收、查找需求对应的用例与证据格式 | [superpowers/specs/2026-10-29_mvp_acceptance.md](superpowers/specs/2026-10-29_mvp_acceptance.md) |
