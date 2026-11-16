@@ -1,203 +1,827 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Search" : {
+    "" : {
+
+    },
+    "%@×" : {
+
+    },
+    "%lld episodes" : {
+
+    },
+    "%llds" : {
+
+    },
+    "1 hour" : {
+
+    },
+    "2 hours" : {
+
+    },
+    "6 hours" : {
+
+    },
+    "15 min" : {
+
+    },
+    "30 min" : {
+
+    },
+    "30 minutes" : {
+
+    },
+    "45 min" : {
+
+    },
+    "60 min" : {
+
+    },
+    "About %lld files (%@). Protected: %lld." : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Search" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜索" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "About %1$lld files (%2$@). Protected: %3$lld."
+          }
+        }
       }
     },
-    "Downloads" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Downloads" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "下载" } }
-      }
+    "Active" : {
+
     },
-    "Settings" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "设置" } }
-      }
-    },
-    "Queue" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Queue" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "队列" } }
-      }
-    },
-    "Favorites" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Favorites" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "收藏" } }
-      }
-    },
-    "History" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "History" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "历史" } }
-      }
+    "Add an RSS feed to start building your library." : {
+
     },
     "Add Podcast" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add Podcast" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "添加播客" } }
-      }
-    },
-    "Refresh" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Refresh" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "刷新" } }
-      }
-    },
-    "Download" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Download" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "下载" } }
-      }
-    },
-    "Play" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Play" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "播放" } }
-      }
-    },
-    "Play Next" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Play Next" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "下一首播放" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Podcast"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加播客"
+          }
+        }
       }
     },
     "Add to End" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add to End" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "加到队尾" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to End"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加到队尾"
+          }
+        }
       }
     },
-    "Favorite" : {
+    "Already subscribed" : {
+
+    },
+    "Already Subscribed" : {
+
+    },
+    "Already subscribed — confirming will refresh episodes." : {
+
+    },
+    "Appearance" : {
+
+    },
+    "Auto-download new episodes" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Favorite" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "收藏" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-download new episodes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动下载新剧集"
+          }
+        }
       }
     },
-    "Load More" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Load More" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "加载更多" } }
-      }
+    "Back" : {
+
     },
-    "Episode" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Episode" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "剧集" } }
-      }
+    "Cancel" : {
+
     },
-    "Untitled" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Untitled" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "未命名" } }
-      }
+    "Cancel Subscription" : {
+
+    },
+    "Cancelled" : {
+
+    },
+    "Choose an OPML or XML file listing podcast feed URLs." : {
+
+    },
+    "Choose File…" : {
+
+    },
+    "Clean Up" : {
+
+    },
+    "Cleanup" : {
+
+    },
+    "Clear" : {
+
+    },
+    "Clear History" : {
+
+    },
+    "Clear listening history? Progress and favorites are kept." : {
+
     },
     "Close" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "关闭" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭"
+          }
+        }
       }
     },
-    "Import OPML…" : {
+    "Completed" : {
+
+    },
+    "Continuous" : {
+
+    },
+    "Continuous play" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Import OPML…" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "导入 OPML…" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuous play"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连续播放"
+          }
+        }
+      }
+    },
+    "Default auto-download for new subscriptions" : {
+
+    },
+    "Default auto-download limit" : {
+
+    },
+    "Default rate" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete this podcast and all related data?" : {
+
+    },
+    "Delete…" : {
+
+    },
+    "Details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "详情"
+          }
+        }
+      }
+    },
+    "Diagnostics" : {
+
+    },
+    "Directory Search" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Directory Search"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目录搜索"
+          }
+        }
+      }
+    },
+    "Directory search uses the Apple Podcasts catalog. Local library search stays in the sidebar." : {
+
+    },
+    "Done" : {
+
+    },
+    "Double tap to open episode details" : {
+
+    },
+    "Download" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载"
+          }
+        }
+      }
+    },
+    "Download Visible" : {
+
+    },
+    "Downloads" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载"
+          }
+        }
+      }
+    },
+    "End of Episode" : {
+
+    },
+    "Episode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剧集"
+          }
+        }
+      }
+    },
+    "Estimating…" : {
+
+    },
+    "Export Diagnostics…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Diagnostics…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出诊断信息…"
+          }
+        }
       }
     },
     "Export OPML…" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Export OPML…" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "导出 OPML…" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export OPML…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出 OPML…"
+          }
+        }
       }
     },
-    "Search Podcasts" : {
+    "Failed: %lld" : {
+
+    },
+    "Favorite" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Search Podcasts" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜索播客" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorite"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收藏"
+          }
+        }
       }
     },
-    "Directory Search" : {
+    "Favorites" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Directory Search" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "目录搜索" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorites"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收藏"
+          }
+        }
       }
     },
-    "RSS URL" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "RSS URL" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "RSS 地址" } }
-      }
-    },
-    "Subscribe" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Subscribe" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "订阅" } }
-      }
-    },
-    "Continuous play" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Continuous play" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "连续播放" } }
-      }
-    },
-    "Auto-download new episodes" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Auto-download new episodes" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "自动下载新剧集" } }
-      }
-    },
-    "Export Diagnostics…" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Export Diagnostics…" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "导出诊断信息…" } }
-      }
+    "Find podcasts via the Apple Podcasts catalog, then subscribe by feed URL." : {
+
     },
     "Follows system appearance." : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Follows system appearance." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "跟随系统外观。" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follows system appearance."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随系统外观。"
+          }
+        }
       }
+    },
+    "History" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史"
+          }
+        }
+      }
+    },
+    "Import" : {
+
+    },
+    "Import OPML" : {
+
+    },
+    "Import OPML…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import OPML…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入 OPML…"
+          }
+        }
+      }
+    },
+    "Interval" : {
+
+    },
+    "Keep newest %lld when cleaning a podcast" : {
+
+    },
+    "LarkFM" : {
+
+    },
+    "Last refresh %@" : {
+
+    },
+    "Latest %lld" : {
+
+    },
+    "Library" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Library"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "资料库"
+          }
+        }
+      }
+    },
+    "Library Unavailable" : {
+
+    },
+    "Limit" : {
+
+    },
+    "Load More" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load More"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加载更多"
+          }
+        }
+      }
+    },
+    "Load Preview" : {
+
+    },
+    "Mark Played" : {
+
+    },
+    "Mark Unplayed" : {
+
+    },
+    "Match podcast and episode titles stored locally." : {
+
+    },
+    "More" : {
+
+    },
+    "No active downloads" : {
+
+    },
+    "No description" : {
+      "comment" : "Episode detail empty summary",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No description"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无简介"
+          }
+        }
+      }
+    },
+    "No downloaded episodes" : {
+
+    },
+    "No favorites" : {
+
+    },
+    "No feed URL" : {
+
+    },
+    "No listening history" : {
+
+    },
+    "No podcasts yet" : {
+
     },
     "No Results" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "No Results" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "无结果" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Results"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无结果"
+          }
+        }
+      }
+    },
+    "Off" : {
+
+    },
+    "Opening library…" : {
+
+    },
+    "Pause" : {
+
+    },
+    "Per-podcast auto-download can be changed from the podcast header." : {
+
+    },
+    "Play" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放"
+          }
+        }
+      }
+    },
+    "Play Next" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play Next"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一首播放"
+          }
+        }
+      }
+    },
+    "Playback" : {
+
+    },
+    "Podcast" : {
+
+    },
+    "Queue" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "队列"
+          }
+        }
+      }
+    },
+    "Queue is empty" : {
+
+    },
+    "Refresh" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新"
+          }
+        }
+      }
+    },
+    "Refresh Subscription" : {
+
+    },
+    "Remove played downloads…" : {
+
+    },
+    "Removed %lld, skipped %lld, freed %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Removed %1$lld, skipped %2$lld, freed %3$@"
+          }
+        }
+      }
+    },
+    "Resubscribe" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Retry" : {
+
+    },
+    "RSS URL" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSS URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSS 地址"
+          }
+        }
+      }
+    },
+    "Search" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索"
+          }
+        }
       }
     },
     "Search Library" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Search Library" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜索资料库" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Library"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索资料库"
+          }
+        }
       }
     },
-    "No description" : {
+    "Search Podcasts" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "No description" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂无简介" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Podcasts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索播客"
+          }
+        }
       }
     },
-    "Details" : {
+    "Search titles" : {
+
+    },
+    "Searching…" : {
+
+    },
+    "Select a Podcast" : {
+
+    },
+    "Settings" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Details" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "详情" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置"
+          }
+        }
       }
     },
-    "Library" : {
+    "Skip back" : {
+
+    },
+    "Skip forward" : {
+
+    },
+    "Skipped existing: %lld" : {
+
+    },
+    "Subscribe" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Library" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "资料库" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscribe"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅"
+          }
+        }
       }
+    },
+    "Subscribed" : {
+
+    },
+    "Subscribed: %lld" : {
+
     },
     "Subscriptions" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Subscriptions" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "订阅" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscriptions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅"
+          }
+        }
       }
+    },
+    "The library was not deleted. You can retry opening it." : {
+
+    },
+    "The podcast was added to your library." : {
+
+    },
+    "This feed was already in your library. Episodes were refreshed." : {
+
+    },
+    "Try another title fragment." : {
+
+    },
+    "Untitled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untitled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命名"
+          }
+        }
+      }
+    },
+    "Use podcast context menu or episode delete for scoped cleanup." : {
+
     }
   },
   "version" : "1.0"
