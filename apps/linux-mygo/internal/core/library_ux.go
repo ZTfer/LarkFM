@@ -99,7 +99,3 @@ type SettingsRepository interface {
 	Get(key string) (string, bool, error)
 	Set(key string, value string) error
 }
-
-const (
-	SettingContinuousPlay = "continuous_play"
-)

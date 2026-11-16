@@ -15,6 +15,7 @@ import (
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/app"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/i18n"
 )
 
 type shellPane string
@@ -26,6 +27,7 @@ const (
 	paneHistory   shellPane = "history"
 	paneSearch    shellPane = "search"
 	paneDownloads shellPane = "downloads"
+	paneSettings  shellPane = "settings"
 )
 
 // Shell is the root window content: library, add preview, list, and player bar.
@@ -95,11 +97,11 @@ func (s *Shell) view(c *ui.Context) {
 
 		switch s.services.Phase() {
 		case app.PhaseIdle, app.PhaseLoading:
-			ui.Text(c, "正在打开本地资料库…").TextColor(t.TextMuted)
+			ui.Text(c, i18n.T("phase.opening")).TextColor(t.TextMuted)
 		case app.PhaseUnavailable:
-			ui.Text(c, "无法打开本地资料库").Bold()
+			ui.Text(c, i18n.T("phase.unavailable")).Bold()
 			ui.Text(c, s.services.LastError()).TextColor(t.TextMuted)
-			if ui.PrimaryButton(c, "重试").Clicked() {
+			if ui.PrimaryButton(c, i18n.T("phase.retry")).Clicked() {
 				s.services.Retry()
 			}
 		case app.PhaseReady:
@@ -111,12 +113,13 @@ func (s *Shell) view(c *ui.Context) {
 
 func (s *Shell) readyBody(c *ui.Context, t *ui.Theme) {
 	ui.Row(c).Gap(8).Children(func() {
-		s.paneButton(c, "资料库", paneLibrary)
-		s.paneButton(c, "搜索", paneSearch)
-		s.paneButton(c, "下载", paneDownloads)
-		s.paneButton(c, "队列", paneQueue)
-		s.paneButton(c, "收藏", paneFavorites)
-		s.paneButton(c, "历史", paneHistory)
+		s.paneButton(c, i18n.T("nav.library"), paneLibrary)
+		s.paneButton(c, i18n.T("nav.search"), paneSearch)
+		s.paneButton(c, i18n.T("nav.downloads"), paneDownloads)
+		s.paneButton(c, i18n.T("nav.queue"), paneQueue)
+		s.paneButton(c, i18n.T("nav.favorites"), paneFavorites)
+		s.paneButton(c, i18n.T("nav.history"), paneHistory)
+		s.paneButton(c, i18n.T("nav.settings"), paneSettings)
 	})
 
 	switch s.pane {
@@ -130,6 +133,8 @@ func (s *Shell) readyBody(c *ui.Context, t *ui.Theme) {
 		s.searchPane(c, t)
 	case paneDownloads:
 		s.downloadsPane(c, t)
+	case paneSettings:
+		s.settingsPane(c, t)
 	default:
 		s.libraryPane(c, t)
 	}
@@ -516,6 +521,119 @@ func (s *Shell) runCleanup(scope core.CleanupScope) {
 		report.RemovedFiles, report.SkippedProtected, report.FreedBytes, est.CandidateCount)
 }
 
+func (s *Shell) settingsPane(c *ui.Context, t *ui.Theme) {
+	prefs := s.services.Prefs()
+	ui.Text(c, i18n.T("settings.title")).Bold()
+	ui.Text(c, i18n.T("settings.appear")).TextColor(t.TextMuted)
+	ui.Text(c, i18n.T("settings.a11y")).TextColor(t.TextMuted)
+	ui.Text(c, fmt.Sprintf("%s: %s", i18n.T("settings.library"), s.services.LibraryPath())).TextColor(t.TextMuted)
+
+	box := ui.Checkbox(c, &s.continuousPlay, i18n.T("settings.cont"))
+	if box.Changed() {
+		_ = s.services.SetContinuousPlay(s.continuousPlay)
+	}
+
+	ui.Text(c, i18n.T("settings.rate"))
+	ui.Row(c).Gap(6).Children(func() {
+		for _, rate := range core.PlaybackRateOptions {
+			label := fmt.Sprintf("%gx", rate)
+			var clicked bool
+			if prefs.PlaybackRate == rate {
+				clicked = ui.PrimaryButton(c, label).Clicked()
+			} else {
+				clicked = ui.Button(c, label).Clicked()
+			}
+			if clicked {
+				_ = s.services.SetPlaybackRate(rate)
+			}
+		}
+	})
+
+	ui.Text(c, i18n.T("settings.skipBack"))
+	ui.Row(c).Gap(6).Children(func() {
+		for _, sec := range core.SkipSecondOptions {
+			label := fmt.Sprintf("%d", sec)
+			var clicked bool
+			if prefs.SkipBackSec == sec {
+				clicked = ui.PrimaryButton(c, label).Clicked()
+			} else {
+				clicked = ui.Button(c, label).Clicked()
+			}
+			if clicked {
+				_ = s.services.SetSkipSeconds(sec, prefs.SkipForwardSec)
+			}
+		}
+	})
+
+	ui.Text(c, i18n.T("settings.skipFwd"))
+	ui.Row(c).Gap(6).Children(func() {
+		for _, sec := range core.SkipSecondOptions {
+			label := fmt.Sprintf("%d", sec)
+			var clicked bool
+			if prefs.SkipForwardSec == sec {
+				clicked = ui.PrimaryButton(c, label).Clicked()
+			} else {
+				clicked = ui.Button(c, label).Clicked()
+			}
+			if clicked {
+				_ = s.services.SetSkipSeconds(prefs.SkipBackSec, sec)
+			}
+		}
+	})
+
+	ui.Text(c, i18n.T("settings.refresh"))
+	ui.Row(c).Gap(6).Children(func() {
+		for _, min := range core.RefreshIntervalOptions {
+			label := fmt.Sprintf("%d", min)
+			if min == 0 {
+				label = "off"
+			}
+			var clicked bool
+			if prefs.RefreshIntervalMin == min {
+				clicked = ui.PrimaryButton(c, label).Clicked()
+			} else {
+				clicked = ui.Button(c, label).Clicked()
+			}
+			if clicked {
+				_ = s.services.SetRefreshIntervalMinutes(min)
+			}
+		}
+	})
+
+	auto := prefs.AutoDownloadDefault
+	autoBox := ui.Checkbox(c, &auto, i18n.T("settings.autoDef"))
+	if autoBox.Changed() {
+		_ = s.services.SetAutoDownloadDefaults(auto, prefs.AutoDownloadLimit)
+	}
+	ui.Text(c, i18n.T("settings.autoLim"))
+	ui.Row(c).Gap(6).Children(func() {
+		for _, lim := range []core.AutoDownloadLimit{core.AutoDownloadOne, core.AutoDownloadThree, core.AutoDownloadFive} {
+			label := fmt.Sprintf("%d", int(lim))
+			var clicked bool
+			if prefs.AutoDownloadLimit == lim {
+				clicked = ui.PrimaryButton(c, label).Clicked()
+			} else {
+				clicked = ui.Button(c, label).Clicked()
+			}
+			if clicked {
+				_ = s.services.SetAutoDownloadDefaults(prefs.AutoDownloadDefault, lim)
+			}
+		}
+	})
+
+	if ui.PrimaryButton(c, i18n.T("settings.export")).Clicked() {
+		path, err := s.services.ExportDiagnostics()
+		if err != nil {
+			s.statusMsg = err.Error()
+		} else {
+			s.statusMsg = path
+		}
+	}
+	if s.statusMsg != "" {
+		ui.Text(c, s.statusMsg).TextColor(t.TextMuted)
+	}
+}
+
 func (s *Shell) queuePane(c *ui.Context, t *ui.Theme) {
 	ui.Text(c, "播放队列").Bold()
 	repo := s.services.Queue()
@@ -617,18 +735,18 @@ func (s *Shell) playerBar(c *ui.Context, t *ui.Theme) {
 		return
 	}
 	ui.Column(c).Gap(6).Children(func() {
-		ui.Text(c, "播放器").Bold()
+		ui.Text(c, i18n.T("player.title")).Bold()
 		cur := ctrl.Current()
 		if cur == nil {
-			ui.Text(c, "未在播放").TextColor(t.TextMuted)
+			ui.Text(c, i18n.T("player.idle")).TextColor(t.TextMuted)
 		} else {
 			ui.Text(c, cur.Title)
 			if cur.PodcastTitle != "" {
 				ui.Text(c, cur.PodcastTitle).TextColor(t.TextMuted)
 			}
-			line := fmt.Sprintf("%s · %s / %s", ctrl.Status(), formatMs(ctrl.PositionMs()), formatMs(ctrl.DurationMs()))
+			line := fmt.Sprintf("%s · %s / %s · %gx", ctrl.Status(), formatMs(ctrl.PositionMs()), formatMs(ctrl.DurationMs()), ctrl.Rate())
 			if ctrl.Buffering() {
-				line += " · 缓冲中…"
+				line += " · " + i18n.T("player.buffering")
 			}
 			ui.Text(c, line).TextColor(t.TextMuted)
 			if err := ctrl.LastError(); err != "" {
@@ -636,31 +754,27 @@ func (s *Shell) playerBar(c *ui.Context, t *ui.Theme) {
 			}
 			ui.Row(c).Gap(8).Children(func() {
 				if ctrl.Status() == core.PlaybackPlaying {
-					if ui.PrimaryButton(c, "暂停").Clicked() {
+					if ui.PrimaryButton(c, i18n.T("player.pause")).Clicked() {
 						_ = s.services.PausePlayback()
 						s.publishNowPlaying()
 					}
 				} else {
-					if ui.PrimaryButton(c, "继续").Disabled(s.busy).Clicked() {
+					if ui.PrimaryButton(c, i18n.T("player.resume")).Disabled(s.busy).Clicked() {
 						s.playIdentity(*cur)
 					}
 				}
-				if ui.Button(c, "+15s").Clicked() {
-					_ = ctrl.SeekMs(ctrl.PositionMs() + 15_000)
+				if ui.Button(c, fmt.Sprintf("+%ds", ctrl.SkipForwardSec())).Clicked() {
+					_ = ctrl.SkipForward()
 					s.publishNowPlaying()
 				}
-				if ui.Button(c, "-15s").Clicked() {
-					pos := ctrl.PositionMs() - 15_000
-					if pos < 0 {
-						pos = 0
-					}
-					_ = ctrl.SeekMs(pos)
+				if ui.Button(c, fmt.Sprintf("-%ds", ctrl.SkipBackSec())).Clicked() {
+					_ = ctrl.SkipBack()
 					s.publishNowPlaying()
 				}
 			})
 		}
 
-		box := ui.Checkbox(c, &s.continuousPlay, "连续播放")
+		box := ui.Checkbox(c, &s.continuousPlay, i18n.T("settings.cont"))
 		if box.Changed() {
 			_ = s.services.SetContinuousPlay(s.continuousPlay)
 		}

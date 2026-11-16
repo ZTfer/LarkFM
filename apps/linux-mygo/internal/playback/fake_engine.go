@@ -18,11 +18,12 @@ type FakeEngine struct {
 	loadCount  int
 	warmURL    string
 	lastLoad   string
+	rate       float64
 }
 
 // NewFakeEngine returns a 60s fake media source.
 func NewFakeEngine() *FakeEngine {
-	return &FakeEngine{durationMs: 60_000}
+	return &FakeEngine{durationMs: 60_000, rate: 1}
 }
 
 func (e *FakeEngine) Load(url string) error {
@@ -124,6 +125,22 @@ func (e *FakeEngine) DropWarm() {
 	e.mu.Lock()
 	e.warmURL = ""
 	e.mu.Unlock()
+}
+
+func (e *FakeEngine) SetRate(rate float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if rate <= 0 {
+		rate = 1
+	}
+	e.rate = rate
+}
+
+// Rate returns the last SetRate value (tests).
+func (e *FakeEngine) Rate() float64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.rate
 }
 
 // FireEnd invokes the OnEnd callback (tests).

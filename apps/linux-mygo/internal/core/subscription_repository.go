@@ -4,7 +4,7 @@ package core
 // subscriptions, feed catalog and (from L2) episodes.
 type SubscriptionRepository interface {
 	UpsertFeedAndSubscribe(canonicalURL, title string, author *string) (SubscriptionSnapshot, error)
-	ConfirmSubscribe(canonicalURL string, parsed ParsedFeed) (SubscriptionSnapshot, error)
+	ConfirmSubscribe(canonicalURL string, parsed ParsedFeed, autoEnabled bool, autoLimit AutoDownloadLimit) (SubscriptionSnapshot, error)
 	ApplyRefresh(feedKey FeedKey, parsed ParsedFeed, finalCanonicalURL *string) (RefreshApplyResult, error)
 	MarkRefreshFailure(feedKey FeedKey, message string) error
 	CancelSubscription(feedKey FeedKey) (SubscriptionSnapshot, error)

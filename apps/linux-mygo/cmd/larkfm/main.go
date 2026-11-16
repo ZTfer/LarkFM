@@ -10,6 +10,7 @@ import (
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/app"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/i18n"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/ui"
 )
 
@@ -57,8 +58,8 @@ func main() {
 		services.Bootstrap()
 
 		menu := mygo.NewMenu([]*mygo.MenuItem{
-			{Label: "显示 LarkFM", Click: func(*mygo.MenuItem, *mygo.Window) { showMain() }},
-			{Label: "播放/暂停", Click: func(*mygo.MenuItem, *mygo.Window) {
+			{Label: i18n.T("tray.show"), Click: func(*mygo.MenuItem, *mygo.Window) { showMain() }},
+			{Label: i18n.T("tray.playPause"), Click: func(*mygo.MenuItem, *mygo.Window) {
 				ctrl := services.Playback()
 				if ctrl == nil {
 					return
@@ -72,7 +73,7 @@ func main() {
 				}
 			}},
 			mygo.Separator(),
-			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+			{Label: i18n.T("tray.quit"), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 		})
 
 		var err error

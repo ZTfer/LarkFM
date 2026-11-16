@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**L4 离线**（L3 + 本地标题搜索、手动下载队列、自动下载与清理、启动对账）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
+当前阶段：**L5 收口**（L4 + 设置页、倍速/跳过/自动刷新、跟随系统语言的简中/英语壳文案、诊断导出、打包说明与验收记录）。可在 macOS 上开发与开窗；Linux GTK 实机与 deb/rpm 在 Linux 构建机验证。
 
 ## 工具链（已冻结）
 

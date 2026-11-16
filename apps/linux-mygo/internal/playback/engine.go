@@ -17,4 +17,6 @@ type Engine interface {
 	Warm(url string)
 	// DropWarm cancels any in-flight warm fetch.
 	DropWarm()
+	// SetRate sets playback speed (1 = normal). Pitch is preserved when possible.
+	SetRate(rate float64)
 }

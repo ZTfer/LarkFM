@@ -33,11 +33,13 @@ type MyGoEngine struct {
 
 	warmURL string
 	warmSrc *progressiveSource
+	rate    float64
 }
 
 // NewMyGoEngine builds the production audio engine.
 func NewMyGoEngine() *MyGoEngine {
 	return &MyGoEngine{
+		rate: 1,
 		client: &http.Client{
 			Transport: &http.Transport{
 				Proxy: http.ProxyFromEnvironment,
@@ -134,9 +136,26 @@ func (e *MyGoEngine) loadHTTPLocked(url string) error {
 
 func (e *MyGoEngine) attachPlayerLocked(player *audio.Player) {
 	e.player = player
+	rate := e.rate
+	if rate <= 0 {
+		rate = 1
+	}
+	player.SetSpeed(rate).SetPreservesPitch(true)
 	fn := e.onEnd
 	if fn != nil {
 		player.OnEnd(fn)
+	}
+}
+
+func (e *MyGoEngine) SetRate(rate float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if rate <= 0 {
+		rate = 1
+	}
+	e.rate = rate
+	if e.player != nil {
+		e.player.SetSpeed(rate).SetPreservesPitch(true)
 	}
 }
 

@@ -26,10 +26,10 @@ func TestShellShowsReadyState(t *testing.T) {
 	if !tt.HasText("LarkFM") {
 		t.Fatalf("missing brand, got %q", tt.Texts())
 	}
-	if !tt.HasText("Linux · MyGo · L4") {
+	if !tt.HasText("Linux · MyGo · L5") {
 		t.Fatalf("missing stage, got %q", tt.Texts())
 	}
-	if !tt.HasText("播放器") {
+	if !tt.HasText("Player") && !tt.HasText("播放器") {
 		t.Fatalf("missing player, got %q", tt.Texts())
 	}
 }
@@ -52,12 +52,14 @@ func TestShellRetryAfterFailure(t *testing.T) {
 
 	shell := NewShell(services)
 	tt := ui.NewTester(shell.view, 960, 720)
-	if !tt.HasText("无法打开本地资料库") {
+	if !tt.HasText("Cannot open local library") && !tt.HasText("无法打开本地资料库") {
 		t.Fatalf("missing unavailable, got %q", tt.Texts())
 	}
 	fail = false
-	if err := tt.Click("重试"); err != nil {
-		t.Fatal(err)
+	if err := tt.Click("Retry"); err != nil {
+		if err2 := tt.Click("重试"); err2 != nil {
+			t.Fatal(err)
+		}
 	}
 	if services.Phase() != app.PhaseReady {
 		t.Fatalf("phase %s err %s", services.Phase(), services.LastError())

@@ -27,7 +27,7 @@ func TestSearchTitlesCaseInsensitiveAndChinese(t *testing.T) {
 			},
 		},
 		FetchedAt: time.Now().UTC(),
-	})
+	}, false, core.AutoDownloadOne)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestUpdateAutoDownload(t *testing.T) {
 	snap, err := store.Subscriptions().ConfirmSubscribe("https://example.com/feed.xml", core.ParsedFeed{
 		Title:     "Show",
 		FetchedAt: time.Now().UTC(),
-	})
+	}, false, core.AutoDownloadOne)
 	if err != nil {
 		t.Fatal(err)
 	}

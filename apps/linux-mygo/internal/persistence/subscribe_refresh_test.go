@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/feeds"
 )
 
@@ -32,7 +33,7 @@ func TestConfirmSubscribePersistsEpisodesAndPreviewCancelHasNoWrite(t *testing.T
 		t.Fatalf("preview should not write, got %d", len(list))
 	}
 
-	snap, err := store.Subscriptions().ConfirmSubscribe("https://example.com/feed.xml", parsed)
+	snap, err := store.Subscriptions().ConfirmSubscribe("https://example.com/feed.xml", parsed, false, core.AutoDownloadOne)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +49,7 @@ func TestConfirmSubscribePersistsEpisodesAndPreviewCancelHasNoWrite(t *testing.T
 	}
 
 	// Idempotent confirm.
-	again, err := store.Subscriptions().ConfirmSubscribe("https://example.com/feed.xml", parsed)
+	again, err := store.Subscriptions().ConfirmSubscribe("https://example.com/feed.xml", parsed, false, core.AutoDownloadOne)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestApplyRefreshInsertsNewAndDeletePodcast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, err := repo.ConfirmSubscribe("https://example.com/feed.xml", parsed)
+	snap, err := repo.ConfirmSubscribe("https://example.com/feed.xml", parsed, false, core.AutoDownloadOne)
 	if err != nil {
 		t.Fatal(err)
 	}

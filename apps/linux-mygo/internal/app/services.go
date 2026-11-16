@@ -5,8 +5,11 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/downloads"
@@ -17,7 +20,7 @@ import (
 )
 
 // Stage is the delivery stage currently wired into the binary.
-const Stage = "L4"
+const Stage = "L5"
 
 // Phase is the bootstrap state of long-lived services.
 type Phase string
@@ -54,11 +57,14 @@ type Services struct {
 	engine    playback.Engine
 	playback  *playback.Controller
 	downloads *downloads.Coordinator
-	cleanup   *downloads.Cleanup
-	audioDir  string
-	redraw    func()
-	update    func(func())
-	subCount  int
+	cleanup       *downloads.Cleanup
+	audioDir      string
+	redraw        func()
+	update        func(func())
+	subCount      int
+	refreshStop   chan struct{}
+	refreshTicker *time.Ticker
+	prefs         core.Prefs
 }
 
 // Option configures Services construction.
@@ -95,6 +101,7 @@ func NewServices(opts ...Option) *Services {
 		stage: Stage,
 		phase: PhaseIdle,
 		open:  persistence.Open,
+		prefs: core.DefaultPrefs(),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -184,6 +191,7 @@ func (s *Services) Bootstrap() {
 	s.mu.Lock()
 	s.phase = PhaseLoading
 	s.lastErr = ""
+	s.stopRefreshTickerLocked()
 	if s.playback != nil {
 		_ = s.playback.Close()
 		s.playback = nil
@@ -262,12 +270,11 @@ func (s *Services) Bootstrap() {
 	queue := store.Queue()
 	history := store.History()
 	settings := store.Settings()
+	prefs := core.LoadPrefs(settings)
 	ctrl := playback.NewController(engine, store.EpisodeStates())
 	ctrl.AttachQueueHistory(queue, history)
 	ctrl.SetOnChange(func() { s.notify() })
-	if v, ok, err := settings.Get(core.SettingContinuousPlay); err == nil && ok {
-		ctrl.SetContinuousPlay(v != "0" && v != "false")
-	}
+	ctrl.ApplyPrefs(prefs)
 	_, _ = ctrl.RestoreMostRecent()
 
 	cleanup := downloads.NewCleanup(
@@ -283,6 +290,7 @@ func (s *Services) Bootstrap() {
 			return repo.ListEpisodes(feedKey, 500, 0)
 		},
 	)
+	refreshCoord := feeds.NewRefreshCoordinator(repo, fetcher)
 
 	s.mu.Lock()
 	s.store = store
@@ -293,14 +301,16 @@ func (s *Services) Bootstrap() {
 	s.settings = settings
 	s.searcher = store.Search()
 	s.preview = &feeds.PreviewService{Fetcher: fetcher, Repo: repo}
-	s.refresh = feeds.NewRefreshCoordinator(repo, fetcher)
+	s.refresh = refreshCoord
 	s.playback = ctrl
 	s.downloads = coord
 	s.cleanup = cleanup
 	s.audioDir = audioDir
+	s.prefs = prefs
 	s.subCount = len(list)
 	s.phase = PhaseReady
 	s.lastErr = ""
+	s.startRefreshTickerLocked(prefs.RefreshIntervalMin)
 	s.mu.Unlock()
 	s.notify()
 }
@@ -323,11 +333,17 @@ func (s *Services) PreviewFeed(ctx context.Context, rawURL string) (core.FeedPre
 func (s *Services) ConfirmPreview(preview core.FeedPreview) (core.SubscriptionSnapshot, error) {
 	s.mu.Lock()
 	repo := s.subs
+	prefs := s.prefs
 	s.mu.Unlock()
 	if repo == nil {
 		return core.SubscriptionSnapshot{}, fmt.Errorf("library not ready")
 	}
-	snap, err := repo.ConfirmSubscribe(preview.CanonicalURL, preview.Parsed)
+	snap, err := repo.ConfirmSubscribe(
+		preview.CanonicalURL,
+		preview.Parsed,
+		prefs.AutoDownloadDefault,
+		prefs.AutoDownloadLimit,
+	)
 	if err != nil {
 		return core.SubscriptionSnapshot{}, err
 	}
@@ -540,6 +556,7 @@ func (s *Services) refreshCounts() {
 
 func (s *Services) fail(err error) {
 	s.mu.Lock()
+	s.stopRefreshTickerLocked()
 	if s.playback != nil {
 		_ = s.playback.Close()
 	}
@@ -575,6 +592,7 @@ func (s *Services) notify() {
 func (s *Services) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopRefreshTickerLocked()
 	if s.playback != nil {
 		_ = s.playback.Close()
 		s.playback = nil
@@ -620,11 +638,19 @@ func (s *Services) History() core.ListeningHistoryRepository {
 	return s.history
 }
 
+// Prefs returns the current preference snapshot.
+func (s *Services) Prefs() core.Prefs {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.prefs
+}
+
 // SetContinuousPlay persists and applies the preference.
 func (s *Services) SetContinuousPlay(enabled bool) error {
 	s.mu.Lock()
 	ctrl := s.playback
 	settings := s.settings
+	s.prefs.ContinuousPlay = enabled
 	s.mu.Unlock()
 	if ctrl != nil {
 		ctrl.SetContinuousPlay(enabled)
@@ -637,6 +663,202 @@ func (s *Services) SetContinuousPlay(enabled bool) error {
 		v = "0"
 	}
 	return settings.Set(core.SettingContinuousPlay, v)
+}
+
+// SetPlaybackRate persists and applies playback speed.
+func (s *Services) SetPlaybackRate(rate float64) error {
+	rate = core.NormalizePlaybackRate(rate)
+	s.mu.Lock()
+	ctrl := s.playback
+	settings := s.settings
+	s.prefs.PlaybackRate = rate
+	s.mu.Unlock()
+	if ctrl != nil {
+		ctrl.SetRate(rate)
+	}
+	if settings == nil {
+		return nil
+	}
+	return settings.Set(core.SettingPlaybackRate, strconv.FormatFloat(rate, 'f', -1, 64))
+}
+
+// SetSkipSeconds persists skip lengths.
+func (s *Services) SetSkipSeconds(back, forward int) error {
+	back = core.NormalizeSkipSeconds(back, 15)
+	forward = core.NormalizeSkipSeconds(forward, 30)
+	s.mu.Lock()
+	ctrl := s.playback
+	settings := s.settings
+	s.prefs.SkipBackSec = back
+	s.prefs.SkipForwardSec = forward
+	s.mu.Unlock()
+	if ctrl != nil {
+		ctrl.SetSkipSeconds(back, forward)
+	}
+	if settings == nil {
+		return nil
+	}
+	if err := settings.Set(core.SettingSkipBackSec, strconv.Itoa(back)); err != nil {
+		return err
+	}
+	return settings.Set(core.SettingSkipForwardSec, strconv.Itoa(forward))
+}
+
+// SetRefreshIntervalMinutes persists auto-refresh interval (0 = off).
+func (s *Services) SetRefreshIntervalMinutes(minutes int) error {
+	minutes = core.NormalizeRefreshInterval(minutes)
+	s.mu.Lock()
+	settings := s.settings
+	s.prefs.RefreshIntervalMin = minutes
+	s.startRefreshTickerLocked(minutes)
+	s.mu.Unlock()
+	if settings == nil {
+		return nil
+	}
+	return settings.Set(core.SettingRefreshIntervalMin, strconv.Itoa(minutes))
+}
+
+// SetAutoDownloadDefaults persists defaults for new subscriptions.
+func (s *Services) SetAutoDownloadDefaults(enabled bool, limit core.AutoDownloadLimit) error {
+	limit = core.NormalizeAutoDownloadLimit(int(limit))
+	s.mu.Lock()
+	settings := s.settings
+	s.prefs.AutoDownloadDefault = enabled
+	s.prefs.AutoDownloadLimit = limit
+	s.mu.Unlock()
+	if settings == nil {
+		return nil
+	}
+	v := "0"
+	if enabled {
+		v = "1"
+	}
+	if err := settings.Set(core.SettingAutoDownloadDefault, v); err != nil {
+		return err
+	}
+	return settings.Set(core.SettingAutoDownloadLimit, strconv.Itoa(int(limit)))
+}
+
+// ExportDiagnostics writes a sanitized diagnostics file and returns its path.
+func (s *Services) ExportDiagnostics() (string, error) {
+	s.mu.Lock()
+	phase := string(s.phase)
+	prefs := s.prefs
+	path := s.path
+	ctrl := s.playback
+	coord := s.downloads
+	s.mu.Unlock()
+
+	jobCount, assetCount := 0, 0
+	if coord != nil {
+		jobCount = len(coord.Jobs())
+		assetCount = len(coord.Assets())
+	}
+	continuous := prefs.ContinuousPlay
+	if ctrl != nil {
+		continuous = ctrl.ContinuousPlay()
+	}
+	body := fmt.Sprintf(`LarkFM Diagnostics
+exportedAt: %s
+stage: %s
+phase: %s
+libraryPathPresent: %t
+downloadJobs: %d
+downloadAssets: %d
+refreshIntervalMin: %d
+continuousPlay: %t
+autoDownloadDefault: %t
+autoDownloadLimit: %d
+playbackRate: %g
+skipBackSec: %d
+skipForwardSec: %d
+`,
+		time.Now().UTC().Format(time.RFC3339),
+		Stage,
+		phase,
+		path != "",
+		jobCount,
+		assetCount,
+		prefs.RefreshIntervalMin,
+		continuous,
+		prefs.AutoDownloadDefault,
+		int(prefs.AutoDownloadLimit),
+		prefs.PlaybackRate,
+		prefs.SkipBackSec,
+		prefs.SkipForwardSec,
+	)
+
+	dir := filepath.Dir(path)
+	if path == "" || path == ":memory:" {
+		var err error
+		dir, err = platform.DataDir()
+		if err != nil {
+			return "", err
+		}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("diagnostics-%s.txt", time.Now().UTC().Format("20060102-150405"))
+	out := filepath.Join(dir, name)
+	if err := os.WriteFile(out, []byte(body), 0o644); err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+func (s *Services) startRefreshTickerLocked(minutes int) {
+	s.stopRefreshTickerLocked()
+	if minutes <= 0 || s.refresh == nil {
+		return
+	}
+	stop := make(chan struct{})
+	ticker := time.NewTicker(time.Duration(minutes) * time.Minute)
+	s.refreshStop = stop
+	s.refreshTicker = ticker
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+				_ = s.refreshAllActive(ctx)
+				cancel()
+			}
+		}
+	}()
+}
+
+func (s *Services) refreshAllActive(ctx context.Context) error {
+	s.mu.Lock()
+	repo := s.subs
+	s.mu.Unlock()
+	if repo == nil {
+		return fmt.Errorf("library not ready")
+	}
+	list, err := repo.ListSubscriptions(false)
+	if err != nil {
+		return err
+	}
+	for _, sub := range list {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_ = s.RefreshFeed(ctx, sub.FeedKey)
+	}
+	return nil
+}
+
+func (s *Services) stopRefreshTickerLocked() {
+	if s.refreshStop != nil {
+		close(s.refreshStop)
+		s.refreshStop = nil
+	}
+	if s.refreshTicker != nil {
+		s.refreshTicker.Stop()
+		s.refreshTicker = nil
+	}
 }
 
 // PlayNext queues an episode after the current item.

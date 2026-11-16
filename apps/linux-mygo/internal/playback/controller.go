@@ -24,6 +24,9 @@ type Controller struct {
 	lastError       string
 	lastPersisted   *time.Time
 	continuousPlay  bool
+	rate            float64
+	skipBackSec     int
+	skipForwardSec  int
 	sleep           *core.SleepTimer
 	handlingEnd     bool
 	gen             int
@@ -37,6 +40,9 @@ func NewController(engine Engine, states core.EpisodeStateRepository) *Controlle
 		states:         states,
 		status:         core.PlaybackIdle,
 		continuousPlay: true,
+		rate:           1,
+		skipBackSec:    15,
+		skipForwardSec: 30,
 		sleep:          core.NewSleepTimer(),
 	}
 	if engine != nil {
@@ -59,6 +65,93 @@ func (c *Controller) SetContinuousPlay(enabled bool) {
 	c.continuousPlay = enabled
 	c.mu.Unlock()
 	c.notify()
+}
+
+// ApplyPrefs updates rate and skip lengths from persisted preferences.
+func (c *Controller) ApplyPrefs(p core.Prefs) {
+	c.mu.Lock()
+	c.continuousPlay = p.ContinuousPlay
+	c.rate = core.NormalizePlaybackRate(p.PlaybackRate)
+	c.skipBackSec = core.NormalizeSkipSeconds(p.SkipBackSec, 15)
+	c.skipForwardSec = core.NormalizeSkipSeconds(p.SkipForwardSec, 30)
+	rate := c.rate
+	engine := c.engine
+	c.mu.Unlock()
+	if engine != nil {
+		engine.SetRate(rate)
+	}
+	c.notify()
+}
+
+// Rate returns the current playback rate.
+func (c *Controller) Rate() float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rate
+}
+
+// SetRate updates playback speed and applies it to the engine.
+func (c *Controller) SetRate(rate float64) {
+	rate = core.NormalizePlaybackRate(rate)
+	c.mu.Lock()
+	c.rate = rate
+	engine := c.engine
+	c.mu.Unlock()
+	if engine != nil {
+		engine.SetRate(rate)
+	}
+	c.notify()
+}
+
+// SkipBackSec returns configured rewind seconds.
+func (c *Controller) SkipBackSec() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.skipBackSec
+}
+
+// SkipForwardSec returns configured forward-skip seconds.
+func (c *Controller) SkipForwardSec() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.skipForwardSec
+}
+
+// SetSkipSeconds updates skip lengths.
+func (c *Controller) SetSkipSeconds(back, forward int) {
+	c.mu.Lock()
+	c.skipBackSec = core.NormalizeSkipSeconds(back, 15)
+	c.skipForwardSec = core.NormalizeSkipSeconds(forward, 30)
+	c.mu.Unlock()
+	c.notify()
+}
+
+// SkipBack seeks backward by the configured step.
+func (c *Controller) SkipBack() error {
+	c.mu.Lock()
+	sec := c.skipBackSec
+	c.mu.Unlock()
+	pos := c.PositionMs() - sec*1000
+	if pos < 0 {
+		pos = 0
+	}
+	return c.SeekMs(pos)
+}
+
+// SkipForward seeks forward by the configured step.
+func (c *Controller) SkipForward() error {
+	c.mu.Lock()
+	sec := c.skipForwardSec
+	dur := 0
+	c.mu.Unlock()
+	if c.engine != nil {
+		dur = c.DurationMs()
+	}
+	pos := c.PositionMs() + sec*1000
+	if dur > 0 && pos > dur {
+		pos = dur
+	}
+	return c.SeekMs(pos)
 }
 
 // ContinuousPlay reports the preference.
@@ -175,6 +268,10 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 		if startMs > 0 {
 			_ = engine.SeekMs(startMs)
 		}
+		c.mu.Lock()
+		rate := c.rate
+		c.mu.Unlock()
+		engine.SetRate(rate)
 		if err := engine.Play(); err != nil {
 			c.finishLoad(gen, ep, err, false)
 			return

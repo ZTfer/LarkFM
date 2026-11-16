@@ -14,12 +14,17 @@ type subscriptionRepository struct {
 
 func (r *subscriptionRepository) UpsertFeedAndSubscribe(canonicalURL, title string, author *string) (core.SubscriptionSnapshot, error) {
 	parsed := core.ParsedFeed{Title: title, Author: author, FetchedAt: time.Now().UTC()}
-	return r.ConfirmSubscribe(canonicalURL, parsed)
+	return r.ConfirmSubscribe(canonicalURL, parsed, false, core.AutoDownloadOne)
 }
 
-func (r *subscriptionRepository) ConfirmSubscribe(canonicalURL string, parsed core.ParsedFeed) (core.SubscriptionSnapshot, error) {
+func (r *subscriptionRepository) ConfirmSubscribe(canonicalURL string, parsed core.ParsedFeed, autoEnabled bool, autoLimit core.AutoDownloadLimit) (core.SubscriptionSnapshot, error) {
 	key := core.FeedKeyFromCanonical(canonicalURL)
 	now := time.Now().UTC()
+	autoLimit = core.NormalizeAutoDownloadLimit(int(autoLimit))
+	autoInt := 0
+	if autoEnabled {
+		autoInt = 1
+	}
 
 	tx, err := r.db.Begin()
 	if err != nil {
@@ -34,7 +39,7 @@ func (r *subscriptionRepository) ConfirmSubscribe(canonicalURL string, parsed co
 INSERT INTO subscriptions(
 	feed_key, status, subscribed_at, last_refreshed_at, last_refresh_error,
 	auto_download_enabled, auto_download_limit
-) VALUES (?, ?, ?, ?, NULL, 0, ?)
+) VALUES (?, ?, ?, ?, NULL, ?, ?)
 ON CONFLICT(feed_key) DO UPDATE SET
 	status = excluded.status,
 	subscribed_at = CASE
@@ -43,7 +48,7 @@ ON CONFLICT(feed_key) DO UPDATE SET
 	END,
 	last_refreshed_at = excluded.last_refreshed_at,
 	last_refresh_error = NULL
-`, key.Raw, string(core.SubscriptionActive), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), int(core.AutoDownloadOne))
+`, key.Raw, string(core.SubscriptionActive), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), autoInt, int(autoLimit))
 	if err != nil {
 		return core.SubscriptionSnapshot{}, err
 	}
