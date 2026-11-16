@@ -45,5 +45,9 @@ struct LarkFMApp: App {
                 }
             }
         }
+
+        Settings {
+            SettingsView(services: services)
+        }
     }
 }

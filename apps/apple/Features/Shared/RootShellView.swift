@@ -115,8 +115,10 @@ struct RootShellView: View {
                         .tag(LibrarySidebarSelection.history)
                     Label("Downloads", systemImage: "arrow.down.circle")
                         .tag(LibrarySidebarSelection.downloads)
+                    #if os(iOS)
                     Label("Settings", systemImage: "gearshape")
                         .tag(LibrarySidebarSelection.settings)
+                    #endif
                 }
                 Section("Subscriptions") {
                     if library.activeSubscriptions.isEmpty {
@@ -201,7 +203,15 @@ struct RootShellView: View {
         case .downloads:
             DownloadsView(services: services)
         case .settings:
+            #if os(iOS)
             SettingsView(services: services)
+            #else
+            ContentUnavailableView(
+                "Settings",
+                systemImage: "gearshape",
+                description: Text("Open Settings from the LarkFM menu, or press ⌘,")
+            )
+            #endif
         case .subscription:
             subscriptionDetail
         case nil:
