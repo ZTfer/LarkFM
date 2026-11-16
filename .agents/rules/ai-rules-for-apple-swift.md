@@ -8,6 +8,7 @@
 - `LarkFMCore` 只依赖 Foundation：Sendable 值类型、身份/归一化、用例与仓储/服务协议。禁止 `import SwiftUI` / `SwiftData` / `AVFoundation`。
 - `LarkFMInfrastructure` 依赖 Core，实现 SwiftData、网络、播放、下载与平台适配。`@Model` 类型不得离开本包，不得传入 UI。
 - App target（`Apps/macOS`、`Apps/iOS`）负责装配、Scene、菜单/生命周期；可复用页面放在 `Features/`。共享 Feature 代码禁止 `import AppKit`。
+- **macOS 是独立桌面端**：导航壳与窗口/菜单语义不按 iPad 适配，不用 Catalyst 或「为 iPad 设计」充当 macOS 产品。**iOS 与 iPad 可暂共用一套**壳；与 macOS 只共享 Core/Infrastructure 业务，不共用导航壳。当前开发聚焦 macOS；M5（iOS/iPad）暂缓，启动时不得回写 macOS 壳。
 
 ## UI 与状态
 
@@ -15,6 +16,7 @@
 - 状态流：用户事件 → FeatureModel → 用例 → 仓储/服务 → Sendable 快照 → UI。
 - 不使用全局 AppState；不用 UI 直接 `@Query` 跨 actor 持有模型。
 - 系统默认控件、语义颜色与字体；不做应用内主题。
+- `RootShellView`（及同类分栏壳）按 **macOS 桌面**演进；勿用尺寸类把桌面与平板绑成「一端多用」。
 
 ## SwiftData
 

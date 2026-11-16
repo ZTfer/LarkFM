@@ -21,17 +21,21 @@
 
 | 主题 | 决策 |
 |------|------|
-| 导航 | iPhone：`TabView`（资料库 / 搜索 / 下载 / 设置）+ `NavigationStack`；iPad：可适配 `NavigationSplitView`；与现有 `Features/Shared/RootShellView.swift` 同源业务，用尺寸类或 `#if os` 分流，避免复制服务逻辑 |
+| 平台边界 | **macOS 独立桌面端**，不按 iPad 适配、不用 Catalyst /「为 iPad 设计」；**iOS 与 iPad 暂共用一套**导航与页面。M5 只改 iOS/iPad 路径，禁止为平板体验回写 macOS 壳 |
+| 导航 | iPhone：`TabView`（资料库 / 搜索 / 下载 / 设置）+ `NavigationStack`；iPad：可在同一套 iOS UI 上加分栏。现有 `Features/Shared/RootShellView.swift` 视为 **macOS 桌面壳**；M5 新建或拆出 iOS/iPad 壳，业务经 `ApplicationServices` 复用，不把 macOS 壳改成尺寸类自适应「一端多用」 |
 | 音频 | Infrastructure 增加 iOS-only `AudioSessionController`（`AVAudioSession` `.playback` + 激活）；中断/路由按系统策略暂停或恢复；macOS 不调用 |
 | 后台 | Info.plist 最小声明 `audio`（及按需 `fetch`/`processing`）；下载用 background `URLSessionConfiguration`（固定 identifier）；启动 `getAllTasks` 重关联；强制杀进程不承诺自动恢复，重开对账沿用 `DownloadCoordinator.reconcileOnLaunch()` |
 | 锁屏 | 复用并加强 `NowPlayingBridge`；不引入第三方媒体库 |
 | 包边界 | 业务在 Core/Infrastructure；平台差异在 Infrastructure 适配器与 `Apps/iOS`；Features 禁止 `import UIKit` / `AppKit` |
 | 真机 | 验证记录 + 人工清单；自动门以模拟器构建与包测试为准 |
+| 当前优先级 | M5 **暂缓**；开发聚焦 macOS 桌面体验与业务，直到主动启动本计划 |
 
 ```mermaid
 flowchart TB
-  iOSApp[Apps_iOS_LarkFMApp] --> Shell[RootShell_adaptive_UI]
-  Shell --> AppSvc[ApplicationServices]
+  macApp[Apps_macOS] --> MacShell[RootShellView_macOS_desktop]
+  iOSApp[Apps_iOS] --> IOSShell[iOS_iPad_shared_shell]
+  MacShell --> AppSvc[ApplicationServices]
+  IOSShell --> AppSvc
   AppSvc --> Audio[AudioSessionController_iOS]
   AppSvc --> NP[NowPlayingBridge]
   AppSvc --> DL[DownloadCoordinator]
@@ -41,10 +45,11 @@ flowchart TB
 
 ## 3. 工作包
 
-### M5-01 iOS 壳与导航
+### M5-01 iOS/iPad 壳与导航（不改 macOS 壳）
 
-- 调整 `apps/apple/Apps/iOS/LarkFMApp.swift` 与 Features：iPhone Tab + Stack；iPad Split
-- `LarkFM.xcodeproj/project.xcproj` / Info：后台音频模式等缺口；按需 entitlements
+- 为 iOS/iPad 新建或拆出独立壳（iPhone Tab + Stack；iPad 可在同套上加分栏）；`Apps/iOS/LarkFMApp.swift` 挂到该壳
+- **保留** `Features/Shared/RootShellView.swift` 作为 macOS 桌面壳；禁止用 horizontalSizeClass 把 macOS 与 iPad 绑成同一自适应壳
+- `LarkFM.xcodeproj` / Info：后台音频模式等缺口；按需 entitlements
 - 确认 `scenePhase` 后台仍调用 `persistPlaybackForTermination`
 
 ### M5-02 音频会话与中断

@@ -97,7 +97,7 @@ macOS MVP 直接使用系统外观，不实施品牌主题或共享配色。Asse
 | 语言 | Swift 6 语言模式、完整并发检查；明确 actor 隔离与 Sendable 边界 |
 | UI | SwiftUI 为主；AppKit/UIKit 仅在系统能力或交互需要时通过适配层接入 |
 | 状态 | Observation：`@Observable`、`@State`、环境注入；按功能拆分状态 |
-| 导航 | macOS `NavigationSplitView`；iPhone `TabView` + `NavigationStack`；iPad 自适应分栏 |
+| 导航 | **macOS 独立桌面壳**（`NavigationSplitView` + 菜单/窗口语义），不按 iPad 适配、不用 Catalyst、「为 iPad 设计」或尺寸类把桌面拖成平板；**iOS 与 iPad 可暂共用一套**（iPhone 以 `TabView` + `NavigationStack` 为主，iPad 可在同一套上加分栏），与 macOS 壳分流，只复用业务服务不共用导航壳 |
 | 持久化 | SwiftData、VersionedSchema、SchemaMigrationPlan，本地数据库显式配置为不接 CloudKit |
 | 并发 | Swift Concurrency、actor、结构化任务、可取消操作；不引入通用响应式框架 |
 | 网络 | URLSession；请求/响应与领域值类型分开，网络层可替换为测试实现 |
@@ -284,7 +284,7 @@ Windows 与 Android 目前只确定路线。具体版本和兼容矩阵在各端
 | M6 联网版 | 新后端/API 规格、账号隔离、同步和冲突规则 | 两个隔离客户端离线/在线/删除/冲突/切账号用例通过；Apple 双设备验证 |
 | M7 后续原生端 | Windows 或 Android，按产品优先级逐个开发 | 各自构建与平台验收；相同账号下与 Apple 同步；相同契约全绿 |
 
-M1 起保持 iOS 壳与共享 packages 可构建；业务先在 macOS 验证，iOS 的页面和系统服务在 M5 补齐。这是 Apple 平台内的实施顺序，不把 macOS 专属实现当作共享业务内核。
+M1 起保持 iOS 壳与共享 packages 可构建；业务先在 macOS 验证，iOS/iPad 的页面和系统服务在 M5 补齐。当前聚焦 **macOS 桌面端**；M5 不得为迁就 iPad 而改写 macOS 壳。这是 Apple 平台内的实施顺序：Core/Infrastructure 共享业务，导航与系统生命周期按端独立。
 
 每个阶段只编写足够执行的短计划，列出接口、状态、测试和手工验收；不预先生成数千行未编译的实现代码。后续开始实施时，先更新根 AGENTS 的原生规则与命令路由，避免旧 Flutter 的命名/UI/交付门被错误套用到 Swift/C#/Kotlin。
 
