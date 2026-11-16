@@ -1,0 +1,6 @@
+{
+  "id": "feed-large-items",
+  "version": "native-v1",
+  "kind": "feed",
+  "note": "Generated at test time (200 items); directory reserved for contract discovery."
+}

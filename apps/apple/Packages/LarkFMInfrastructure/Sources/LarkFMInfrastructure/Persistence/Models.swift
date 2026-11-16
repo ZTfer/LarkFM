@@ -38,17 +38,23 @@ public final class SubscriptionRecord {
     @Attribute(.unique) public var feedKey: String
     public var statusRaw: String
     public var subscribedAt: Date
+    public var lastRefreshedAt: Date?
+    public var lastRefreshError: String?
     public var feed: FeedRecord?
 
     public init(
         feedKey: String,
         statusRaw: String,
         subscribedAt: Date = Date(),
+        lastRefreshedAt: Date? = nil,
+        lastRefreshError: String? = nil,
         feed: FeedRecord? = nil
     ) {
         self.feedKey = feedKey
         self.statusRaw = statusRaw
         self.subscribedAt = subscribedAt
+        self.lastRefreshedAt = lastRefreshedAt
+        self.lastRefreshError = lastRefreshError
         self.feed = feed
     }
 }

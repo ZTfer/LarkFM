@@ -1,0 +1,12 @@
+{
+  "title": "Signed Show",
+  "episodeCount": 1,
+  "episodes": [
+    {
+      "title": "Signed Episode",
+      "identitySource": "guid",
+      "guid": "signed-guid-1",
+      "enclosureContains": "token=new-token"
+    }
+  ]
+}

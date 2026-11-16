@@ -1,0 +1,6 @@
+{
+  "id": "redirect-alias",
+  "version": "native-v1",
+  "kind": "feed",
+  "note": "Alias behavior is covered by store tests; fetch redirect uses finalURL on applyRefresh."
+}

@@ -14,9 +14,31 @@ public protocol SubscriptionRepository: Sendable {
         parsed: ParsedFeed
     ) async throws -> SubscriptionSnapshot
 
+    /// Upsert feed metadata and episodes without changing subscription status.
+    func applyRefresh(
+        feedKey: FeedKey,
+        parsed: ParsedFeed,
+        finalURL: URL?
+    ) async throws -> SubscriptionSnapshot
+
+    func markRefreshFailure(feedKey: FeedKey, message: String) async throws
+
+    func cancelSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot
+    func resubscribe(feedKey: FeedKey) async throws -> SubscriptionSnapshot
+    func deletePodcast(feedKey: FeedKey) async throws -> DeletePodcastResult
+
     func fetchSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot?
-    func listSubscriptions() async throws -> [SubscriptionSnapshot]
+    func listSubscriptions(includingCancelled: Bool) async throws -> [SubscriptionSnapshot]
     func listEpisodes(feedKey: FeedKey, limit: Int, offset: Int) async throws -> [EpisodeSnapshot]
+
+    /// Resolve stable feed key for a URL, honoring FeedAlias.
+    func resolveFeedKey(for url: URL) async throws -> FeedKey
+}
+
+public extension SubscriptionRepository {
+    func listSubscriptions() async throws -> [SubscriptionSnapshot] {
+        try await listSubscriptions(includingCancelled: false)
+    }
 }
 
 public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {

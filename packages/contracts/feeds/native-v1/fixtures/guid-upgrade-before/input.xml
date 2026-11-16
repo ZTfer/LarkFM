@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Upgrade Show</title>
+    <link>https://example.com/upgrade</link>
+    <description>Episodes without GUID first.</description>
+    <item>
+      <title>Later GUID Episode</title>
+      <link>https://example.com/upgrade/ep-stable</link>
+      <pubDate>Wed, 01 May 2024 10:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/upgrade/ep-stable.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>

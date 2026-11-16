@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Signed Show</title>
+    <link>https://example.com/signed</link>
+    <description>GUID stable, enclosure query rotates.</description>
+    <item>
+      <title>Signed Episode</title>
+      <guid>signed-guid-1</guid>
+      <enclosure url="https://cdn.example.com/signed/ep1.mp3?token=new-token&amp;exp=999" length="1000" type="audio/mpeg"/>
+      <pubDate>Thu, 02 May 2024 10:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

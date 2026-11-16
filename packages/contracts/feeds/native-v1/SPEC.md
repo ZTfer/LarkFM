@@ -1,7 +1,7 @@
 # Feed Contract native-v1
 
 - Version: `native-v1`
-- Status: Frozen for M2-01 (identity, normalization, errors, fixture shape)
+- Status: Frozen for M2-01; extended M2-06 (alias + GUID upgrade rules)
 - Consumers: Apple first; Windows/Android must produce identical keys for the same vectors
 
 This contract is platform-agnostic JSON + text. Implementations live in each client; fixtures here are the source of truth.
@@ -47,7 +47,7 @@ Evaluate in order. First usable source wins. Material is UTF-8; key is SHA-256 l
 - TAB is U+0009.
 - pubDate for material uses UTC with format `YYYY-MM-DDTHH:MM:SSZ` (no fractional seconds in the hash material).
 - If no source is usable → episode is `unidentifiable` (fixture may list it under skipped / expected-error at item level). Do **not** invent keys from array index, fetch time, or local autoincrement.
-- Enclosure URL query changes (signed URLs) do not redefine identity once a GUID or link was used; aliases are a later concern (M2-06).
+- Enclosure URL query changes (signed URLs) do not redefine identity once a GUID or link was used; update the stored enclosure URL in place (see §11).
 
 ## 4. Field normalization (parsed feed)
 
@@ -101,3 +101,22 @@ Each case directory under `fixtures/`:
 ## 9. Vectors
 
 See `vectors/feed-key.json` and `vectors/episode-key.json` for machine-readable hash inputs and expected keys.
+
+## 10. FeedAlias (redirect / publisher move)
+
+- An existing subscription’s `FeedKey` is stable for the lifetime of that podcast in the library.
+- When a fetch finishes at a different normalized absolute URL than the stored fetch URL, record `FeedAlias(aliasURL → feedKey)` for the final URL (and keep the prior URL as an alias if the fetch URL moves).
+- Resolving a user-entered or redirected URL: if `aliasURL` matches the normalized input, reuse that `feedKey`; do not create a second podcast.
+- Refresh must never change `Subscription.status` (cancelled stays cancelled).
+
+## 11. Episode identity upgrade (GUID later)
+
+When a refresh parses an item that now has a usable GUID:
+
+1. Compute the new GUID-based `EpisodeKey`.
+2. If a row with that key already exists in the feed → update fields (including enclosure) and stop.
+3. Else collect existing rows in the same feed whose identity source is **not** `guid` and that match the incoming item by **link**, **enclosure stem** (URL without query/fragment), or **title + pubDate** (same hash material as §3).
+4. If exactly one candidate matches and the new GUID key is free → migrate that row (and any `EpisodeState` for the old composite key) to the new key.
+5. If zero or more than one candidate → do **not** merge; insert the GUID-keyed row if missing (ambiguity preserves both).
+
+Signed enclosure query changes on an already GUID- or link-identified episode only update `enclosureURL`; they do not create a new episode.

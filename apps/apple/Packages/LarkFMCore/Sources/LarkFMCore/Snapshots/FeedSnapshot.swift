@@ -41,17 +41,23 @@ public struct SubscriptionSnapshot: Hashable, Sendable, Identifiable {
     public let feedKey: FeedKey
     public let status: SubscriptionStatus
     public let subscribedAt: Date
+    public let lastRefreshedAt: Date?
+    public let lastRefreshError: String?
     public let feed: FeedSnapshot?
 
     public init(
         feedKey: FeedKey,
         status: SubscriptionStatus,
         subscribedAt: Date = Date(),
+        lastRefreshedAt: Date? = nil,
+        lastRefreshError: String? = nil,
         feed: FeedSnapshot? = nil
     ) {
         self.feedKey = feedKey
         self.status = status
         self.subscribedAt = subscribedAt
+        self.lastRefreshedAt = lastRefreshedAt
+        self.lastRefreshError = lastRefreshError
         self.feed = feed
     }
 }

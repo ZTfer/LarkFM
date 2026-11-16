@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Ambiguous Show</title>
+    <link>https://example.com/ambiguous</link>
+    <description>Two prior link-identity rows could match one GUID item — do not merge.</description>
+    <item>
+      <title>Twin A</title>
+      <guid>shared-guid</guid>
+      <link>https://example.com/ambiguous/a</link>
+      <pubDate>Fri, 03 May 2024 10:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/ambiguous/a.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>

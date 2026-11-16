@@ -1,0 +1,11 @@
+{
+  "title": "Upgrade Show",
+  "episodeCount": 1,
+  "episodes": [
+    {
+      "title": "Later GUID Episode",
+      "identitySource": "guid",
+      "guid": "stable-guid-1"
+    }
+  ]
+}

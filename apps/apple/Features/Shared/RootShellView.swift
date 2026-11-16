@@ -41,10 +41,27 @@ struct RootShellView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 services.persistPlaybackForTermination()
+            } else if phase == .active {
+                Task { await services.refreshCoordinator?.refreshDueSubscriptions() }
             }
         }
         .sheet(isPresented: $showingAddFeed) {
             AddFeedView(services: services)
+        }
+        .confirmationDialog(
+            "Delete this podcast and all related data?",
+            isPresented: Binding(
+                get: { library.deleteConfirmFeedKey != nil },
+                set: { if !$0 { library.deleteConfirmFeedKey = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                Task { await library.performDelete() }
+            }
+            Button("Cancel", role: .cancel) {
+                library.deleteConfirmFeedKey = nil
+            }
         }
     }
 
@@ -69,13 +86,48 @@ struct RootShellView: View {
                 }
             )) {
                 Section("Subscriptions") {
-                    if library.subscriptions.isEmpty {
+                    if library.activeSubscriptions.isEmpty {
                         Text("No podcasts yet")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(library.subscriptions) { item in
-                            Text(item.feed?.title ?? item.feedKey.rawValue)
+                        ForEach(library.activeSubscriptions) { item in
+                            subscriptionLabel(item)
                                 .tag(item.feedKey.rawValue)
+                                .contextMenu {
+                                    Button("Refresh") {
+                                        services.refresh(feedKey: item.feedKey)
+                                    }
+                                    Button("Cancel Subscription") {
+                                        Task {
+                                            await library.select(feedKey: item.feedKey)
+                                            await library.cancelSelected()
+                                        }
+                                    }
+                                    Button("Delete…", role: .destructive) {
+                                        library.selectedFeedKey = item.feedKey
+                                        library.confirmDeleteSelected()
+                                    }
+                                }
+                        }
+                    }
+                }
+                if !library.cancelledSubscriptions.isEmpty {
+                    Section("Cancelled") {
+                        ForEach(library.cancelledSubscriptions) { item in
+                            subscriptionLabel(item)
+                                .tag(item.feedKey.rawValue)
+                                .contextMenu {
+                                    Button("Resubscribe") {
+                                        Task {
+                                            await library.select(feedKey: item.feedKey)
+                                            await library.resubscribeSelected()
+                                        }
+                                    }
+                                    Button("Delete…", role: .destructive) {
+                                        library.selectedFeedKey = item.feedKey
+                                        library.confirmDeleteSelected()
+                                    }
+                                }
                         }
                     }
                 }
@@ -89,6 +141,18 @@ struct RootShellView: View {
                         Label("Add Podcast", systemImage: "plus")
                     }
                 }
+                ToolbarItem(placement: .automatic) {
+                    Button {
+                        services.refreshAll()
+                    } label: {
+                        if services.refreshCoordinator?.isRefreshingAll == true {
+                            ProgressView()
+                        } else {
+                            Label("Refresh", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(library.activeSubscriptions.isEmpty)
+                }
             }
         } detail: {
             if library.selectedFeedKey == nil {
@@ -98,15 +162,71 @@ struct RootShellView: View {
                     description: Text("Add an RSS feed to start building your library.")
                 )
             } else {
-                List(library.episodes) { episode in
-                    episodeRow(episode)
+                VStack(spacing: 0) {
+                    if let sub = library.selectedSubscription {
+                        detailHeader(sub)
+                        Divider()
+                    }
+                    List(library.episodes) { episode in
+                        episodeRow(episode)
+                    }
                 }
                 .navigationTitle(
-                    library.subscriptions.first { $0.feedKey == library.selectedFeedKey }?.feed?.title
-                        ?? "Episodes"
+                    library.selectedSubscription?.feed?.title ?? "Episodes"
                 )
             }
         }
+    }
+
+    @ViewBuilder
+    private func subscriptionLabel(_ item: SubscriptionSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.feed?.title ?? item.feedKey.rawValue)
+            if let error = item.lastRefreshError, !error.isEmpty {
+                Text("Refresh failed")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detailHeader(_ sub: SubscriptionSnapshot) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                if let author = sub.feed?.author, !author.isEmpty {
+                    Text(author)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let refreshed = sub.lastRefreshedAt {
+                    Text("Last refresh \(refreshed.formatted())")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let error = sub.lastRefreshError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+            }
+            Spacer()
+            if sub.status == .active {
+                Button("Refresh") { services.refresh(feedKey: sub.feedKey) }
+                Button("Cancel Subscription") {
+                    Task { await library.cancelSelected() }
+                }
+            } else {
+                Button("Resubscribe") {
+                    Task { await library.resubscribeSelected() }
+                }
+            }
+            Button("Delete…", role: .destructive) {
+                library.confirmDeleteSelected()
+            }
+        }
+        .padding(12)
     }
 
     @ViewBuilder

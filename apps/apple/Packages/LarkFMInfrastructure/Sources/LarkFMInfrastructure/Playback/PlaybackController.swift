@@ -78,6 +78,21 @@ public final class PlaybackController {
         }
     }
 
+    /// Stop playback and clear current item (podcast delete).
+    public func stopAndClear() {
+        enqueue { [weak self] in
+            guard let self else { return }
+            await self.flushProgress(force: true)
+            self.engine.stop()
+            self.current = nil
+            self.sessionID = nil
+            self.positionMs = 0
+            self.durationMs = nil
+            self.status = .idle
+            self.lastPersistedAt = nil
+        }
+    }
+
     /// Await queued commands (tests / orderly shutdown).
     public func waitForPendingCommands() async {
         await commandTail?.value

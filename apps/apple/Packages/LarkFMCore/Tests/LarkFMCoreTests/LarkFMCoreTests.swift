@@ -152,6 +152,49 @@ private struct URLNormalizeExpected: Decodable {
     )
 }
 
+@Test func refreshIntervalDefaultIsSixtyMinutes() {
+    #expect(RefreshInterval.default == .minutes60)
+    #expect(RefreshInterval.minutes60.timeInterval == 3600)
+    #expect(RefreshInterval.off.timeInterval == nil)
+}
+
+@Test func guidUpgradeFindsUniqueSecondaryMatch() {
+    let linkKey = EpisodeKey.resolve(
+        guid: nil,
+        link: "https://example.com/ep",
+        enclosureURL: nil,
+        title: nil,
+        pubDate: nil
+    )!
+    let existing = EpisodeIdentityUpgrade.ExistingEpisode(
+        episodeKey: linkKey,
+        guid: nil,
+        link: "https://example.com/ep",
+        enclosureURL: "https://cdn.example.com/ep.mp3",
+        title: "Ep",
+        pubDate: nil
+    )
+    let guidKey = EpisodeKey.resolve(
+        guid: "g1",
+        link: "https://example.com/ep",
+        enclosureURL: "https://cdn.example.com/ep.mp3?sig=1",
+        title: "Ep",
+        pubDate: nil
+    )!
+    let incoming = ParsedEpisode(
+        episodeKey: guidKey,
+        title: "Ep",
+        guid: "g1",
+        link: "https://example.com/ep",
+        enclosureURL: "https://cdn.example.com/ep.mp3?sig=1"
+    )
+    let match = EpisodeIdentityUpgrade.uniqueUpgradeCandidate(
+        incoming: incoming,
+        existing: [existing]
+    )
+    #expect(match?.episodeKey == linkKey)
+}
+
 @Test func behaviorContractCasesExist() throws {
     let root = try ContractPaths.repositoryRoot()
     let pause = root.appendingPathComponent(
