@@ -17,7 +17,11 @@ const (
 // Linux: $XDG_DATA_HOME/LarkFM or ~/.local/share/LarkFM
 // macOS (dev): ~/Library/Application Support/LarkFM
 // Other: OS user config dir / LarkFM
+// Override: LARKFM_DATA_DIR (tests / portable installs).
 func DataDir() (string, error) {
+	if override := os.Getenv("LARKFM_DATA_DIR"); override != "" {
+		return override, nil
+	}
 	switch runtime.GOOS {
 	case "linux":
 		if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {

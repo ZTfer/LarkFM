@@ -48,6 +48,8 @@ type Shell struct {
 	searchQuery    string
 	searchResult   core.SearchResult
 	keepNewestN    int
+	authEmail      string
+	authPassword   string
 }
 
 // NewShell wires the root view to process services.
@@ -629,6 +631,60 @@ func (s *Shell) settingsPane(c *ui.Context, t *ui.Theme) {
 			s.statusMsg = path
 		}
 	}
+
+	ui.Text(c, "Account / 账号").Bold()
+	if !s.services.AuthConfigured() {
+		ui.Text(c, "Supabase 未配置（设置 SUPABASE_URL / SUPABASE_ANON_KEY）").TextColor(t.TextMuted)
+	} else if sess := s.services.AuthSession(); sess != nil {
+		ui.Text(c, fmt.Sprintf("已登录：%s", sess.Email))
+		if last, err := s.services.LastSyncTime(); err == nil && last != nil {
+			ui.Text(c, fmt.Sprintf("上次同步：%s", last.Local().Format("2006-01-02 15:04"))).TextColor(t.TextMuted)
+		}
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.PrimaryButton(c, "立即同步").Clicked() {
+				res := s.services.SyncNow()
+				s.statusMsg = fmt.Sprintf("同步：%s", res.Status)
+			}
+			if ui.Button(c, "退出登录").Clicked() {
+				_ = s.services.SignOut(context.Background())
+				s.statusMsg = "已退出"
+			}
+		})
+	} else {
+		ui.TextInput(c, &s.authEmail).Placeholder("email@example.com").Label("Email").Width(280)
+		ui.TextInput(c, &s.authPassword).Placeholder("password").Label("Password").Width(280)
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.PrimaryButton(c, "登录").Disabled(s.authEmail == "" || s.authPassword == "").Clicked() {
+				email, pass := s.authEmail, s.authPassword
+				go func() {
+					err := s.services.SignInEmail(context.Background(), email, pass)
+					s.services.RunOnUI(func() {
+						if err != nil {
+							s.statusMsg = err.Error()
+							return
+						}
+						s.authPassword = ""
+						s.statusMsg = "登录成功"
+					})
+				}()
+			}
+			if ui.Button(c, "注册").Disabled(s.authEmail == "" || s.authPassword == "").Clicked() {
+				email, pass := s.authEmail, s.authPassword
+				go func() {
+					err := s.services.SignUpEmail(context.Background(), email, pass)
+					s.services.RunOnUI(func() {
+						if err != nil {
+							s.statusMsg = err.Error()
+							return
+						}
+						s.authPassword = ""
+						s.statusMsg = "注册成功"
+					})
+				}()
+			}
+		})
+	}
+
 	if s.statusMsg != "" {
 		ui.Text(c, s.statusMsg).TextColor(t.TextMuted)
 	}

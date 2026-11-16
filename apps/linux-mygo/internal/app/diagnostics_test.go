@@ -31,7 +31,7 @@ func TestExportDiagnosticsOmitsFeedURLs(t *testing.T) {
 	if strings.Contains(text, "http://") || strings.Contains(text, "https://") {
 		t.Fatalf("diagnostics leaked URL: %s", text)
 	}
-	if !strings.Contains(text, "stage: L5") {
+	if !strings.Contains(text, "stage: L6") {
 		t.Fatalf("missing stage: %s", text)
 	}
 }

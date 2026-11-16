@@ -1,0 +1,4 @@
+{
+  "id": "pull-fail-skips-push",
+  "intent": "Pull request failure aborts cycle and never runs push"
+}

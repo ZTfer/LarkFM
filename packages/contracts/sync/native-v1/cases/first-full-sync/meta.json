@@ -1,0 +1,4 @@
+{
+  "id": "first-full-sync",
+  "intent": "No lastSyncTime pulls all remote rows then pushes local; cursor advances on full success"
+}

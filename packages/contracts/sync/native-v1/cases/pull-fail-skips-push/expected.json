@@ -1,0 +1,6 @@
+{
+  "result": "pullFailed",
+  "cursorAdvanced": false,
+  "pushStarted": false,
+  "failedStepsContain": "pull_"
+}

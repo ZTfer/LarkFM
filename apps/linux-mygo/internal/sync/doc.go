@@ -1,3 +1,3 @@
-// Package sync will own auth, outbox and checkpoints once native-v1 sync
-// is frozen (L6). Not started in L0.
+// Package sync owns auth session helpers, outbox tombstones and the Flutter-aligned
+// pull/push sync engine (L6).
 package sync

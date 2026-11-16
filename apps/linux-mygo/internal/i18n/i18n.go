@@ -103,6 +103,7 @@ var en = map[string]string{
 	"tray.show":         "Show LarkFM",
 	"tray.playPause":    "Play/Pause",
 	"tray.quit":         "Quit",
+	"account.title":     "Account",
 }
 
 var zh = map[string]string{
@@ -136,4 +137,5 @@ var zh = map[string]string{
 	"tray.show":         "显示 LarkFM",
 	"tray.playPause":    "播放/暂停",
 	"tray.quit":         "退出",
+	"account.title":     "账号",
 }

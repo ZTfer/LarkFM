@@ -1,0 +1,21 @@
+{
+  "cursorAdvanced": true,
+  "result": "success",
+  "pullSteps": [
+    "pull_podcasts",
+    "pull_episodes",
+    "pull_subscriptions",
+    "pull_playback_history",
+    "pull_favorites",
+    "pull_queue_items"
+  ],
+  "pushSteps": [
+    "push_podcasts",
+    "push_episodes",
+    "push_subscriptions",
+    "push_playback_history",
+    "push_favorites",
+    "push_queue_items"
+  ],
+  "failedSteps": []
+}

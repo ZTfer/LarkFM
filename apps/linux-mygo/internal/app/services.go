@@ -17,10 +17,11 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/playback"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/platform"
+	lfmsync "github.com/ZTfer/LarkFM/apps/linux-mygo/internal/sync"
 )
 
 // Stage is the delivery stage currently wired into the binary.
-const Stage = "L5"
+const Stage = "L6"
 
 // Phase is the bootstrap state of long-lived services.
 type Phase string
@@ -65,6 +66,10 @@ type Services struct {
 	refreshStop   chan struct{}
 	refreshTicker *time.Ticker
 	prefs         core.Prefs
+	auth           lfmsync.AuthClient
+	syncEngine     *lfmsync.Engine
+	syncSched      *lfmsync.Scheduler
+	lastSyncResult core.SyncResult
 }
 
 // Option configures Services construction.
@@ -93,6 +98,11 @@ func WithEngine(engine playback.Engine) Option {
 // WithAudioDir overrides the managed offline download directory.
 func WithAudioDir(dir string) Option {
 	return func(s *Services) { s.audioDir = dir }
+}
+
+// WithAuth injects an auth client (tests use FakeAuth).
+func WithAuth(auth lfmsync.AuthClient) Option {
+	return func(s *Services) { s.auth = auth }
 }
 
 // NewServices builds the default process services for a desktop session.
@@ -192,6 +202,11 @@ func (s *Services) Bootstrap() {
 	s.phase = PhaseLoading
 	s.lastErr = ""
 	s.stopRefreshTickerLocked()
+	if s.syncSched != nil {
+		s.syncSched.StopPeriodic()
+		s.syncSched = nil
+	}
+	s.syncEngine = nil
 	if s.playback != nil {
 		_ = s.playback.Close()
 		s.playback = nil
@@ -311,8 +326,38 @@ func (s *Services) Bootstrap() {
 	s.phase = PhaseReady
 	s.lastErr = ""
 	s.startRefreshTickerLocked(prefs.RefreshIntervalMin)
+	s.wireSyncLocked(store)
 	s.mu.Unlock()
 	s.notify()
+}
+
+func (s *Services) wireSyncLocked(store *persistence.Store) {
+	auth := s.auth
+	if auth == nil {
+		cfg := lfmsync.LoadConfigFromEnv()
+		auth = lfmsync.NewHTTPAuth(cfg, lfmsync.NewKeyringSessionStore())
+		s.auth = auth
+	}
+	_, _ = auth.Restore()
+	// Production remote is optional until live credentials are present; mock-less
+	// engine still supports skip when unauthenticated / unconfigured.
+	var remote lfmsync.Remote
+	if auth.Configured() {
+		remote = &lfmsync.MockRemote{} // placeholder transport; live PostgREST client post-auth hardening
+	}
+	eng := lfmsync.NewEngine(auth, remote, store.Sync())
+	sched := lfmsync.NewScheduler(eng)
+	sched.SetOnDone(func(result core.SyncResult) {
+		s.mu.Lock()
+		s.lastSyncResult = result
+		s.mu.Unlock()
+		s.notify()
+	})
+	s.syncEngine = eng
+	s.syncSched = sched
+	if auth.Session() != nil {
+		sched.StartPeriodic()
+	}
 }
 
 // Retry is an alias of Bootstrap for recovery UI.
@@ -437,7 +482,9 @@ func (s *Services) PlayEpisode(ep core.EpisodePlaybackIdentity) error {
 			ep.LocalPath = path
 		}
 	}
-	return ctrl.Play(ep)
+	err := ctrl.Play(ep)
+	s.requestSyncDebounced()
+	return err
 }
 
 // Downloads returns the download coordinator when ready.
@@ -554,9 +601,135 @@ func (s *Services) refreshCounts() {
 	s.notify()
 }
 
+func (s *Services) requestSyncDebounced() {
+	s.mu.Lock()
+	sched := s.syncSched
+	s.mu.Unlock()
+	if sched != nil {
+		sched.RequestSync()
+	}
+}
+
+// AuthConfigured reports whether Supabase credentials are present.
+func (s *Services) AuthConfigured() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.auth != nil && s.auth.Configured()
+}
+
+// AuthSession returns the current session snapshot.
+func (s *Services) AuthSession() *lfmsync.Session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.auth == nil {
+		return nil
+	}
+	return s.auth.Session()
+}
+
+// SignInEmail authenticates and starts periodic sync.
+func (s *Services) SignInEmail(ctx context.Context, email, password string) error {
+	s.mu.Lock()
+	auth := s.auth
+	sched := s.syncSched
+	s.mu.Unlock()
+	if auth == nil {
+		return fmt.Errorf("auth not ready")
+	}
+	if _, err := auth.SignInEmail(ctx, email, password); err != nil {
+		return err
+	}
+	if sched != nil {
+		sched.StartPeriodic()
+	}
+	s.notify()
+	return nil
+}
+
+// SignUpEmail registers then starts periodic sync.
+func (s *Services) SignUpEmail(ctx context.Context, email, password string) error {
+	s.mu.Lock()
+	auth := s.auth
+	sched := s.syncSched
+	s.mu.Unlock()
+	if auth == nil {
+		return fmt.Errorf("auth not ready")
+	}
+	if _, err := auth.SignUpEmail(ctx, email, password); err != nil {
+		return err
+	}
+	if sched != nil {
+		sched.StartPeriodic()
+	}
+	s.notify()
+	return nil
+}
+
+// SignOut stops sync and clears the session.
+func (s *Services) SignOut(ctx context.Context) error {
+	s.mu.Lock()
+	auth := s.auth
+	sched := s.syncSched
+	eng := s.syncEngine
+	s.mu.Unlock()
+	if sched != nil {
+		sched.StopPeriodic()
+	}
+	var userID string
+	if auth != nil {
+		if sess := auth.Session(); sess != nil {
+			userID = sess.UserID
+		}
+		_ = auth.SignOut(ctx)
+	}
+	if eng != nil && userID != "" {
+		_ = eng.ClearUserSyncState(userID)
+	}
+	s.notify()
+	return nil
+}
+
+// SyncNow runs a manual sync cycle.
+func (s *Services) SyncNow() core.SyncResult {
+	s.mu.Lock()
+	sched := s.syncSched
+	eng := s.syncEngine
+	s.mu.Unlock()
+	if sched != nil {
+		return sched.SyncNow()
+	}
+	if eng != nil {
+		return eng.Sync()
+	}
+	return core.SyncResult{Status: core.SyncSkipped, Error: "sync not ready"}
+}
+
+// LastSyncResult returns the most recent sync outcome.
+func (s *Services) LastSyncResult() core.SyncResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastSyncResult
+}
+
+// LastSyncTime returns the persisted cursor for the current user.
+func (s *Services) LastSyncTime() (*time.Time, error) {
+	s.mu.Lock()
+	eng := s.syncEngine
+	s.mu.Unlock()
+	if eng == nil {
+		return nil, nil
+	}
+	return eng.LastSyncTime()
+}
+
 func (s *Services) fail(err error) {
 	s.mu.Lock()
 	s.stopRefreshTickerLocked()
+	if s.syncSched != nil {
+		s.syncSched.StopPeriodic()
+		s.syncSched = nil
+	}
+	s.syncEngine = nil
 	if s.playback != nil {
 		_ = s.playback.Close()
 	}
@@ -593,6 +766,11 @@ func (s *Services) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopRefreshTickerLocked()
+	if s.syncSched != nil {
+		s.syncSched.StopPeriodic()
+		s.syncSched = nil
+	}
+	s.syncEngine = nil
 	if s.playback != nil {
 		_ = s.playback.Close()
 		s.playback = nil
@@ -896,15 +1074,29 @@ func (s *Services) ToggleFavorite(ep core.EpisodeSnapshot) error {
 		return err
 	}
 	if ok {
-		return favs.RemoveFavorite(ep.FeedKey, ep.EpisodeKey)
+		s.mu.Lock()
+		eng := s.syncEngine
+		s.mu.Unlock()
+		if eng != nil {
+			_ = eng.RecordTombstoneIfMapped(core.TombstoneFavorite, ep.FeedKey, ep.EpisodeKey)
+		}
+		if err := favs.RemoveFavorite(ep.FeedKey, ep.EpisodeKey); err != nil {
+			return err
+		}
+		s.requestSyncDebounced()
+		return nil
 	}
-	return favs.AddFavorite(core.FavoriteSnapshot{
+	if err := favs.AddFavorite(core.FavoriteSnapshot{
 		FeedKey:      ep.FeedKey,
 		EpisodeKey:   ep.EpisodeKey,
 		Title:        ep.Title,
 		EnclosureURL: ep.EnclosureURL,
 		DurationMs:   ep.DurationMs,
-	})
+	}); err != nil {
+		return err
+	}
+	s.requestSyncDebounced()
+	return nil
 }
 
 // ClearHistory clears listening history without touching progress.

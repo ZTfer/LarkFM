@@ -1,0 +1,32 @@
+package sync
+
+import "time"
+
+const (
+	PageSize         = 1000
+	UpsertChunkSize  = 500
+	CursorOverlap    = 2 * time.Minute
+)
+
+// Remote is the PostgREST-facing sync transport (Flutter RemoteSyncDataSource).
+type Remote interface {
+	EnsureProfile(userID, email string) error
+
+	FetchPodcastsUpdatedAfter(since *time.Time) ([]map[string]any, error)
+	FetchEpisodesUpdatedAfter(since *time.Time) ([]map[string]any, error)
+	FetchSubscriptions() ([]map[string]any, error)
+	FetchPlaybackHistoryUpdatedAfter(since *time.Time) ([]map[string]any, error)
+	FetchFavoritesUpdatedAfter(since *time.Time) ([]map[string]any, error)
+	FetchQueueItems() ([]map[string]any, error)
+
+	UpsertPodcasts(rows []map[string]any) ([]map[string]any, error)
+	UpsertEpisodes(rows []map[string]any) ([]map[string]any, error)
+	UpsertSubscriptions(rows []map[string]any) error
+	UpsertPlaybackHistory(rows []map[string]any) ([]map[string]any, error)
+	UpsertFavorites(rows []map[string]any) ([]map[string]any, error)
+	UpsertQueueItems(rows []map[string]any) ([]map[string]any, error)
+
+	DeleteSubscription(podcastCloudID string) error
+	DeleteFavorite(episodeCloudID string) error
+	DeleteQueueItem(episodeCloudID string) error
+}

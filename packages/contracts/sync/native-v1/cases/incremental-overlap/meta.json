@@ -1,0 +1,4 @@
+{
+  "id": "incremental-overlap",
+  "intent": "Incremental pull window starts at lastSyncTime minus 2 minutes"
+}

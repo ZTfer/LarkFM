@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**L5 收口**（L4 + 设置页、倍速/跳过/自动刷新、跟随系统语言的简中/英语壳文案、诊断导出、打包说明与验收记录）。可在 macOS 上开发与开窗；Linux GTK 实机与 deb/rpm 在 Linux 构建机验证。
+当前阶段：**L6 联网**（L5 + Flutter 对齐的 Auth/同步引擎：邮箱登录、pull/push、墓碑、5 分钟周期与播放防抖；契约见 `packages/contracts/sync/native-v1`）。可在 macOS 上开发与开窗；实机 Supabase 联调与 deb/rpm 在具备凭据/Linux 构建机时验证。
 
 ## 工具链（已冻结）
 
@@ -38,7 +38,7 @@ apps/linux-mygo/
 │   ├── feeds/            # 抓取与解析（L2+）
 │   ├── playback/         # 播放（E1 最小；L3 队列/睡眠）
 │   ├── downloads/        # 下载队列 / 对账 / 清理（L4）
-│   ├── sync/             # 联网同步（L6）
+│   ├── sync/             # Auth / pull-push / tombstone（L6，对齐 Flutter SyncService）
 │   └── platform/         # 路径、keyring、发行版差异
 ├── ui/                   # MyGo 原生 UI
 ├── packaging/            # deb/rpm 说明
@@ -55,10 +55,10 @@ apps/linux-mygo/
 | 壳 / UI | MyGo `ui` | 不移植 Flutter 页面；跟随系统外观 |
 | 本地库 | SQLite + 显式 migration（L1） | 不复用 Isar / SwiftData |
 | 网络 | `net/http` | Feed 与后续 API |
-| 凭证 | Linux keyring（L6） | 禁止明文长期存 token |
+| 凭证 | OS keyring（macOS Keychain / Linux secret-tool；文件 0600 回退） | Auth 会话不进 SQLite |
 | 播放 | MyGo `audio`（mp3/vorbis/aac/mp4/flac） | 边下边播 + 异步 Load/OnEnd + 队列预取 + 播放缓存；托盘/单实例；离线文件优先 LocalPath |
 | 下载 | `internal/downloads` | 并发 2；`sha256(feed|episode).audio`；刷新差集自动下载；清理保护当前播放 |
-| 同步 | `supabase-go` 或契约 HTTP（L6） | 语义自实现 |
+| 同步 | GoTrue HTTP + PostgREST 占位 / MockRemote | 行为对齐 Flutter SyncService；契约 `sync/native-v1` |
 | 契约 | `packages/contracts/**/native-v1` | 与 Apple 同一组夹具 |
 
 ## 播放栈参考（MyGo）
@@ -90,11 +90,24 @@ HTTP enclosure 经 `progressiveSource` 边下边播，完整体可写入 `playba
 - **参考**：`apps/desktop` / `apps/apple` 作产品规则对照；[egoist/mygo-music](https://github.com/egoist/mygo-music) 作 MyGo 播放/桌面集成模式对照。
 - **优先级**：不阻塞 Apple MVP；Linux 实机验收可后置。
 
+## L6 云同步配置
+
+与 Flutter 共用同一 Supabase 项目。导出环境变量（或写入本机 shell profile）后启动：
+
+```bash
+export SUPABASE_URL="https://YOUR_PROJECT.supabase.co"
+export SUPABASE_ANON_KEY="YOUR_ANON_KEY"
+```
+
+占位 / 空值时跳过 Auth 初始化（设置页显示「未配置」）。会话存 OS keyring；契约与黄金用例见 [`packages/contracts/sync/native-v1`](../../packages/contracts/sync/native-v1/SPEC.md)。
+
 ## 文档
 
 - 功能迁移计划：[Linux MyGo 功能迁移计划](../../docs/superpowers/plans/2026-11-16_linux_mygo_migration_plan.md)
+- L6 验收记录：[2026-11-16_linux_mygo_L6.md](../../docs/superpowers/records/2026-11-16_linux_mygo_L6.md)
 - 产品规则：[MVP 范围](../../docs/superpowers/specs/2026-10-29_mvp_scope.md)
 - 架构：[全原生客户端技术方案](../../docs/superpowers/specs/2026-10-29-native-platform-architecture.md)
+- 同步调试（Flutter 语义对照）：[sync_debug_guide.md](../../docs/debugging/sync_debug_guide.md)
 
 ## 交付门
 

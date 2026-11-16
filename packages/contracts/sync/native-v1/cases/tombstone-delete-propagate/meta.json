@@ -1,0 +1,4 @@
+{
+  "id": "tombstone-delete-propagate",
+  "intent": "Local favorite delete records tombstone; push deletes remote then resolves tombstone"
+}

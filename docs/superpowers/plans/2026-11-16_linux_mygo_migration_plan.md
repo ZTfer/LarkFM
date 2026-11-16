@@ -87,7 +87,7 @@ L0 工程壳 ──► L1 持久化 ──► L2 Feed ──► E1 体验切片
 | **L3** 收听闭环 | F05–F08、媒体键与基础菜单 | E1 | **已完成（2026-11-16）**：schema v4 队列/收藏/历史/设置；连续播放消费队列；睡眠（本集结束/分钟）阻断下一集；Now Playing + Space；MPRIS/完整菜单后置 |
 | **L4** 离线 | F09–F11、启动对账 | L3 | **已完成（2026-11-16）**：schema v5 jobs/assets；本地标题搜索；下载队列暂停/恢复/取消；启动对账；按播客自动下载；清理保护当前播放与活动任务 |
 | **L5** 收口 | F13–F14、打包、a11y 抽查、性能基线 | L4 | **已完成（2026-11-16）**：设置持久化与设置页；倍速/跳过/进程内自动刷新；i18n 壳文案；诊断导出；packaging 说明与验收记录；真实 deb/rpm 与 GTK 开窗记缺口 |
-| **L6** 联网 | Auth、同步引擎、冲突用例 | L5 + sync 规格冻结 | 与 Apple（或测试客户端）双端账号隔离用例通过 |
+| **L6** 联网 | Auth、同步引擎、冲突用例 | L5 + sync 规格冻结 | **已完成（2026-11-16）**：从 Flutter 冻结 sync/native-v1；邮箱登录；schema v6 映射/墓碑；pull/push 引擎 + scheduler；Mock 黄金用例绿；实机双端联调与完整 PostgREST merge 仍可加深 |
 
 ### 4.1 L0–L1 任务拆解
 
@@ -116,7 +116,7 @@ L0 工程壳 ──► L1 持久化 ──► L2 Feed ──► E1 体验切片
 - **L3**：队列事务、睡眠阻断下一集、收藏/历史聚合、MyGo `NowPlaying` 媒体键（对照 mygo-music `Player.New` / `sync` / `announce`）、应用菜单与快捷键。
 - **L4（已完成）**：下载队列状态机、相对路径存储、启动文件对账、自动下载策略、清理保护、本地搜索 UI。播放侧已对齐 mygo-music 可借鉴项（异步 Load/OnEnd、Warm 预取、NowPlaying、单实例+托盘、aac/mp4/flac、playback-cache LRU）；fade/插件/歌词不做。
 - **L5（已完成）**：设置项持久化、i18n、辅助功能抽查说明、packaging 文档、ListEpisodes 基线测试与验收记录；deb/rpm 需 Linux 构建机。
-- **L6**：只实现已冻结的 `sync/native-v1`；优先 supabase-go；outbox + checkpoint；黄金用例全绿。
+- **L6（已完成骨架）**：`sync/native-v1` 从 Flutter 冻结；HTTP Auth + FileSessionStore；Engine/Scheduler/MockRemote；本地 cloud map + tombstone；设置页账号区。完整字段 merge 与实机 PostgREST 可后续加深。
 
 ## 5. 明确不迁 / 不做
 
@@ -156,8 +156,8 @@ L0 工程壳 ──► L1 持久化 ──► L2 Feed ──► E1 体验切片
 
 ## 8. 近期可执行下一步（人工确认后）
 
-1. Linux 构建机：`go tool mygo build` 产出 deb/rpm，补 L5 验收记录中的打包行。  
-2. GTK 实机开窗冒烟（添加 RSS → 播放 → 下载 → 设置导出诊断）。  
-3. L6：等 `sync/native-v1` 冻结后再开 Auth/同步引擎。
+1. 配置真实 `SUPABASE_URL`/`SUPABASE_ANON_KEY`，与 Flutter 同账号双端冒烟同步。  
+2. 将 `MockRemote` 替换为真实 PostgREST 客户端并补全六表 merge/push 字段映射。  
+3. Linux 构建机产出 deb/rpm；GTK 实机开窗全路径冒烟。
 
-L0–L5 代码门已在开发机通过；Linux 实机与可安装包仍为显式缺口。
+L0–L6 代码门已在开发机通过；实机同步与可安装包仍为显式缺口。

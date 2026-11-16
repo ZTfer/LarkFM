@@ -1,7 +1,7 @@
 package persistence
 
 // SchemaVersion is the latest applied migration version.
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 const schemaV1 = `
 CREATE TABLE IF NOT EXISTS feeds (
@@ -149,4 +149,40 @@ CREATE INDEX IF NOT EXISTS idx_download_assets_feed
 
 CREATE INDEX IF NOT EXISTS idx_download_assets_valid
 	ON download_assets(is_valid);
+`
+
+const schemaV6 = `
+CREATE TABLE IF NOT EXISTS cloud_podcast_map (
+	feed_key TEXT PRIMARY KEY NOT NULL,
+	cloud_podcast_id TEXT NOT NULL UNIQUE,
+	feed_url TEXT,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cloud_episode_map (
+	composite_key TEXT PRIMARY KEY NOT NULL,
+	feed_key TEXT NOT NULL,
+	episode_key TEXT NOT NULL,
+	cloud_episode_id TEXT NOT NULL UNIQUE,
+	cloud_podcast_id TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cloud_episode_feed
+	ON cloud_episode_map(feed_key);
+
+CREATE TABLE IF NOT EXISTS sync_tombstones (
+	kind TEXT NOT NULL,
+	cloud_id TEXT NOT NULL,
+	user_id TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (kind, cloud_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS sync_meta (
+	user_id TEXT NOT NULL,
+	key TEXT NOT NULL,
+	value TEXT NOT NULL,
+	PRIMARY KEY (user_id, key)
+);
 `
