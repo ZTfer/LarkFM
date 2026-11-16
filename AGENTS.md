@@ -1,8 +1,8 @@
 # AGENTS.md
 
-LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose；Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，当前为骨架）；现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Apple 已完成 M1 工程基础（双 target + 两包 + SwiftData 样例），Android / linux-mygo 仍为骨架，Windows 工程尚未创建；共享契约、设计语义与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose；Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，L0 工程壳）；现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Apple 已完成 M1 工程基础（双 target + 两包 + SwiftData 样例），Android 仍为骨架，linux-mygo 已可 `go test`；Windows 工程尚未创建；共享契约、设计语义与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
 
-当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；Apple 原生遵循 [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md)。交付检查按变更路径分流：改 `apps/desktop` 跑 Flutter 门，改 `apps/apple` 跑原生命令（见下文）；`apps/linux-mygo` 在可构建前无独立交付门，实现后以该目录 README 为准。
+当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；Apple 原生遵循 [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md)。交付检查按变更路径分流：改 `apps/desktop` 跑 Flutter 门，改 `apps/apple` 跑原生命令，改 `apps/linux-mygo` 跑 Linux MyGo 门（见下文）。
 
 > 本文件是所有 AI agent 工具的统一入口（AGENTS.md 标准）。`CLAUDE.md` / `GEMINI.md` / `.windsurfrules` 均为指向本文件的 symlink，请勿单独编辑它们。
 
@@ -13,7 +13,7 @@ apps/
 ├── desktop/       # 旧 Flutter 参考实现：lib/、test/、assets/、platform targets
 ├── apple/         # 原生 iOS/macOS：双 target、LarkFMCore/Infrastructure、M1 起
 ├── android/       # 原生 Android 客户端（骨架）
-└── linux-mygo/    # Linux 桌面试验线：MyGo + Go（骨架；见迁移计划）
+└── linux-mygo/    # Linux 桌面试验线：MyGo + Go（L0 起；见迁移计划）
 packages/
 ├── contracts/  # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵
 ├── design/     # 品牌设计语义与资产（生成器后续按实际需要实施）
@@ -132,6 +132,18 @@ flutter test       # 末行 All tests passed!，退出码 0
 
 - skipped 用例（汇总行 `~N`）不阻塞，但须在交付总结注明数量；本次新增 skip 须说明原因
 - 未改动 `apps/desktop/` 的纯原生会话**不必**跑本门
+
+### C. Linux MyGo（改动 `apps/linux-mygo/`）
+
+```bash
+cd apps/linux-mygo
+CGO_ENABLED=0 go test ./...
+go tool mygo vet .
+```
+
+- 预期：`go test` 全部通过，退出码 `0`；`mygo vet` 无问题，退出码 `0`
+- 详细说明见 [apps/linux-mygo/README.md](apps/linux-mygo/README.md)；Linux 实机开窗与 deb/rpm 可后置，不阻塞本机（含 macOS）开发门
+- 未改动 `apps/linux-mygo/` 的会话**不必**跑本门
 
 **交付总结必须记录**：所跑命令的关键结果行与退出码。任一未通过时先修复并重跑；无法修复则粘贴失败输出并标注交付门未通过。
 

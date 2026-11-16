@@ -1,0 +1,30 @@
+package main
+
+import (
+	"log"
+
+	"github.com/egoist/mygo"
+
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/app"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/ui"
+)
+
+func main() {
+	services := app.NewServices()
+	shell := ui.NewShell(services)
+
+	mygo.App.WhenReady(func() {
+		mygo.NewWindow(mygo.WindowOptions{
+			Title:     "LarkFM",
+			Width:     960,
+			Height:    640,
+			MinWidth:  640,
+			MinHeight: 480,
+			StateKey:  "main",
+			Content:   shell.Content(),
+		})
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

@@ -1,0 +1,11 @@
+{
+  "name": "LarkFM",
+  "slug": "larkfm",
+  "identifier": "studio.mellowbit.larkfm",
+  "version": "0.1.0",
+  "main": "./cmd/larkfm",
+  "out": "build",
+  "linux": {
+    "maintainer": "Mellowbit <dev@mellowbit.studio>"
+  }
+}
