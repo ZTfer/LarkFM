@@ -2,119 +2,35 @@ import LarkFMCore
 import LarkFMInfrastructure
 import SwiftUI
 
-struct PlayerBarView: View {
+struct PlaybackTopActions: View {
     @Bindable var playback: PlaybackController
-    @State private var isSeeking = false
-    @State private var seekDraft: Double = 0
 
     var body: some View {
-        if playback.current != nil {
-            VStack(spacing: 8) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(playback.current?.title.isEmpty == false
-                             ? (playback.current?.title ?? "")
-                             : "Untitled episode")
-                            .font(.headline)
-                            .lineLimit(1)
-                        Text(statusLabel)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            Menu("×\(String(format: "%g", playback.rate))") {
+                ForEach(PlaybackRateOption.allCases, id: \.rawValue) { option in
+                    Button("×\(String(format: "%g", option.rawValue))") {
+                        playback.setRate(option.rawValue)
                     }
-                    Spacer(minLength: 8)
-                    controlButtons
-                }
-
-                HStack(spacing: 8) {
-                    Text(formatMs(displayPositionMs))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, alignment: .leading)
-                    Slider(
-                        value: Binding(
-                            get: { isSeeking ? seekDraft : Double(displayPositionMs) },
-                            set: { seekDraft = $0 }
-                        ),
-                        in: 0...Double(max(sliderMax, 1)),
-                        onEditingChanged: { editing in
-                            if editing {
-                                isSeeking = true
-                                seekDraft = Double(displayPositionMs)
-                            } else {
-                                isSeeking = false
-                                playback.seek(toMs: Int(seekDraft))
-                            }
-                        }
-                    )
-                    .disabled(durationMs == nil)
-                    Text(durationMs.map(formatMs) ?? "--:--")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, alignment: .trailing)
-                }
-
-                HStack {
-                    rateMenu
-                    sleepMenu
-                    Spacer()
-                    Toggle("Continuous", isOn: Binding(
-                        get: { playback.continuousPlay },
-                        set: { playback.continuousPlay = $0 }
-                    ))
-                    .font(.caption)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.bar)
-        }
-    }
+            .menuStyle(.borderlessButton)
+            .font(.system(size: 12))
 
-    private var controlButtons: some View {
-        HStack(spacing: 10) {
-            Button { playback.skipBackward() } label: {
-                Image(systemName: "gobackward.\(PlaybackSettings.skipBackSeconds())")
+            Menu {
+                Button("Off") { playback.sleepTimer.setMode(.off) }
+                Button("15 min") { playback.sleepTimer.setMode(.minutes(15)) }
+                Button("30 min") { playback.sleepTimer.setMode(.minutes(30)) }
+                Button("45 min") { playback.sleepTimer.setMode(.minutes(45)) }
+                Button("60 min") { playback.sleepTimer.setMode(.minutes(60)) }
+                Button("End of Episode") { playback.sleepTimer.setMode(.endOfEpisode) }
+            } label: {
+                Image(systemName: "moon.zzz")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Skip back")
-
-            Button { playback.togglePlayPause() } label: {
-                Image(systemName: playPauseSymbol)
-                    .font(.title2)
-            }
-            .buttonStyle(.borderless)
-            .disabled(!canToggle)
-            .accessibilityLabel(playPauseAccessibilityLabel)
-
-            Button { playback.skipForward() } label: {
-                Image(systemName: "goforward.\(PlaybackSettings.skipForwardSeconds())")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Skip forward")
+            .menuStyle(.borderlessButton)
+            .help(sleepLabel)
+            .accessibilityLabel(sleepLabel)
         }
-    }
-
-    private var rateMenu: some View {
-        Menu("\(String(format: "%g", playback.rate))×") {
-            ForEach(PlaybackRateOption.allCases, id: \.rawValue) { option in
-                Button("\(String(format: "%g", option.rawValue))×") {
-                    playback.setRate(option.rawValue)
-                }
-            }
-        }
-        .font(.caption)
-    }
-
-    private var sleepMenu: some View {
-        Menu(sleepLabel) {
-            Button("Off") { playback.sleepTimer.setMode(.off) }
-            Button("15 min") { playback.sleepTimer.setMode(.minutes(15)) }
-            Button("30 min") { playback.sleepTimer.setMode(.minutes(30)) }
-            Button("45 min") { playback.sleepTimer.setMode(.minutes(45)) }
-            Button("60 min") { playback.sleepTimer.setMode(.minutes(60)) }
-            Button("End of Episode") { playback.sleepTimer.setMode(.endOfEpisode) }
-        }
-        .font(.caption)
     }
 
     private var sleepLabel: String {
@@ -123,6 +39,123 @@ struct PlayerBarView: View {
         case .minutes(let m): return "Sleep \(m)m"
         case .endOfEpisode: return "Sleep EOE"
         }
+    }
+}
+
+struct PlayerBarView: View {
+    @Bindable var playback: PlaybackController
+    var artworkURL: String?
+    var publishedAt: Date?
+
+    @State private var isSeeking = false
+    @State private var seekDraft: Double = 0
+
+    var body: some View {
+        if playback.current != nil {
+            HStack(alignment: .center, spacing: 12) {
+                PodcastArtworkView(urlString: artworkURL, size: 40, cornerRadius: 8)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    if let publishedAt {
+                        Text(publishedAt.formatted(date: .long, time: .omitted))
+                            .font(.system(size: 8))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(statusLabel)
+                            .font(.system(size: 8))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Text(titleText)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    progressTrack
+                }
+
+                controlButtons
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 520)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(color: .black.opacity(0.1), radius: 18, y: 6)
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private var titleText: String {
+        if playback.current?.title.isEmpty == false {
+            return playback.current?.title ?? ""
+        }
+        return String(localized: "Untitled episode")
+    }
+
+    private var progressTrack: some View {
+        GeometryReader { geo in
+            let maxMs = Double(max(sliderMax, 1))
+            let value = isSeeking ? seekDraft : Double(displayPositionMs)
+            let fraction = min(max(value / maxMs, 0), 1)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.12))
+                    .frame(height: 2)
+                Capsule()
+                    .fill(Color.primary)
+                    .frame(width: max(geo.size.width * fraction, 0), height: 2)
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        guard durationMs != nil else { return }
+                        isSeeking = true
+                        let ratio = min(max(drag.location.x / max(geo.size.width, 1), 0), 1)
+                        seekDraft = ratio * maxMs
+                    }
+                    .onEnded { _ in
+                        guard durationMs != nil else { return }
+                        isSeeking = false
+                        playback.seek(toMs: Int(seekDraft))
+                    }
+            )
+            .disabled(durationMs == nil)
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(PlaybackFormatting.clockLabel(displayPositionMs))
+        }
+        .frame(height: 12)
+    }
+
+    private var controlButtons: some View {
+        HStack(spacing: 14) {
+            Button { playback.skipBackward() } label: {
+                Image(systemName: "gobackward.\(PlaybackSettings.skipBackSeconds())")
+                    .font(.system(size: 14))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Skip back")
+
+            Button { playback.togglePlayPause() } label: {
+                Image(systemName: playPauseSymbol)
+                    .font(.system(size: 24))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canToggle)
+            .accessibilityLabel(playPauseAccessibilityLabel)
+
+            Button { playback.skipForward() } label: {
+                Image(systemName: "goforward.\(PlaybackSettings.skipForwardSeconds())")
+                    .font(.system(size: 14))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Skip forward")
+        }
+        .foregroundStyle(.primary)
     }
 
     private var durationMs: Int? {
@@ -166,16 +199,5 @@ struct PlayerBarView: View {
         case .ended: return "Ended"
         case .failed(message: let message): return message
         }
-    }
-
-    private func formatMs(_ ms: Int) -> String {
-        let total = max(0, ms) / 1000
-        let h = total / 3600
-        let m = (total % 3600) / 60
-        let s = total % 60
-        if h > 0 {
-            return String(format: "%d:%02d:%02d", h, m, s)
-        }
-        return String(format: "%d:%02d", m, s)
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 struct PodcastArtworkView: View {
     let urlString: String?
     var size: CGFloat = 72
+    var cornerRadius: CGFloat = 8
 
     var body: some View {
         Group {
@@ -27,7 +28,7 @@ struct PodcastArtworkView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .accessibilityHidden(true)
     }
 

@@ -1,0 +1,120 @@
+import LarkFMCore
+import SwiftUI
+
+/// Feed-style episode row matching the macOS home design (artwork, relative time, summary, play pill).
+struct EpisodeFeedRow<MenuContent: View>: View {
+    let title: String
+    let summary: String?
+    let pubDate: Date?
+    let durationMs: Int?
+    let artworkURL: String?
+    let isPlaying: Bool
+    let playEnabled: Bool
+    let onPlay: () -> Void
+    let onOpen: (() -> Void)?
+    @ViewBuilder let menu: () -> MenuContent
+
+    init(
+        title: String,
+        summary: String? = nil,
+        pubDate: Date? = nil,
+        durationMs: Int? = nil,
+        artworkURL: String? = nil,
+        isPlaying: Bool = false,
+        playEnabled: Bool = true,
+        onPlay: @escaping () -> Void,
+        onOpen: (() -> Void)? = nil,
+        @ViewBuilder menu: @escaping () -> MenuContent
+    ) {
+        self.title = title
+        self.summary = summary
+        self.pubDate = pubDate
+        self.durationMs = durationMs
+        self.artworkURL = artworkURL
+        self.isPlaying = isPlaying
+        self.playEnabled = playEnabled
+        self.onPlay = onPlay
+        self.onOpen = onOpen
+        self.menu = menu
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            PodcastArtworkView(urlString: artworkURL, size: 44, cornerRadius: 6)
+
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let pubDate {
+                        Text(PlaybackFormatting.relativeTime(from: pubDate))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.primary.opacity(0.3))
+                    }
+
+                    Text(displayTitle)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+
+                    if !displaySummary.isEmpty {
+                        Text(displaySummary)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                    }
+                }
+
+                HStack {
+                    playPill
+                    Spacer(minLength: 8)
+                    Menu {
+                        menu()
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("More")
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onOpen?()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(displayTitle)
+    }
+
+    private var displayTitle: String {
+        title.isEmpty ? String(localized: "Untitled") : title
+    }
+
+    private var displaySummary: String {
+        PlainTextHTML.strip(summary)
+    }
+
+    private var playPill: some View {
+        Button(action: onPlay) {
+            HStack(spacing: 4) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                if let durationMs {
+                    Text(PlaybackFormatting.shortDurationLabel(durationMs))
+                        .font(.system(size: 12))
+                }
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!playEnabled)
+        .accessibilityLabel(isPlaying ? "Pause" : "Play")
+    }
+}
