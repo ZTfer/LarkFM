@@ -129,4 +129,5 @@ private func repositoryRoot(filePath: String = #filePath) throws -> URL {
         return
     }
     #expect(services.subscriptionRepository != nil)
+    #expect(services.playback != nil)
 }

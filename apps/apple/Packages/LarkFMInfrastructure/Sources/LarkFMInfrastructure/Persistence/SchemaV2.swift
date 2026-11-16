@@ -17,15 +17,20 @@ public enum LarkFMSchemaV2: VersionedSchema {
 
 public enum LarkFMMigrationPlan: SchemaMigrationPlan {
     public static var schemas: [any VersionedSchema.Type] {
-        [LarkFMSchemaV1.self, LarkFMSchemaV2.self]
+        [LarkFMSchemaV1.self, LarkFMSchemaV2.self, LarkFMSchemaV3.self]
     }
 
     public static var stages: [MigrationStage] {
-        [migrateV1toV2]
+        [migrateV1toV2, migrateV2toV3]
     }
 
     static let migrateV1toV2 = MigrationStage.lightweight(
         fromVersion: LarkFMSchemaV1.self,
         toVersion: LarkFMSchemaV2.self
+    )
+
+    static let migrateV2toV3 = MigrationStage.lightweight(
+        fromVersion: LarkFMSchemaV2.self,
+        toVersion: LarkFMSchemaV3.self
     )
 }

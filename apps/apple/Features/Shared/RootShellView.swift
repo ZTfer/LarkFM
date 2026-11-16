@@ -7,6 +7,7 @@ struct RootShellView: View {
     @Bindable var services: ApplicationServices
     @State private var library: LibraryModel
     @State private var showingAddFeed = false
+    @Environment(\.scenePhase) private var scenePhase
 
     init(services: ApplicationServices) {
         self.services = services
@@ -20,7 +21,7 @@ struct RootShellView: View {
                 ProgressView("Opening library…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .ready:
-                librarySplit
+                libraryChrome
             case .unavailable(let message):
                 StoreRecoveryView(message: message) {
                     services.retryOpenStore()
@@ -37,8 +38,23 @@ struct RootShellView: View {
                 await library.reload()
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                services.persistPlaybackForTermination()
+            }
+        }
         .sheet(isPresented: $showingAddFeed) {
             AddFeedView(services: services)
+        }
+    }
+
+    private var libraryChrome: some View {
+        VStack(spacing: 0) {
+            librarySplit
+            if let playback = services.playback {
+                Divider()
+                PlayerBarView(playback: playback)
+            }
         }
     }
 
@@ -83,20 +99,7 @@ struct RootShellView: View {
                 )
             } else {
                 List(library.episodes) { episode in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(episode.title.isEmpty ? "Untitled" : episode.title)
-                        HStack {
-                            if let date = episode.pubDate {
-                                Text(date.formatted(date: .abbreviated, time: .omitted))
-                            }
-                            if let ms = episode.durationMs {
-                                Text(durationLabel(ms))
-                            }
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 2)
+                    episodeRow(episode)
                 }
                 .navigationTitle(
                     library.subscriptions.first { $0.feedKey == library.selectedFeedKey }?.feed?.title
@@ -104,6 +107,57 @@ struct RootShellView: View {
                 )
             }
         }
+    }
+
+    @ViewBuilder
+    private func episodeRow(_ episode: EpisodeSnapshot) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(episode.title.isEmpty ? "Untitled" : episode.title)
+                HStack {
+                    if let date = episode.pubDate {
+                        Text(date.formatted(date: .abbreviated, time: .omitted))
+                    }
+                    if let ms = episode.durationMs {
+                        Text(durationLabel(ms))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button {
+                play(episode)
+            } label: {
+                Image(systemName: "play.circle.fill")
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .disabled(playbackURL(for: episode) == nil)
+            .accessibilityLabel("Play \(episode.title.isEmpty ? "episode" : episode.title)")
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func play(_ episode: EpisodeSnapshot) {
+        guard let url = playbackURL(for: episode), let playback = services.playback else { return }
+        playback.play(
+            EpisodePlaybackIdentity(
+                feedKey: episode.feedKey,
+                episodeKey: episode.episodeKey,
+                title: episode.title,
+                enclosureURL: url,
+                durationMs: episode.durationMs
+            )
+        )
+    }
+
+    private func playbackURL(for episode: EpisodeSnapshot) -> URL? {
+        guard let raw = episode.enclosureURL, let url = URL(string: raw),
+              url.scheme == "http" || url.scheme == "https" else {
+            return nil
+        }
+        return url
     }
 
     private func durationLabel(_ ms: Int) -> String {

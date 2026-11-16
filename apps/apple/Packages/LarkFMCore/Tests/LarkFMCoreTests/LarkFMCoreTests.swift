@@ -135,6 +135,35 @@ private struct URLNormalizeExpected: Decodable {
     }
 }
 
+@Test func progressThrottleRequiresFiveSeconds() {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    #expect(PlaybackProgressPolicy.shouldThrottlePersist(now: t0, lastPersistedAt: nil))
+    #expect(
+        PlaybackProgressPolicy.shouldThrottlePersist(
+            now: t0.addingTimeInterval(4.9),
+            lastPersistedAt: t0
+        ) == false
+    )
+    #expect(
+        PlaybackProgressPolicy.shouldThrottlePersist(
+            now: t0.addingTimeInterval(5),
+            lastPersistedAt: t0
+        )
+    )
+}
+
+@Test func behaviorContractCasesExist() throws {
+    let root = try ContractPaths.repositoryRoot()
+    let pause = root.appendingPathComponent(
+        "packages/contracts/behavior/native-v1/cases/e1-pause-persist/expected.json"
+    )
+    let restore = root.appendingPathComponent(
+        "packages/contracts/behavior/native-v1/cases/e1-restore-paused/expected.json"
+    )
+    #expect(FileManager.default.fileExists(atPath: pause.path))
+    #expect(FileManager.default.fileExists(atPath: restore.path))
+}
+
 enum ContractPaths {
     static func repositoryRoot(filePath: String = #filePath) throws -> URL {
         var url = URL(fileURLWithPath: filePath)

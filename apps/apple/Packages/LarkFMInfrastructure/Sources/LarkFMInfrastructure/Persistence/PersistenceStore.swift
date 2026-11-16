@@ -25,7 +25,7 @@ public struct PersistenceStoreConfiguration: Sendable {
 
     public static func temporaryDisk() throws -> PersistenceStoreConfiguration {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LarkFM-M2-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("LarkFM-E1-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("library.store")
         return PersistenceStoreConfiguration(storeURL: url, inMemory: false)
@@ -48,7 +48,7 @@ public final class PersistenceStore: Sendable {
             throw StoreBootstrapError.injectedFailure
         }
 
-        let schema = Schema(versionedSchema: LarkFMSchemaV2.self)
+        let schema = Schema(versionedSchema: LarkFMSchemaV3.self)
         let modelConfiguration: ModelConfiguration
         if configuration.inMemory {
             modelConfiguration = ModelConfiguration(
@@ -84,5 +84,9 @@ public final class PersistenceStore: Sendable {
 
     public func makeSubscriptionRepository() -> SubscriptionStore {
         SubscriptionStore(modelContainer: container)
+    }
+
+    public func makeEpisodeStateRepository() -> EpisodeStateStore {
+        EpisodeStateStore(modelContainer: container)
     }
 }

@@ -1,0 +1,176 @@
+import Foundation
+import Testing
+import LarkFMCore
+@testable import LarkFMInfrastructure
+
+@MainActor
+final class FakePlaybackEngine: PlaybackEngine {
+    var boundSessionID: PlaybackSessionID?
+    var onPositionMs: ((Int, PlaybackSessionID) -> Void)?
+    var onStatus: ((PlaybackStatus, PlaybackSessionID) -> Void)?
+    var onEnded: ((PlaybackSessionID) -> Void)?
+
+    var positionMs: Int = 0
+    var durationMs: Int? = 60_000
+    private(set) var isPlaying = false
+    private(set) var loadedURLs: [URL] = []
+    var loadDelayNanoseconds: UInt64 = 0
+
+    func load(url: URL, sessionID: PlaybackSessionID) async throws {
+        boundSessionID = sessionID
+        loadedURLs.append(url)
+        onStatus?(.loading, sessionID)
+        if loadDelayNanoseconds > 0 {
+            try await Task.sleep(nanoseconds: loadDelayNanoseconds)
+        }
+        onStatus?(.paused, sessionID)
+    }
+
+    func play() {
+        isPlaying = true
+        if let session = boundSessionID {
+            onStatus?(.playing, session)
+        }
+    }
+
+    func pause() {
+        isPlaying = false
+        if let session = boundSessionID {
+            onStatus?(.paused, session)
+        }
+    }
+
+    func seek(toMs positionMs: Int) async {
+        self.positionMs = max(0, positionMs)
+    }
+
+    func stop() {
+        isPlaying = false
+        boundSessionID = nil
+    }
+
+    func currentPositionMs() -> Int { positionMs }
+    func currentDurationMs() -> Int? { durationMs }
+
+    func emitPosition(_ ms: Int, session: PlaybackSessionID) {
+        positionMs = ms
+        onPositionMs?(ms, session)
+    }
+}
+
+actor InMemoryEpisodeStateRepository: EpisodeStateRepository {
+    private var states: [String: EpisodeStateSnapshot] = [:]
+
+    func upsertProgress(_ snapshot: EpisodeStateSnapshot) async throws {
+        states[snapshot.compositeKey] = snapshot
+    }
+
+    func fetchState(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeStateSnapshot? {
+        states["\(feedKey.rawValue)|\(episodeKey.rawValue)"]
+    }
+
+    func fetchMostRecentlyPlayed() async throws -> EpisodeStateSnapshot? {
+        states.values.max(by: { $0.lastPlayedAt < $1.lastPlayedAt })
+    }
+}
+
+private func makeIdentity(
+    key: String,
+    title: String,
+    url: String = "https://cdn.example.com/ep.mp3"
+) throws -> EpisodePlaybackIdentity {
+    EpisodePlaybackIdentity(
+        feedKey: try FeedKey.fromRawURLString("https://example.com/show.xml"),
+        episodeKey: EpisodeKey(rawValue: key, source: .guid),
+        title: title,
+        enclosureURL: URL(string: url)!,
+        durationMs: 60_000
+    )
+}
+
+@Test @MainActor
+func playbackPausePersistsPosition() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    let identity = try makeIdentity(key: "ep1", title: "One")
+
+    controller.play(identity)
+    await controller.waitForPendingCommands()
+    engine.positionMs = 12_000
+    controller.pause()
+    await controller.waitForPendingCommands()
+
+    #expect(controller.status == .paused)
+    let saved = try await repo.fetchState(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
+    #expect(saved?.positionMs == 12_000)
+    #expect(saved?.title == "One")
+}
+
+@Test @MainActor
+func playbackRestoreStartsPausedAtSavedPosition() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let identity = try makeIdentity(key: "ep-restore", title: "Restore Me")
+    try await repo.upsertProgress(
+        EpisodeStateSnapshot(
+            feedKey: identity.feedKey,
+            episodeKey: identity.episodeKey,
+            positionMs: 45_000,
+            durationMs: 60_000,
+            lastPlayedAt: Date(),
+            title: identity.title,
+            enclosureURL: identity.enclosureURL.absoluteString
+        )
+    )
+
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    controller.restoreLastSessionPaused()
+    await controller.waitForPendingCommands()
+
+    #expect(controller.status == .paused)
+    #expect(controller.positionMs == 45_000)
+    #expect(engine.isPlaying == false)
+    #expect(controller.current?.episodeKey == identity.episodeKey)
+}
+
+@Test @MainActor
+func staleSessionCallbacksAreIgnored() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    let a = try makeIdentity(key: "a", title: "A", url: "https://cdn.example.com/a.mp3")
+    let b = try makeIdentity(key: "b", title: "B", url: "https://cdn.example.com/b.mp3")
+
+    controller.play(a)
+    await controller.waitForPendingCommands()
+    let sessionA = try #require(controller.sessionID)
+
+    controller.play(b)
+    await controller.waitForPendingCommands()
+    let sessionB = try #require(controller.sessionID)
+    #expect(sessionA != sessionB)
+
+    engine.emitPosition(99_999, session: sessionA)
+    #expect(controller.positionMs != 99_999)
+    #expect(controller.current?.episodeKey == b.episodeKey)
+}
+
+@Test @MainActor
+func switchingEpisodePersistsPreviousBeforeNewSession() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    let a = try makeIdentity(key: "a", title: "A", url: "https://cdn.example.com/a.mp3")
+    let b = try makeIdentity(key: "b", title: "B", url: "https://cdn.example.com/b.mp3")
+
+    controller.play(a)
+    await controller.waitForPendingCommands()
+    engine.positionMs = 8_000
+    controller.play(b)
+    await controller.waitForPendingCommands()
+
+    let savedA = try await repo.fetchState(feedKey: a.feedKey, episodeKey: a.episodeKey)
+    #expect(savedA?.positionMs == 8_000)
+    #expect(controller.current?.episodeKey == b.episodeKey)
+}

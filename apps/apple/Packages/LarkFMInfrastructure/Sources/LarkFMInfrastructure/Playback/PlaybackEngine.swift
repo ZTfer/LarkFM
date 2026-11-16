@@ -1,0 +1,18 @@
+import Foundation
+import LarkFMCore
+
+@MainActor
+public protocol PlaybackEngine: AnyObject {
+    var boundSessionID: PlaybackSessionID? { get set }
+    var onPositionMs: ((Int, PlaybackSessionID) -> Void)? { get set }
+    var onStatus: ((PlaybackStatus, PlaybackSessionID) -> Void)? { get set }
+    var onEnded: ((PlaybackSessionID) -> Void)? { get set }
+
+    func load(url: URL, sessionID: PlaybackSessionID) async throws
+    func play()
+    func pause()
+    func seek(toMs positionMs: Int) async
+    func stop()
+    func currentPositionMs() -> Int
+    func currentDurationMs() -> Int?
+}

@@ -1,0 +1,8 @@
+{
+  "events": ["persist-position-45000ms", "close-store", "reopen", "restore"],
+  "expected": {
+    "positionMs": 45000,
+    "status": "paused",
+    "autoplay": false
+  }
+}

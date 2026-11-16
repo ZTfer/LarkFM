@@ -1,0 +1,7 @@
+{
+  "events": ["play", "advance-to-12000ms", "pause"],
+  "expected": {
+    "persistedPositionMs": 12000,
+    "statusAfterPause": "paused"
+  }
+}

@@ -1,3 +1,4 @@
+import AppKit
 import LarkFMInfrastructure
 import SwiftUI
 
@@ -9,6 +10,9 @@ struct LarkFMApp: App {
         WindowGroup {
             RootShellView(services: services)
                 .frame(minWidth: 720, minHeight: 480)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    services.persistPlaybackForTermination()
+                }
         }
         .commands {
             CommandGroup(replacing: .newItem) {}
