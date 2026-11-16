@@ -131,3 +131,59 @@ private func repositoryRoot(filePath: String = #filePath) throws -> URL {
     #expect(services.subscriptionRepository != nil)
     #expect(services.playback != nil)
 }
+
+@Test func applicationLibraryUsesLarkFMStorePath() throws {
+    let configuration = try PersistenceStoreConfiguration.applicationLibrary()
+    let storeURL = try #require(configuration.storeURL)
+    #expect(storeURL.lastPathComponent == "library.store")
+    #expect(storeURL.pathComponents.suffix(2) == ["LarkFM", "library.store"])
+    #expect(configuration.inMemory == false)
+}
+
+@Test func quarantineStoreFilesAllowsFreshOpen() throws {
+    let configuration = try PersistenceStoreConfiguration.temporaryDisk()
+    let storeURL = try #require(configuration.storeURL)
+
+    _ = try PersistenceStore.open(configuration)
+    #expect(FileManager.default.fileExists(atPath: storeURL.path))
+
+    try PersistenceStore.quarantineStoreFiles(at: storeURL)
+    #expect(FileManager.default.fileExists(atPath: storeURL.path) == false)
+
+    let reopened = try PersistenceStore.open(
+        PersistenceStoreConfiguration(storeURL: storeURL, inMemory: false)
+    )
+    #expect(reopened.configuration.storeURL == storeURL)
+}
+
+@Test @MainActor func applicationServicesResetLibraryQuarantinesAndReopens() async throws {
+    let configuration = try PersistenceStoreConfiguration.temporaryDisk()
+    let storeURL = try #require(configuration.storeURL)
+    let services = ApplicationServices {
+        PersistenceStoreConfiguration(storeURL: storeURL, inMemory: false)
+    }
+
+    services.bootstrap()
+    guard case .ready = services.phase else {
+        Issue.record("Expected ready phase before reset")
+        return
+    }
+    #expect(FileManager.default.fileExists(atPath: storeURL.path))
+
+    let repository = try #require(services.subscriptionRepository)
+    _ = try await repository.upsertFeedAndSubscribe(
+        url: URL(string: "https://example.com/reset-library.xml")!,
+        title: "Before Reset",
+        author: nil
+    )
+    let before = try await repository.listSubscriptions()
+    #expect(before.count == 1)
+
+    services.resetLibraryAndReopen()
+    guard case .ready = services.phase else {
+        Issue.record("Expected ready phase after reset")
+        return
+    }
+    let after = try await services.subscriptionRepository?.listSubscriptions() ?? []
+    #expect(after.isEmpty)
+}

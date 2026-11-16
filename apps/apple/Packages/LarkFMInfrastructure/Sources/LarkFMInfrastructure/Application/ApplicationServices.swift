@@ -41,7 +41,7 @@ public final class ApplicationServices {
 
     public init(
         configurationFactory: @escaping @Sendable () throws -> PersistenceStoreConfiguration = {
-            PersistenceStoreConfiguration()
+            try PersistenceStoreConfiguration.applicationLibrary()
         },
         fetcherFactory: @escaping @Sendable () -> any FeedFetching = {
             URLSessionFeedFetcher()
@@ -162,6 +162,21 @@ public final class ApplicationServices {
     }
 
     public func retryOpenStore() {
+        bootstrap()
+    }
+
+    /// User-initiated recovery: quarantine the on-disk library, then reopen a fresh one.
+    public func resetLibraryAndReopen() {
+        do {
+            let configuration = try configurationFactory()
+            if let storeURL = configuration.storeURL, !configuration.inMemory {
+                try PersistenceStore.quarantineStoreFiles(at: storeURL)
+            }
+        } catch {
+            lastErrorMessage = String(describing: error)
+            phase = .unavailable(message: lastErrorMessage ?? "Unavailable")
+            return
+        }
         bootstrap()
     }
 

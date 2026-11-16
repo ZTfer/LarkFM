@@ -23,6 +23,21 @@ public struct PersistenceStoreConfiguration: Sendable {
         self.forceOpenFailure = forceOpenFailure
     }
 
+    /// App-scoped library path. Never use the unnamed SwiftData `default.store`
+    /// (it collides with other apps / stale schemas under Application Support).
+    public static func applicationLibrary() throws -> PersistenceStoreConfiguration {
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let directory = support.appendingPathComponent("LarkFM", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("library.store")
+        return PersistenceStoreConfiguration(storeURL: url, inMemory: false)
+    }
+
     public static func temporaryDisk() throws -> PersistenceStoreConfiguration {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("LarkFM-M2-\(UUID().uuidString)", isDirectory: true)
@@ -79,6 +94,22 @@ public final class PersistenceStore: Sendable {
             return PersistenceStore(configuration: configuration, container: container)
         } catch {
             throw StoreBootstrapError.openFailed(String(describing: error))
+        }
+    }
+
+    /// Moves store files aside so a later `open` can create a fresh library.
+    /// Does not delete files (product recovery must be user-initiated).
+    public static func quarantineStoreFiles(at storeURL: URL) throws {
+        let fm = FileManager.default
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let directory = storeURL.deletingLastPathComponent()
+        let baseName = storeURL.lastPathComponent
+        let suffixes = ["", "-shm", "-wal"]
+        for suffix in suffixes {
+            let source = directory.appendingPathComponent(baseName + suffix)
+            guard fm.fileExists(atPath: source.path) else { continue }
+            let destination = directory.appendingPathComponent("\(baseName).quarantine-\(stamp)\(suffix)")
+            try fm.moveItem(at: source, to: destination)
         }
     }
 

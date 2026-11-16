@@ -25,9 +25,11 @@ struct RootShellView: View {
             case .ready:
                 libraryChrome
             case .unavailable(let message):
-                StoreRecoveryView(message: message) {
-                    services.retryOpenStore()
-                }
+                StoreRecoveryView(
+                    message: message,
+                    onRetry: { services.retryOpenStore() },
+                    onResetLibrary: { services.resetLibraryAndReopen() }
+                )
             }
         }
         .task {
@@ -596,16 +598,20 @@ struct RootShellView: View {
 struct StoreRecoveryView: View {
     let message: String
     let onRetry: () -> Void
+    var onResetLibrary: (() -> Void)?
 
     var body: some View {
         ContentUnavailableView {
             Label("Library Unavailable", systemImage: "externaldrive.badge.exclamationmark")
         } description: {
             Text(message)
-            Text("The library was not deleted. You can retry opening it.")
+            Text("The library was not deleted. You can retry opening it, or reset to a new empty library.")
         } actions: {
             Button("Retry", action: onRetry)
                 .keyboardShortcut(.defaultAction)
+            if let onResetLibrary {
+                Button("Reset Library", role: .destructive, action: onResetLibrary)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
