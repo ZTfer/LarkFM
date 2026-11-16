@@ -1,3 +1,4 @@
-// Package persistence will own SQLite schema, migrations and repository
-// implementations (L1+). L0 leaves this package empty on purpose.
+// Package persistence owns SQLite schema, migrations and repository
+// implementations. UI and core must not import database/sql drivers
+// from this package's callers except through app assembly.
 package persistence

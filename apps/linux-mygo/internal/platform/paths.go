@@ -1,0 +1,51 @@
+package platform
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+const (
+	appSupportName = "LarkFM"
+	libraryFile    = "library.sqlite"
+)
+
+// DataDir returns the per-user application data directory for LarkFM.
+// Linux: $XDG_DATA_HOME/LarkFM or ~/.local/share/LarkFM
+// macOS (dev): ~/Library/Application Support/LarkFM
+// Other: OS user config dir / LarkFM
+func DataDir() (string, error) {
+	switch runtime.GOOS {
+	case "linux":
+		if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+			return filepath.Join(xdg, appSupportName), nil
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, ".local", "share", appSupportName), nil
+	case "darwin":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, "Library", "Application Support", appSupportName), nil
+	default:
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(base, appSupportName), nil
+	}
+}
+
+// LibraryDBPath is the default on-disk SQLite library path.
+func LibraryDBPath() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, libraryFile), nil
+}

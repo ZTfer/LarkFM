@@ -11,7 +11,7 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/app"
 )
 
-// Shell is the root window content for L0: brand + stage, no product flows yet.
+// Shell is the root window content: brand, stage, library status / recovery.
 type Shell struct {
 	services *app.Services
 }
@@ -35,7 +35,24 @@ func (s *Shell) view(c *ui.Context) {
 		ui.Text(c, "LarkFM").FontSize(32).Bold()
 		ui.Text(c, fmt.Sprintf("Linux · MyGo · %s", s.services.StageLabel())).
 			TextColor(t.TextMuted)
-		ui.Text(c, "工程壳已就绪。Feed / 播放 / 下载将按 L1–L5 接入。").
-			TextColor(t.TextMuted)
+
+		switch s.services.Phase() {
+		case app.PhaseIdle, app.PhaseLoading:
+			ui.Text(c, "正在打开本地资料库…").TextColor(t.TextMuted)
+		case app.PhaseUnavailable:
+			ui.Text(c, "无法打开本地资料库").Bold()
+			ui.Text(c, s.services.LastError()).TextColor(t.TextMuted)
+			ui.Text(c, "不会自动删除数据库。修复权限或磁盘问题后重试。").
+				TextColor(t.TextMuted)
+			if ui.PrimaryButton(c, "重试").Clicked() {
+				s.services.Retry()
+			}
+		case app.PhaseReady:
+			ui.Text(c, "本地资料库已就绪").TextColor(t.TextMuted)
+			ui.Textf(c, "订阅数：%d", s.services.SubscriptionCount()).
+				TextColor(t.TextMuted)
+			ui.Text(c, "Feed / 播放 / 下载将按 L2–L5 接入。").
+				TextColor(t.TextMuted)
+		}
 	})
 }

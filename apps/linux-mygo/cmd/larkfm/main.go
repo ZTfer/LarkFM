@@ -14,7 +14,7 @@ func main() {
 	shell := ui.NewShell(services)
 
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "LarkFM",
 			Width:     960,
 			Height:    640,
@@ -23,6 +23,10 @@ func main() {
 			StateKey:  "main",
 			Content:   shell.Content(),
 		})
+		services.SetRedraw(func() {
+			win.Invalidate()
+		})
+		services.Bootstrap()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

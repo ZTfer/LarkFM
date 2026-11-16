@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**L0 工程壳**（可 `go test` / `go tool mygo build`）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
+当前阶段：**L1 持久化**（SQLite schema v1 + 开库/重试壳）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
 
 ## 工具链（已冻结）
 
@@ -10,9 +10,11 @@ Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 
 |----|------|
 | Go | 1.27.4+（与 `go.mod` 一致） |
 | MyGo | v0.9.1（`tool` + `require`） |
+| SQLite | `modernc.org/sqlite`（纯 Go，见 `go.mod`） |
 | UI | MyGo native `ui`（无 Bun / WebView 前端） |
 | 模块路径 | `github.com/ZTfer/LarkFM/apps/linux-mygo` |
 | Bundle ID | `studio.mellowbit.larkfm`（`mygo.json`） |
+| 默认库路径 | Linux：`$XDG_DATA_HOME/LarkFM/library.sqlite`；macOS 开发：`~/Library/Application Support/LarkFM/library.sqlite` |
 
 ```bash
 cd apps/linux-mygo
