@@ -29,18 +29,23 @@ apps/apple/
 
 ## 可执行检查命令
 
-在仓库根目录执行：
+在仓库根目录执行。当前聚焦 macOS：一次只 build 对应平台，默认不必连跑 iOS。
 
 ```bash
 swift test --package-path apps/apple/Packages/LarkFMCore
 swift test --package-path apps/apple/Packages/LarkFMInfrastructure
 xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
+```
+
+改动 iOS 入口或做双端冒烟时再追加：
+
+```bash
 xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-iOS -destination 'generic/platform=iOS Simulator' build
 ```
 
-预期：两条 `swift test` 全部通过；两条 `xcodebuild` 末行 `** BUILD SUCCEEDED **`，退出码 0。
+预期：`swift test` 全部通过；所跑 `xcodebuild` 末行 `** BUILD SUCCEEDED **`，退出码 0。
 
-在 Xcode 中打开 `apps/apple/LarkFM.xcodeproj`，选择 `LarkFM-macOS` / `LarkFM-iOS` scheme 即可运行空壳。库打开失败时显示恢复界面，可重试，不会自动删库。
+在 Xcode 中打开 `apps/apple/LarkFM.xcodeproj`，选择当前聚焦的 scheme（现为 `LarkFM-macOS`）即可运行。库打开失败时显示恢复界面，可重试，不会自动删库。
 
 ## 开发方向
 

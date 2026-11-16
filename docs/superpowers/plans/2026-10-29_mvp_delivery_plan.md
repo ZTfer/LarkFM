@@ -156,16 +156,15 @@ flutter test
 
 ### 9.2 M1 必须落地的原生入口
 
-以下是目标命令，当前两个包与 scheme 尚未创建，不能把列出命令当作运行记录：
+包与 scheme 已落地。日常交付按当前聚焦平台只跑对应 scheme；当前聚焦 macOS：
 
 ```bash
 swift test --package-path apps/apple/Packages/LarkFMCore
 swift test --package-path apps/apple/Packages/LarkFMInfrastructure
 xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
-xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-iOS -destination 'generic/platform=iOS Simulator' build
 ```
 
-M1 还需建立并记录真正可运行的 UI test scheme 和测试 destination。CI 托管不作为启动条件，本地可重复执行与保留结果是必须项。原生规则正式修订后，按实际改动运行本端与契约检查，旧 Flutter 不应长期成为原生交付依赖。
+iOS scheme 在改动 iOS 入口或双端冒烟时再跑，不作为默认门。CI 托管不作为启动条件，本地可重复执行与保留结果是必须项。原生规则见根 `AGENTS.md` 与 `.agents/rules/ai-rules-for-apple-swift.md`；旧 Flutter 不应长期成为原生交付依赖。
 
 ### 9.3 每个阶段的交付记录模板
 

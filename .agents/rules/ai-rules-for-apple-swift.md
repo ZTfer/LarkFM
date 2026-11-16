@@ -31,12 +31,17 @@
 
 ## 验收命令
 
-修改 `apps/apple/` 时，交付前必须实跑：
+修改 `apps/apple/` 时，交付前必须实跑两包测试，并 **只 build 当前聚焦平台**。当前聚焦 macOS，默认：
 
 ```bash
 swift test --package-path apps/apple/Packages/LarkFMCore
 swift test --package-path apps/apple/Packages/LarkFMInfrastructure
 xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
+```
+
+不要默认再跑 `LarkFM-iOS`。仅当本次改动触及 `Apps/iOS/`、iOS 专属工程配置，或明确做 M5 / 双端冒烟时，再追加 iOS scheme：
+
+```bash
 xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-iOS -destination 'generic/platform=iOS Simulator' build
 ```
 

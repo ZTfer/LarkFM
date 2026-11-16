@@ -290,14 +290,15 @@ M1 起保持 iOS 壳与共享 packages 可构建；业务先在 macOS 验证，i
 
 ## 12. 验证与性能基线
 
-Apple 实施后的建议入口（scheme 与脚本在 M1 创建，目前不是已存在命令）：
+Apple 实施后的建议入口。当前聚焦 macOS：日常交付只 build 当前平台 scheme，默认不必连跑 iOS。
 
 ```bash
 swift test --package-path apps/apple/Packages/LarkFMCore
 swift test --package-path apps/apple/Packages/LarkFMInfrastructure
 xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
-xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-iOS -destination 'generic/platform=iOS Simulator' build
 ```
+
+触及 iOS 入口或做双端冒烟时再追加 `LarkFM-iOS`。
 
 平台 UI 测试通过 M1 创建的相应 test scheme 执行。SwiftData 测试既覆盖内存库，也覆盖临时磁盘库、真实关系删除、迁移与重启。持久化/播放器/下载/时钟依赖可替换，测试不连接生产后端。
 
