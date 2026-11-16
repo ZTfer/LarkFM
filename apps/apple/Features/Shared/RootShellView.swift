@@ -8,7 +8,6 @@ struct RootShellView: View {
     @State private var showingAddFeed = false
     @State private var clearHistoryConfirm = false
     @State private var episodeDetail: EpisodeSnapshot?
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @Environment(\.scenePhase) private var scenePhase
 
     init(services: ApplicationServices) {
@@ -99,7 +98,7 @@ struct RootShellView: View {
     }
 
     private var librarySplit: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        NavigationSplitView {
             List(selection: Binding(
                 get: { library.selection },
                 set: { newValue in
@@ -201,6 +200,7 @@ struct RootShellView: View {
                 .padding(.bottom, 10)
                 #endif
             }
+            .toolbar(removing: .sidebarToggle)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showingAddFeed = true } label: {
@@ -221,18 +221,6 @@ struct RootShellView: View {
             }
         } detail: {
             detailContent
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            withAnimation {
-                                columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
-                            }
-                        } label: {
-                            Image(systemName: "sidebar.leading")
-                        }
-                        .help("Toggle Sidebar")
-                    }
-                }
         }
     }
 
