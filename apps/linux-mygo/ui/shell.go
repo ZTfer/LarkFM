@@ -8,22 +8,37 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/app"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
+type shellPane string
+
+const (
+	paneLibrary   shellPane = "library"
+	paneQueue     shellPane = "queue"
+	paneFavorites shellPane = "favorites"
+	paneHistory   shellPane = "history"
+)
+
 // Shell is the root window content: library, add preview, list, and player bar.
 type Shell struct {
 	services *app.Services
 
-	urlInput  string
-	busy      bool
-	statusMsg string
-	preview   *core.FeedPreview
-	selected  *core.FeedKey
-	episodes  []core.EpisodeSnapshot
+	urlInput          string
+	busy              bool
+	statusMsg         string
+	preview           *core.FeedPreview
+	selected          *core.FeedKey
+	episodes          []core.EpisodeSnapshot
+	pane              shellPane
+	nowPlayingBound bool
+	prefsLoaded    bool
+	continuousPlay bool
+	sleepMode      core.SleepTimerMode
 }
 
 // NewShell wires the root view to process services.
@@ -31,7 +46,12 @@ func NewShell(services *app.Services) *Shell {
 	if services == nil {
 		services = app.NewServices()
 	}
-	return &Shell{services: services}
+	return &Shell{
+		services:       services,
+		pane:           paneLibrary,
+		continuousPlay: true,
+		sleepMode:      core.SleepOff,
+	}
 }
 
 // Content returns the MyGo content for the main window.
@@ -41,11 +61,24 @@ func (s *Shell) Content() *ui.Content {
 
 func (s *Shell) view(c *ui.Context) {
 	t := c.Theme()
+	s.bindNowPlayingOnce()
+	if s.services.Phase() == app.PhaseReady {
+		if !s.prefsLoaded {
+			s.syncPlaybackPrefs()
+			s.prefsLoaded = true
+		}
+	} else {
+		s.prefsLoaded = false
+	}
+
 	if ctrl := s.services.Playback(); ctrl != nil && ctrl.Status() == core.PlaybackPlaying {
 		ctrl.Tick()
-		// Keep the player bar position live while playing.
 		c.After(time.Second)
 	}
+
+	c.OnShortcut(0, ui.KeySpace, func() {
+		s.togglePlayPause()
+	})
 
 	ui.Column(c).Fill().Gap(16).Padding(24).Children(func() {
 		ui.Text(c, "LarkFM").FontSize(28).Bold()
@@ -69,6 +102,38 @@ func (s *Shell) view(c *ui.Context) {
 }
 
 func (s *Shell) readyBody(c *ui.Context, t *ui.Theme) {
+	ui.Row(c).Gap(8).Children(func() {
+		s.paneButton(c, "资料库", paneLibrary)
+		s.paneButton(c, "队列", paneQueue)
+		s.paneButton(c, "收藏", paneFavorites)
+		s.paneButton(c, "历史", paneHistory)
+	})
+
+	switch s.pane {
+	case paneQueue:
+		s.queuePane(c, t)
+	case paneFavorites:
+		s.favoritesPane(c, t)
+	case paneHistory:
+		s.historyPane(c, t)
+	default:
+		s.libraryPane(c, t)
+	}
+}
+
+func (s *Shell) paneButton(c *ui.Context, label string, pane shellPane) {
+	var clicked bool
+	if s.pane == pane {
+		clicked = ui.PrimaryButton(c, label).Clicked()
+	} else {
+		clicked = ui.Button(c, label).Clicked()
+	}
+	if clicked {
+		s.pane = pane
+	}
+}
+
+func (s *Shell) libraryPane(c *ui.Context, t *ui.Theme) {
 	ui.Text(c, fmt.Sprintf("订阅数：%d", s.services.SubscriptionCount())).TextColor(t.TextMuted)
 
 	ui.Column(c).Gap(8).Children(func() {
@@ -152,11 +217,117 @@ func (s *Shell) readyBody(c *ui.Context, t *ui.Theme) {
 			for i := range s.episodes {
 				ep := s.episodes[i]
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, ep.Title).Width(360)
+					ui.Text(c, ep.Title).Width(280)
 					if ui.PrimaryButton(c, "播放").Disabled(s.busy || ep.EnclosureURL == nil).Clicked() {
 						s.playEpisode(ep)
 					}
+					if ui.Button(c, "下一首").Disabled(ep.EnclosureURL == nil).Clicked() {
+						_, _ = s.services.PlayNext(ep)
+						s.statusMsg = "已加入下一首"
+					}
+					if ui.Button(c, "队尾").Disabled(ep.EnclosureURL == nil).Clicked() {
+						_, _ = s.services.AddToEnd(ep)
+						s.statusMsg = "已加入队尾"
+					}
+					if ui.Button(c, "收藏").Clicked() {
+						_ = s.services.ToggleFavorite(ep)
+					}
 				})
+			}
+		})
+	}
+}
+
+func (s *Shell) queuePane(c *ui.Context, t *ui.Theme) {
+	ui.Text(c, "播放队列").Bold()
+	repo := s.services.Queue()
+	if repo == nil {
+		ui.Text(c, "库未就绪").TextColor(t.TextMuted)
+		return
+	}
+	items, err := repo.ListQueue()
+	if err != nil {
+		ui.Text(c, err.Error()).TextColor(t.TextMuted)
+		return
+	}
+	if len(items) == 0 {
+		ui.Text(c, "队列为空").TextColor(t.TextMuted)
+		return
+	}
+	for i := range items {
+		item := items[i]
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, fmt.Sprintf("%d. %s", i+1, item.Title)).Width(360)
+			if ui.PrimaryButton(c, "播放").Clicked() {
+				if id, ok := item.PlaybackIdentity(); ok {
+					s.playIdentity(id)
+				}
+			}
+			if ui.Button(c, "移除").Clicked() {
+				_ = repo.Remove(item.FeedKey, item.EpisodeKey)
+			}
+		})
+	}
+}
+
+func (s *Shell) favoritesPane(c *ui.Context, t *ui.Theme) {
+	ui.Text(c, "收藏").Bold()
+	repo := s.services.Favorites()
+	if repo == nil {
+		ui.Text(c, "库未就绪").TextColor(t.TextMuted)
+		return
+	}
+	items, err := repo.ListFavorites()
+	if err != nil {
+		ui.Text(c, err.Error()).TextColor(t.TextMuted)
+		return
+	}
+	if len(items) == 0 {
+		ui.Text(c, "暂无收藏").TextColor(t.TextMuted)
+		return
+	}
+	for i := range items {
+		item := items[i]
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, item.Title).Width(360)
+			if ui.PrimaryButton(c, "播放").Disabled(item.EnclosureURL == nil).Clicked() {
+				s.playFavorite(item)
+			}
+			if ui.Button(c, "取消收藏").Clicked() {
+				_ = repo.RemoveFavorite(item.FeedKey, item.EpisodeKey)
+			}
+		})
+	}
+}
+
+func (s *Shell) historyPane(c *ui.Context, t *ui.Theme) {
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "收听历史").Bold()
+		if ui.Button(c, "清空历史").Clicked() {
+			_ = s.services.ClearHistory()
+		}
+	})
+	repo := s.services.History()
+	if repo == nil {
+		ui.Text(c, "库未就绪").TextColor(t.TextMuted)
+		return
+	}
+	items, err := repo.ListHistory(50)
+	if err != nil {
+		ui.Text(c, err.Error()).TextColor(t.TextMuted)
+		return
+	}
+	if len(items) == 0 {
+		ui.Text(c, "暂无历史").TextColor(t.TextMuted)
+		return
+	}
+	for i := range items {
+		item := items[i]
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, item.Title).Width(280)
+			ui.Text(c, item.LastListenedAt.Local().Format("01-02 15:04")).TextColor(t.TextMuted).Width(100)
+			if ui.PrimaryButton(c, "播放").Disabled(item.EnclosureURL == nil).Clicked() {
+				s.playHistory(item)
 			}
 		})
 	}
@@ -172,36 +343,149 @@ func (s *Shell) playerBar(c *ui.Context, t *ui.Theme) {
 		cur := ctrl.Current()
 		if cur == nil {
 			ui.Text(c, "未在播放").TextColor(t.TextMuted)
-			return
+		} else {
+			ui.Text(c, cur.Title)
+			ui.Text(c, fmt.Sprintf("%s · %s / %s", ctrl.Status(), formatMs(ctrl.PositionMs()), formatMs(ctrl.DurationMs()))).
+				TextColor(t.TextMuted)
+			if err := ctrl.LastError(); err != "" {
+				ui.Text(c, err).TextColor(t.TextMuted)
+			}
+			ui.Row(c).Gap(8).Children(func() {
+				if ctrl.Status() == core.PlaybackPlaying {
+					if ui.PrimaryButton(c, "暂停").Clicked() {
+						_ = s.services.PausePlayback()
+						s.publishNowPlaying()
+					}
+				} else {
+					if ui.PrimaryButton(c, "继续").Disabled(s.busy).Clicked() {
+						s.playIdentity(*cur)
+					}
+				}
+				if ui.Button(c, "+15s").Clicked() {
+					_ = ctrl.SeekMs(ctrl.PositionMs() + 15_000)
+					s.publishNowPlaying()
+				}
+				if ui.Button(c, "-15s").Clicked() {
+					pos := ctrl.PositionMs() - 15_000
+					if pos < 0 {
+						pos = 0
+					}
+					_ = ctrl.SeekMs(pos)
+					s.publishNowPlaying()
+				}
+			})
 		}
-		ui.Text(c, cur.Title)
-		ui.Text(c, fmt.Sprintf("%s · %s / %s", ctrl.Status(), formatMs(ctrl.PositionMs()), formatMs(ctrl.DurationMs()))).
-			TextColor(t.TextMuted)
-		if err := ctrl.LastError(); err != "" {
-			ui.Text(c, err).TextColor(t.TextMuted)
+
+		box := ui.Checkbox(c, &s.continuousPlay, "连续播放")
+		if box.Changed() {
+			_ = s.services.SetContinuousPlay(s.continuousPlay)
 		}
 		ui.Row(c).Gap(8).Children(func() {
-			if ctrl.Status() == core.PlaybackPlaying {
-				if ui.PrimaryButton(c, "暂停").Clicked() {
-					_ = s.services.PausePlayback()
-				}
-			} else {
-				if ui.PrimaryButton(c, "继续").Disabled(s.busy).Clicked() {
-					s.playIdentity(*cur)
-				}
-			}
-			if ui.Button(c, "+15s").Clicked() {
-				_ = ctrl.SeekMs(ctrl.PositionMs() + 15_000)
-			}
-			if ui.Button(c, "-15s").Clicked() {
-				pos := ctrl.PositionMs() - 15_000
-				if pos < 0 {
-					pos = 0
-				}
-				_ = ctrl.SeekMs(pos)
-			}
+			ui.Text(c, "睡眠")
+			s.sleepButton(c, "关", core.SleepOff)
+			s.sleepButton(c, "本集结束", core.SleepEndOfEpisode)
+			s.sleepButton(c, "15分", core.SleepMinutes15)
+			s.sleepButton(c, "30分", core.SleepMinutes30)
+			s.sleepButton(c, "60分", core.SleepMinutes60)
 		})
 	})
+}
+
+func (s *Shell) sleepButton(c *ui.Context, label string, mode core.SleepTimerMode) {
+	var btn ui.Element
+	if s.sleepMode == mode {
+		btn = ui.PrimaryButton(c, label)
+	} else {
+		btn = ui.Button(c, label)
+	}
+	if btn.Clicked() {
+		s.sleepMode = mode
+		if ctrl := s.services.Playback(); ctrl != nil {
+			ctrl.SetSleepMode(mode)
+		}
+	}
+}
+
+func (s *Shell) syncPlaybackPrefs() {
+	ctrl := s.services.Playback()
+	if ctrl == nil {
+		return
+	}
+	s.continuousPlay = ctrl.ContinuousPlay()
+	if sleep := ctrl.SleepTimer(); sleep != nil {
+		s.sleepMode = sleep.Mode
+	}
+}
+
+func (s *Shell) bindNowPlayingOnce() {
+	if s.nowPlayingBound {
+		return
+	}
+	s.nowPlayingBound = true
+	mygo.NowPlaying.OnCommand(func(cmd mygo.MediaCommand, pos time.Duration) {
+		ctrl := s.services.Playback()
+		if ctrl == nil {
+			return
+		}
+		switch cmd {
+		case mygo.MediaPlay:
+			if cur := ctrl.Current(); cur != nil {
+				s.playIdentity(*cur)
+			}
+		case mygo.MediaPause, mygo.MediaStop:
+			_ = s.services.PausePlayback()
+			s.publishNowPlaying()
+		case mygo.MediaSeek:
+			_ = ctrl.SeekMs(int(pos / time.Millisecond))
+			s.publishNowPlaying()
+		case mygo.MediaNext:
+			if q := s.services.Queue(); q != nil {
+				if next, err := q.DequeueFront(); err == nil && next != nil {
+					if id, ok := next.PlaybackIdentity(); ok {
+						s.playIdentity(id)
+					}
+				}
+			}
+		}
+	})
+}
+
+func (s *Shell) publishNowPlaying() {
+	ctrl := s.services.Playback()
+	if ctrl == nil {
+		return
+	}
+	cur := ctrl.Current()
+	if cur == nil {
+		mygo.NowPlaying.Clear()
+		return
+	}
+	cmds := mygo.MediaPlay | mygo.MediaPause | mygo.MediaStop | mygo.MediaSeek | mygo.MediaNext
+	mygo.NowPlaying.Set(mygo.NowPlayingInfo{
+		Title:    cur.Title,
+		Duration: time.Duration(ctrl.DurationMs()) * time.Millisecond,
+		Commands: cmds,
+	})
+	state := mygo.PlaybackPaused
+	if ctrl.Status() == core.PlaybackPlaying {
+		state = mygo.PlaybackPlaying
+	}
+	mygo.NowPlaying.SetPlayback(state, time.Duration(ctrl.PositionMs())*time.Millisecond)
+}
+
+func (s *Shell) togglePlayPause() {
+	ctrl := s.services.Playback()
+	if ctrl == nil {
+		return
+	}
+	if ctrl.Status() == core.PlaybackPlaying {
+		_ = s.services.PausePlayback()
+		s.publishNowPlaying()
+		return
+	}
+	if cur := ctrl.Current(); cur != nil {
+		s.playIdentity(*cur)
+	}
 }
 
 func (s *Shell) startPreview() {
@@ -293,6 +577,32 @@ func (s *Shell) playEpisode(ep core.EpisodeSnapshot) {
 	s.playIdentity(identity)
 }
 
+func (s *Shell) playFavorite(item core.FavoriteSnapshot) {
+	if item.EnclosureURL == nil {
+		return
+	}
+	s.playIdentity(core.EpisodePlaybackIdentity{
+		FeedKey:      item.FeedKey,
+		EpisodeKey:   item.EpisodeKey,
+		Title:        item.Title,
+		EnclosureURL: *item.EnclosureURL,
+		DurationMs:   item.DurationMs,
+	})
+}
+
+func (s *Shell) playHistory(item core.ListeningHistorySnapshot) {
+	if item.EnclosureURL == nil {
+		return
+	}
+	s.playIdentity(core.EpisodePlaybackIdentity{
+		FeedKey:      item.FeedKey,
+		EpisodeKey:   item.EpisodeKey,
+		Title:        item.Title,
+		EnclosureURL: *item.EnclosureURL,
+		DurationMs:   item.DurationMs,
+	})
+}
+
 func (s *Shell) playIdentity(ep core.EpisodePlaybackIdentity) {
 	s.busy = true
 	s.statusMsg = "正在加载音频…"
@@ -305,6 +615,7 @@ func (s *Shell) playIdentity(ep core.EpisodePlaybackIdentity) {
 				return
 			}
 			s.statusMsg = "正在播放"
+			s.publishNowPlaying()
 		})
 	}()
 }

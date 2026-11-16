@@ -20,7 +20,7 @@ func TestBootstrapReadyAndReload(t *testing.T) {
 	if s.Phase() != PhaseReady {
 		t.Fatalf("phase %s err %s", s.Phase(), s.LastError())
 	}
-	if s.StageLabel() != "E1" {
+	if s.StageLabel() != "L3" {
 		t.Fatalf("stage %s", s.StageLabel())
 	}
 	if s.Playback() == nil {

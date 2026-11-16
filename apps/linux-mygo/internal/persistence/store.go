@@ -71,6 +71,26 @@ func (s *Store) EpisodeStates() core.EpisodeStateRepository {
 	return &episodeStateRepository{db: s.db}
 }
 
+// Queue returns the play-queue repository.
+func (s *Store) Queue() core.QueueRepository {
+	return &queueRepository{db: s.db}
+}
+
+// Favorites returns the favorites repository.
+func (s *Store) Favorites() core.FavoriteRepository {
+	return &favoriteRepository{db: s.db}
+}
+
+// History returns the listening-history repository.
+func (s *Store) History() core.ListeningHistoryRepository {
+	return &historyRepository{db: s.db}
+}
+
+// Settings returns the key/value settings repository.
+func (s *Store) Settings() core.SettingsRepository {
+	return &settingsRepository{db: s.db}
+}
+
 func (s *Store) migrate() error {
 	if _, err := s.db.Exec(`
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -100,6 +120,8 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			sqlBody = schemaV2
 		case 3:
 			sqlBody = schemaV3
+		case 4:
+			sqlBody = schemaV4
 		default:
 			_ = tx.Rollback()
 			return fmt.Errorf("unknown schema version %d", next)

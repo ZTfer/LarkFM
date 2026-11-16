@@ -173,6 +173,15 @@ func (r *subscriptionRepository) DeletePodcast(feedKey core.FeedKey) (core.Delet
 	if _, err := tx.Exec(`DELETE FROM episode_states WHERE feed_key = ?`, feedKey.Raw); err != nil {
 		return core.DeletePodcastResult{}, err
 	}
+	if _, err := tx.Exec(`DELETE FROM queue_entries WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM favorites WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM listening_history WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
 	if _, err := tx.Exec(`DELETE FROM episodes WHERE feed_key = ?`, feedKey.Raw); err != nil {
 		return core.DeletePodcastResult{}, err
 	}

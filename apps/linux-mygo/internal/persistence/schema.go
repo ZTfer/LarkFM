@@ -1,7 +1,7 @@
 package persistence
 
 // SchemaVersion is the latest applied migration version.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 const schemaV1 = `
 CREATE TABLE IF NOT EXISTS feeds (
@@ -65,4 +65,50 @@ CREATE TABLE IF NOT EXISTS episode_states (
 
 CREATE INDEX IF NOT EXISTS idx_episode_states_last_played
 	ON episode_states(last_played_at DESC);
+`
+
+const schemaV4 = `
+CREATE TABLE IF NOT EXISTS queue_entries (
+	composite_key TEXT PRIMARY KEY NOT NULL,
+	feed_key TEXT NOT NULL,
+	episode_key TEXT NOT NULL,
+	identity_source TEXT NOT NULL,
+	title TEXT NOT NULL,
+	enclosure_url TEXT,
+	duration_ms INTEGER,
+	sort_index INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_queue_sort ON queue_entries(sort_index);
+
+CREATE TABLE IF NOT EXISTS favorites (
+	composite_key TEXT PRIMARY KEY NOT NULL,
+	feed_key TEXT NOT NULL,
+	episode_key TEXT NOT NULL,
+	identity_source TEXT NOT NULL,
+	title TEXT NOT NULL,
+	enclosure_url TEXT,
+	duration_ms INTEGER,
+	favorited_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_favorites_at ON favorites(favorited_at DESC);
+
+CREATE TABLE IF NOT EXISTS listening_history (
+	composite_key TEXT PRIMARY KEY NOT NULL,
+	feed_key TEXT NOT NULL,
+	episode_key TEXT NOT NULL,
+	identity_source TEXT NOT NULL,
+	title TEXT NOT NULL,
+	enclosure_url TEXT,
+	duration_ms INTEGER,
+	last_listened_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_history_at ON listening_history(last_listened_at DESC);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+	key TEXT PRIMARY KEY NOT NULL,
+	value TEXT NOT NULL
+);
 `

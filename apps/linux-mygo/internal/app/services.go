@@ -15,7 +15,7 @@ import (
 )
 
 // Stage is the delivery stage currently wired into the binary.
-const Stage = "E1"
+const Stage = "L3"
 
 // Phase is the bootstrap state of long-lived services.
 type Phase string
@@ -39,8 +39,12 @@ type Services struct {
 	lastErr string
 	path    string
 	open    StoreOpener
-	store   *persistence.Store
-	subs    core.SubscriptionRepository
+	store    *persistence.Store
+	subs     core.SubscriptionRepository
+	queue    core.QueueRepository
+	favs     core.FavoriteRepository
+	history  core.ListeningHistoryRepository
+	settings core.SettingsRepository
 	preview  *feeds.PreviewService
 	refresh  *feeds.RefreshCoordinator
 	fetcher  *feeds.Fetcher
@@ -173,6 +177,10 @@ func (s *Services) Bootstrap() {
 		_ = s.store.Close()
 		s.store = nil
 		s.subs = nil
+		s.queue = nil
+		s.favs = nil
+		s.history = nil
+		s.settings = nil
 		s.preview = nil
 		s.refresh = nil
 		s.subCount = 0
@@ -207,13 +215,24 @@ func (s *Services) Bootstrap() {
 		return
 	}
 
+	queue := store.Queue()
+	history := store.History()
+	settings := store.Settings()
 	ctrl := playback.NewController(engine, store.EpisodeStates())
+	ctrl.AttachQueueHistory(queue, history)
 	ctrl.SetOnChange(func() { s.notify() })
+	if v, ok, err := settings.Get(core.SettingContinuousPlay); err == nil && ok {
+		ctrl.SetContinuousPlay(v != "0" && v != "false")
+	}
 	_, _ = ctrl.RestoreMostRecent()
 
 	s.mu.Lock()
 	s.store = store
 	s.subs = repo
+	s.queue = queue
+	s.favs = store.Favorites()
+	s.history = history
+	s.settings = settings
 	s.preview = &feeds.PreviewService{Fetcher: fetcher, Repo: repo}
 	s.refresh = feeds.NewRefreshCoordinator(repo, fetcher)
 	s.playback = ctrl
@@ -371,6 +390,10 @@ func (s *Services) fail(err error) {
 	s.lastErr = err.Error()
 	s.store = nil
 	s.subs = nil
+	s.queue = nil
+	s.favs = nil
+	s.history = nil
+	s.settings = nil
 	s.preview = nil
 	s.refresh = nil
 	s.playback = nil
@@ -402,9 +425,121 @@ func (s *Services) Close() error {
 	err := s.store.Close()
 	s.store = nil
 	s.subs = nil
+	s.queue = nil
+	s.favs = nil
+	s.history = nil
+	s.settings = nil
 	s.preview = nil
 	s.refresh = nil
 	s.subCount = 0
 	s.phase = PhaseIdle
 	return err
+}
+
+// Queue returns the queue repository when ready.
+func (s *Services) Queue() core.QueueRepository {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.queue
+}
+
+// Favorites returns the favorites repository when ready.
+func (s *Services) Favorites() core.FavoriteRepository {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.favs
+}
+
+// History returns the listening-history repository when ready.
+func (s *Services) History() core.ListeningHistoryRepository {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.history
+}
+
+// SetContinuousPlay persists and applies the preference.
+func (s *Services) SetContinuousPlay(enabled bool) error {
+	s.mu.Lock()
+	ctrl := s.playback
+	settings := s.settings
+	s.mu.Unlock()
+	if ctrl != nil {
+		ctrl.SetContinuousPlay(enabled)
+	}
+	if settings == nil {
+		return nil
+	}
+	v := "1"
+	if !enabled {
+		v = "0"
+	}
+	return settings.Set(core.SettingContinuousPlay, v)
+}
+
+// PlayNext queues an episode after the current item.
+func (s *Services) PlayNext(ep core.EpisodeSnapshot) (core.QueueInsertResult, error) {
+	s.mu.Lock()
+	queue := s.queue
+	s.mu.Unlock()
+	if queue == nil {
+		return "", fmt.Errorf("library not ready")
+	}
+	return queue.PlayNext(queueEntryFromEpisode(ep))
+}
+
+// AddToEnd appends an episode to the queue.
+func (s *Services) AddToEnd(ep core.EpisodeSnapshot) (core.QueueInsertResult, error) {
+	s.mu.Lock()
+	queue := s.queue
+	s.mu.Unlock()
+	if queue == nil {
+		return "", fmt.Errorf("library not ready")
+	}
+	return queue.AddToEnd(queueEntryFromEpisode(ep))
+}
+
+// ToggleFavorite adds or removes a favorite for the episode.
+func (s *Services) ToggleFavorite(ep core.EpisodeSnapshot) error {
+	s.mu.Lock()
+	favs := s.favs
+	s.mu.Unlock()
+	if favs == nil {
+		return fmt.Errorf("library not ready")
+	}
+	ok, err := favs.IsFavorite(ep.FeedKey, ep.EpisodeKey)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return favs.RemoveFavorite(ep.FeedKey, ep.EpisodeKey)
+	}
+	return favs.AddFavorite(core.FavoriteSnapshot{
+		FeedKey:      ep.FeedKey,
+		EpisodeKey:   ep.EpisodeKey,
+		Title:        ep.Title,
+		EnclosureURL: ep.EnclosureURL,
+		DurationMs:   ep.DurationMs,
+	})
+}
+
+// ClearHistory clears listening history without touching progress.
+func (s *Services) ClearHistory() error {
+	s.mu.Lock()
+	history := s.history
+	s.mu.Unlock()
+	if history == nil {
+		return fmt.Errorf("library not ready")
+	}
+	return history.ClearHistory()
+}
+
+func queueEntryFromEpisode(ep core.EpisodeSnapshot) core.QueueEntrySnapshot {
+	return core.QueueEntrySnapshot{
+		FeedKey:      ep.FeedKey,
+		EpisodeKey:   ep.EpisodeKey,
+		Title:        ep.Title,
+		EnclosureURL: ep.EnclosureURL,
+		DurationMs:   ep.DurationMs,
+		SortIndex:    0,
+	}
 }

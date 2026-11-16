@@ -7,27 +7,72 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
-// Controller is the global player: load/play/pause/seek + progress persistence.
+// Controller is the global player: load/play/pause/seek + progress + queue/sleep.
 type Controller struct {
 	mu sync.Mutex
 
-	engine Engine
-	states core.EpisodeStateRepository
+	engine  Engine
+	states  core.EpisodeStateRepository
+	queue   core.QueueRepository
+	history core.ListeningHistoryRepository
 
-	current       *core.EpisodePlaybackIdentity
-	status        core.PlaybackStatus
-	lastError     string
-	lastPersisted *time.Time
-	onChange      func()
+	current         *core.EpisodePlaybackIdentity
+	status          core.PlaybackStatus
+	lastError       string
+	lastPersisted   *time.Time
+	continuousPlay  bool
+	sleep           *core.SleepTimer
+	handlingEnd     bool
+	onChange        func()
 }
 
 // NewController wires an engine and progress store.
 func NewController(engine Engine, states core.EpisodeStateRepository) *Controller {
 	return &Controller{
-		engine: engine,
-		states: states,
-		status: core.PlaybackIdle,
+		engine:         engine,
+		states:         states,
+		status:         core.PlaybackIdle,
+		continuousPlay: true,
+		sleep:          core.NewSleepTimer(),
 	}
+}
+
+// AttachQueueHistory enables continuous play and history writes.
+func (c *Controller) AttachQueueHistory(queue core.QueueRepository, history core.ListeningHistoryRepository) {
+	c.mu.Lock()
+	c.queue = queue
+	c.history = history
+	c.mu.Unlock()
+}
+
+// SetContinuousPlay updates the continuous-play preference.
+func (c *Controller) SetContinuousPlay(enabled bool) {
+	c.mu.Lock()
+	c.continuousPlay = enabled
+	c.mu.Unlock()
+	c.notify()
+}
+
+// ContinuousPlay reports the preference.
+func (c *Controller) ContinuousPlay() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.continuousPlay
+}
+
+// SleepTimer returns the mutable sleep timer.
+func (c *Controller) SleepTimer() *core.SleepTimer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sleep
+}
+
+// SetSleepMode configures the sleep timer.
+func (c *Controller) SetSleepMode(mode core.SleepTimerMode) {
+	c.mu.Lock()
+	c.sleep.SetMode(mode, time.Now())
+	c.mu.Unlock()
+	c.notify()
 }
 
 // SetOnChange registers a UI invalidate callback.
@@ -87,6 +132,7 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 	c.mu.Lock()
 	c.status = core.PlaybackLoading
 	c.lastError = ""
+	c.sleep.ClearFiredFlag()
 	c.mu.Unlock()
 	c.notify()
 
@@ -115,6 +161,7 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 	c.status = core.PlaybackPlaying
 	c.mu.Unlock()
 	_ = c.persistNow(false)
+	_ = c.recordHistory(ep)
 	c.notify()
 	return nil
 }
@@ -157,20 +204,85 @@ func (c *Controller) SeekMs(positionMs int) error {
 	return nil
 }
 
-// Tick persists progress while playing, throttled to 5s.
+// Tick persists progress while playing, polls sleep minutes, and detects natural end.
 func (c *Controller) Tick() {
 	c.mu.Lock()
 	status := c.status
-	last := c.lastPersisted
+	sleep := c.sleep
 	c.mu.Unlock()
 	if status != core.PlaybackPlaying {
 		return
 	}
+
 	now := time.Now()
-	if !core.ShouldThrottlePersist(now, last) {
+	if sleep != nil && sleep.PollMinutes(now) {
+		_ = c.Pause()
 		return
 	}
-	_ = c.persistNow(false)
+
+	dur := c.engine.DurationMs()
+	pos := c.engine.PositionMs()
+	if dur > 0 && pos >= dur {
+		c.HandleEnded()
+		return
+	}
+
+	c.mu.Lock()
+	last := c.lastPersisted
+	c.mu.Unlock()
+	if core.ShouldThrottlePersist(now, last) {
+		_ = c.persistNow(false)
+	}
+}
+
+// HandleEnded marks completion and optionally continues into the queue.
+func (c *Controller) HandleEnded() {
+	c.mu.Lock()
+	if c.handlingEnd || c.current == nil {
+		c.mu.Unlock()
+		return
+	}
+	c.handlingEnd = true
+	cur := *c.current
+	sleep := c.sleep
+	continuous := c.continuousPlay
+	queue := c.queue
+	states := c.states
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.handlingEnd = false
+		c.mu.Unlock()
+	}()
+
+	_ = c.engine.Pause()
+	if states != nil {
+		_ = states.MarkCompleted(cur.FeedKey, cur.EpisodeKey)
+	}
+	_ = c.recordHistory(cur)
+
+	if sleep != nil && (sleep.HandleEpisodeEnded() || sleep.FiredBlockingNext) {
+		c.mu.Lock()
+		c.status = core.PlaybackPaused
+		c.mu.Unlock()
+		c.notify()
+		return
+	}
+
+	if continuous && queue != nil {
+		next, err := queue.DequeueFront()
+		if err == nil && next != nil {
+			if identity, ok := next.PlaybackIdentity(); ok {
+				_ = c.Play(identity)
+				return
+			}
+		}
+	}
+
+	c.mu.Lock()
+	c.status = core.PlaybackEnded
+	c.mu.Unlock()
+	c.notify()
 }
 
 // RestoreMostRecent loads the latest episode state as paused without autoplay.
@@ -226,6 +338,24 @@ func (c *Controller) Close() error {
 		return nil
 	}
 	return c.engine.Close()
+}
+
+func (c *Controller) recordHistory(ep core.EpisodePlaybackIdentity) error {
+	c.mu.Lock()
+	history := c.history
+	c.mu.Unlock()
+	if history == nil {
+		return nil
+	}
+	enc := ep.EnclosureURL
+	return history.UpsertHistory(core.ListeningHistorySnapshot{
+		FeedKey:        ep.FeedKey,
+		EpisodeKey:     ep.EpisodeKey,
+		Title:          ep.Title,
+		EnclosureURL:   &enc,
+		DurationMs:     ep.DurationMs,
+		LastListenedAt: time.Now().UTC(),
+	})
 }
 
 func (c *Controller) persistNow(force bool) error {

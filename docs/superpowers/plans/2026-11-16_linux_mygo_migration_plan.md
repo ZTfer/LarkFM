@@ -1,11 +1,12 @@
 # LarkFM Linux (MyGo) 功能迁移计划
 
 - 日期：2026-11-16
-- 状态：L0–L2 与 E1 已在开发机落地（Feed + 最小播放续播）；Linux 实机验收后置。不阻塞 Apple MVP。
+- 状态：L0–L3 已在开发机落地（Feed + 播放续播 + 队列/睡眠/收藏历史）；Linux 实机验收后置。不阻塞 Apple MVP。
 - 代码落点：`apps/linux-mygo/`
 - 产品规则：[MVP 范围](../specs/2026-10-29_mvp_scope.md) F01–F14（Linux 系统集成替换 F12）
 - 契约：`packages/contracts/**/native-v1`
 - 参考实现：`apps/desktop`（Flutter）、`apps/apple`（行为与边界）；**禁止**逐行移植 Dart / Swift UI
+- MyGo 播放模式参考：[egoist/mygo-music](https://github.com/egoist/mygo-music)（AGPL；只学 `internal/player` 与 Now Playing，不抄代码、不移植插件/歌词产品层）——详见 `apps/linux-mygo/README.md`「播放栈参考」
 
 ## 1. 目标与原则
 
@@ -83,7 +84,7 @@ L0 工程壳 ──► L1 持久化 ──► L2 Feed ──► E1 体验切片
 | **L1** 持久化 | SQLite schema v1、仓储接口、不可变快照边界、恢复壳 | L0 | **已完成（2026-11-16）**：磁盘重开、取消/重订、注入失败重试不丢库；`go test` / `mygo vet` 绿 |
 | **L2** Feed 闭环 | 解析器 + F01–F04；执行 feeds native-v1 夹具 | L1 + 契约夹具 | **已完成（2026-11-16）**：基础/错误夹具绿；预览零写入；确认/刷新/取消/删除；UI 壳可操作；困难样本（alias/GUID 升级）后置补强 |
 | **E1** 最早体验 | L2 + 最小播放/进度/重启续播 | L2 稳定身份 | **已完成（2026-11-16）**：schema v3 episode_states；暂停即写；启动恢复暂停位不自动播；FakeEngine 单测 + MyGo audio 引擎 |
-| **L3** 收听闭环 | F05–F08、媒体键与基础菜单 | E1 | behavior 相关夹具 + 手工连续播放/睡眠 |
+| **L3** 收听闭环 | F05–F08、媒体键与基础菜单 | E1 | **已完成（2026-11-16）**：schema v4 队列/收藏/历史/设置；连续播放消费队列；睡眠（本集结束/分钟）阻断下一集；Now Playing + Space；MPRIS/完整菜单后置 |
 | **L4** 离线 | F09–F11、启动对账 | L3 | 断网播本地、任务恢复、清理不误删在播文件 |
 | **L5** 收口 | F13–F14、打包、a11y 抽查、性能基线 | L4 | 可安装包；验收记录；已知缺口列表 |
 | **L6** 联网 | Auth、同步引擎、冲突用例 | L5 + sync 规格冻结 | 与 Apple（或测试客户端）双端账号隔离用例通过 |
@@ -112,8 +113,8 @@ L0 工程壳 ──► L1 持久化 ──► L2 Feed ──► E1 体验切片
 
 ### 4.3 L3–L5 / L6（进入阶段再拆短任务）
 
-- **L3**：队列事务、睡眠阻断下一集、收藏/历史聚合、Mpris 或 MyGo Now Playing、应用菜单与快捷键。
-- **L4**：下载队列状态机、相对路径存储、启动文件对账、自动下载策略、清理保护。
+- **L3**：队列事务、睡眠阻断下一集、收藏/历史聚合、MyGo `NowPlaying` 媒体键（对照 mygo-music `Player.New` / `sync` / `announce`）、应用菜单与快捷键。
+- **L4**：下载队列状态机、相对路径存储、启动文件对账、自动下载策略、清理保护；长音频可对照 mygo-music 边下边播 / seek-past-buffered（`download.go`、`ahead.go`），替换 E1 整文件临时落盘。
 - **L5**：设置项持久化、i18n、辅助功能抽查、deb/rpm、内存/首屏基线。
 - **L6**：只实现已冻结的 `sync/native-v1`；优先 supabase-go；outbox + checkpoint；黄金用例全绿。
 
@@ -149,6 +150,7 @@ L0 工程壳 ──► L1 持久化 ──► L2 Feed ──► E1 体验切片
 | `apps/desktop` | 功能与边界参考；Linux 不维护 Flutter 交付门 |
 | `apps/android` / Windows | 同级后续原生端；同步阶段共用后端协议 |
 | `packages/contracts` | 唯一跨端行为真源 |
+| [egoist/mygo-music](https://github.com/egoist/mygo-music) | MyGo 播放/桌面集成模式参考（AGPL）；产品语义仍以契约为准 |
 
 架构总表中 Linux 原为「暂无首发计划」；本计划将其升级为 **试验线骨架 + 分阶段迁移路线**，仍不替代 Apple 优先级。
 

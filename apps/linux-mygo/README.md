@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**E1 最早体验**（L2 Feed + 最小播放/进度持久化/重启续播暂停位）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
+当前阶段：**L3 收听闭环**（E1 + 队列/连续播放/睡眠/收藏/历史 + Now Playing 与空格快捷键）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
 
 ## 工具链（已冻结）
 
@@ -60,11 +60,29 @@ apps/linux-mygo/
 | 同步 | `supabase-go` 或契约 HTTP（L6） | 语义自实现 |
 | 契约 | `packages/contracts/**/native-v1` | 与 Apple 同一组夹具 |
 
+## 播放栈参考（MyGo）
+
+L3+ 音频引擎与桌面集成可对照官方示例播放器 [egoist/mygo-music](https://github.com/egoist/mygo-music)（AGPL-3.0：**只学模式，禁止逐行移植**）。产品规则与续播语义仍以 `packages/contracts` + MVP 为准，不以该仓库的音乐/插件域为准。
+
+优先对照其 `internal/player/`：
+
+| 模式 | 文件/API | 对应我们 |
+|------|----------|----------|
+| 主线程命令 + 后台加载 `post` 回主线程 | `player.go` `New` / `load*` | L3 队列切集不卡 UI |
+| 媒体键 / Control Center | `mygo.NowPlaying.OnCommand` + `Set` / `SetPlayback` | F12′ |
+| 队列顺序与 shuffle 分离 | `queue` + `order` + `at` | F06 |
+| 边下边播 / seek 未到字节显示 loading | `download.go` / `ahead.go` / `Loading()` | L4 长 enclosure（替代 E1 整文件临时下载） |
+| 暂停/seek 淡入淡出 | `fade.go` | 可选体验，非 MVP 阻塞 |
+| 会话恢复 | README「Session restore」+ Player 队列状态 | 与我们的 EpisodeState 续播叠加，不替代 |
+
+当前 E1 已用 `audio.OpenStream` + `Controller`；升级时保持 `Engine` 可替换，业务规则仍在 `internal/core` / `playback.Controller`。
+
 ## 边界
 
 - **不做**：Flutter Isar 数据搬家、旧 API 兼容、HOCON 主题。
 - **不做**：与 Apple 二进制库互通；只共享契约与（日后）账号同步。
-- **参考**：`apps/desktop` / `apps/apple` 仅作产品规则对照。
+- **不做**：移植 mygo-music 的插件系统、歌词舞台、响度归一化等音乐产品层。
+- **参考**：`apps/desktop` / `apps/apple` 作产品规则对照；[egoist/mygo-music](https://github.com/egoist/mygo-music) 作 MyGo 播放/桌面集成模式对照。
 - **优先级**：不阻塞 Apple MVP；Linux 实机验收可后置。
 
 ## 文档
