@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Skip Unidentifiable</title>
+    <item>
+      <title></title>
+      <description>No guid, link, enclosure, or usable title+date</description>
+    </item>
+    <item>
+      <title>Good One</title>
+      <guid>keep-me</guid>
+      <enclosure url="https://cdn.example.com/keep.mp3" type="audio/mpeg" length="1"/>
+      <pubDate>Fri, 19 Jan 2024 10:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

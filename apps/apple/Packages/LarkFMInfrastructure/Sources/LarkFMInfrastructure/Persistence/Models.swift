@@ -1,0 +1,118 @@
+import Foundation
+import SwiftData
+
+@Model
+public final class FeedRecord {
+    @Attribute(.unique) public var feedKey: String
+    public var canonicalURL: String
+    public var title: String
+    public var author: String?
+    public var summary: String?
+    public var artworkURL: String?
+    public var updatedAt: Date
+
+    @Relationship(deleteRule: .cascade, inverse: \SubscriptionRecord.feed)
+    public var subscription: SubscriptionRecord?
+
+    public init(
+        feedKey: String,
+        canonicalURL: String,
+        title: String,
+        author: String? = nil,
+        summary: String? = nil,
+        artworkURL: String? = nil,
+        updatedAt: Date = Date()
+    ) {
+        self.feedKey = feedKey
+        self.canonicalURL = canonicalURL
+        self.title = title
+        self.author = author
+        self.summary = summary
+        self.artworkURL = artworkURL
+        self.updatedAt = updatedAt
+    }
+}
+
+@Model
+public final class SubscriptionRecord {
+    @Attribute(.unique) public var feedKey: String
+    public var statusRaw: String
+    public var subscribedAt: Date
+    public var feed: FeedRecord?
+
+    public init(
+        feedKey: String,
+        statusRaw: String,
+        subscribedAt: Date = Date(),
+        feed: FeedRecord? = nil
+    ) {
+        self.feedKey = feedKey
+        self.statusRaw = statusRaw
+        self.subscribedAt = subscribedAt
+        self.feed = feed
+    }
+}
+
+@Model
+public final class EpisodeRecord {
+    @Attribute(.unique) public var compositeKey: String
+    public var feedKey: String
+    public var episodeKey: String
+    public var identitySourceRaw: String
+    public var title: String
+    public var guid: String?
+    public var link: String?
+    public var enclosureURL: String?
+    public var pubDate: Date?
+    public var durationMs: Int?
+    public var summary: String?
+    public var author: String?
+
+    public init(
+        feedKey: String,
+        episodeKey: String,
+        identitySourceRaw: String,
+        title: String,
+        guid: String? = nil,
+        link: String? = nil,
+        enclosureURL: String? = nil,
+        pubDate: Date? = nil,
+        durationMs: Int? = nil,
+        summary: String? = nil,
+        author: String? = nil,
+        feed: FeedRecord? = nil
+    ) {
+        self.compositeKey = "\(feedKey)|\(episodeKey)"
+        self.feedKey = feedKey
+        self.episodeKey = episodeKey
+        self.identitySourceRaw = identitySourceRaw
+        self.title = title
+        self.guid = guid
+        self.link = link
+        self.enclosureURL = enclosureURL
+        self.pubDate = pubDate
+        self.durationMs = durationMs
+        self.summary = summary
+        self.author = author
+        _ = feed
+    }
+}
+
+@Model
+public final class FeedAliasRecord {
+    @Attribute(.unique) public var aliasURL: String
+    public var feedKey: String
+    public var createdAt: Date
+
+    public init(
+        aliasURL: String,
+        feedKey: String,
+        createdAt: Date = Date(),
+        feed: FeedRecord? = nil
+    ) {
+        self.aliasURL = aliasURL
+        self.feedKey = feedKey
+        self.createdAt = createdAt
+        _ = feed
+    }
+}

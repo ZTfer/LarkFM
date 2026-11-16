@@ -1,0 +1,8 @@
+{
+  "cases": [
+    { "id": "empty", "raw": "   ", "expectError": "empty-url" },
+    { "id": "ftp", "raw": "ftp://example.com/feed", "expectError": "unsupported-scheme" },
+    { "id": "fragment", "raw": "https://Example.COM/Feed#frag", "normalized": "https://example.com/Feed" },
+    { "id": "no-scheme", "raw": "Example.COM/podcast.xml", "normalized": "https://example.com/podcast.xml" }
+  ]
+}

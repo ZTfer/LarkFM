@@ -1,0 +1,21 @@
+{
+  "title": "Skip Unidentifiable",
+  "link": null,
+  "summary": "",
+  "author": null,
+  "artworkURL": null,
+  "episodes": [
+    {
+      "title": "Good One",
+      "episodeKey": "653b8c26925ab90f9af4a21c623531874e48c564e54879a738ec3134897d8c16",
+      "identitySource": "guid",
+      "guid": "keep-me",
+      "link": null,
+      "enclosureURL": "https://cdn.example.com/keep.mp3",
+      "pubDate": "2024-01-19T10:00:00Z",
+      "durationMs": null,
+      "summary": null
+    }
+  ],
+  "skippedCount": 1
+}

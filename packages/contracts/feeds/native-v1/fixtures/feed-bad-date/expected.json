@@ -1,0 +1,21 @@
+{
+  "title": "Bad Date Show",
+  "link": null,
+  "summary": "",
+  "author": null,
+  "artworkURL": null,
+  "episodes": [
+    {
+      "title": "Has enclosure only",
+      "episodeKey": "56320a6377273c8989a85bfa7e5b355786a3cfb5af299df5f6737193a1acde54",
+      "identitySource": "enclosure",
+      "guid": null,
+      "link": null,
+      "enclosureURL": "https://cdn.example.com/baddate.mp3",
+      "pubDate": null,
+      "durationMs": null,
+      "summary": null
+    }
+  ],
+  "skippedCount": 0
+}

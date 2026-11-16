@@ -1,0 +1,32 @@
+{
+  "title": "Basic Show",
+  "link": "https://example.com/show",
+  "summary": "A simple RSS 2.0 podcast.",
+  "author": null,
+  "artworkURL": null,
+  "episodes": [
+    {
+      "title": "Episode One",
+      "episodeKey": "8035d631b39c976dacbfe4df1f5cf9e4301de39a047e7cdd765f0aae82e6a99d",
+      "identitySource": "guid",
+      "guid": "guid-ep-1",
+      "link": "https://example.com/show/ep1",
+      "enclosureURL": "https://cdn.example.com/ep1.mp3",
+      "pubDate": "2024-01-15T12:00:00Z",
+      "durationMs": null,
+      "summary": "First episode."
+    },
+    {
+      "title": "Episode Two",
+      "episodeKey": "f3b4e090c3a2afd21b42ab510d0fb098149a5c306167af5af02387fa8001deef",
+      "identitySource": "guid",
+      "guid": "guid-ep-2",
+      "link": null,
+      "enclosureURL": "https://cdn.example.com/ep2.mp3",
+      "pubDate": "2024-01-16T12:00:00Z",
+      "durationMs": null,
+      "summary": null
+    }
+  ],
+  "skippedCount": 0
+}

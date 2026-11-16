@@ -6,3 +6,6 @@ public enum PersistenceError: Error, Sendable, Equatable {
     case notFound
     case duplicateRejected
 }
+
+/// Kept for call sites that previously used FeedURLNormalizationError.
+public typealias FeedURLNormalizationError = FeedContractError

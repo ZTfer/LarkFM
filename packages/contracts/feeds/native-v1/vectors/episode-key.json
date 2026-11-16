@@ -1,0 +1,30 @@
+{
+  "version": "native-v1",
+  "algorithm": "sha256-hex-utf8-material",
+  "cases": [
+    {
+      "id": "from-guid",
+      "source": "guid",
+      "material": "guid\thttps://example.com/ep1",
+      "episodeKey": "c9e8f15a703669cc170a7d214920de38a479d9cce8f74bd9891cc123fb78d649"
+    },
+    {
+      "id": "from-link",
+      "source": "link",
+      "material": "link\thttps://example.com/ep2",
+      "episodeKey": "7f84d6575e27380eeaa6602732af10696cbc31ced3713e41fdf4f6168a62e227"
+    },
+    {
+      "id": "from-enclosure",
+      "source": "enclosure",
+      "material": "enclosure\thttps://cdn.example.com/a.mp3",
+      "episodeKey": "f37bfe892cd7a9d76719287a2f911951d532c8b27c68eaf6ca306f6aba1dfa22"
+    },
+    {
+      "id": "from-title-date",
+      "source": "title-date",
+      "material": "title-date\tHello World\t2024-01-15T12:00:00Z",
+      "episodeKey": "3389322b39a6044ac951885b675608e84b096feb3d70e3bdcecaedba3a493eaf"
+    }
+  ]
+}

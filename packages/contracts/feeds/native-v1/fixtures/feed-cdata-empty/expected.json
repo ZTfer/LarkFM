@@ -1,0 +1,21 @@
+{
+  "title": "CDATA Show",
+  "link": null,
+  "summary": "",
+  "author": null,
+  "artworkURL": null,
+  "episodes": [
+    {
+      "title": "",
+      "episodeKey": "75812fa8838b91f0b061109a0aa048b450c7fee7dcbdc1ce999a5fc23ebf5c36",
+      "identitySource": "guid",
+      "guid": "cd-1",
+      "link": null,
+      "enclosureURL": "https://cdn.example.com/cd1.mp3",
+      "pubDate": "2024-01-18T00:00:00Z",
+      "durationMs": null,
+      "summary": "Body in CDATA"
+    }
+  ],
+  "skippedCount": 0
+}

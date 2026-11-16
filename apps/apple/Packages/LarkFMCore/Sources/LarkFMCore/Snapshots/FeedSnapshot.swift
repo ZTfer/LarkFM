@@ -7,6 +7,8 @@ public struct FeedSnapshot: Hashable, Sendable, Identifiable {
     public let canonicalURL: URL
     public let title: String
     public let author: String?
+    public let summary: String?
+    public let artworkURL: String?
     public let updatedAt: Date
 
     public init(
@@ -14,12 +16,16 @@ public struct FeedSnapshot: Hashable, Sendable, Identifiable {
         canonicalURL: URL,
         title: String,
         author: String? = nil,
+        summary: String? = nil,
+        artworkURL: String? = nil,
         updatedAt: Date = Date()
     ) {
         self.feedKey = feedKey
         self.canonicalURL = canonicalURL
         self.title = title
         self.author = author
+        self.summary = summary
+        self.artworkURL = artworkURL
         self.updatedAt = updatedAt
     }
 }

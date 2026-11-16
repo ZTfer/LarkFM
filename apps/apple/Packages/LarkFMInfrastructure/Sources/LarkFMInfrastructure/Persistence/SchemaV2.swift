@@ -1,0 +1,31 @@
+import Foundation
+import SwiftData
+
+/// SchemaV2 (M2): episodes, feed aliases, expanded feed metadata.
+public enum LarkFMSchemaV2: VersionedSchema {
+    public static let versionIdentifier = Schema.Version(2, 0, 0)
+
+    public static var models: [any PersistentModel.Type] {
+        [
+            FeedRecord.self,
+            SubscriptionRecord.self,
+            EpisodeRecord.self,
+            FeedAliasRecord.self,
+        ]
+    }
+}
+
+public enum LarkFMMigrationPlan: SchemaMigrationPlan {
+    public static var schemas: [any VersionedSchema.Type] {
+        [LarkFMSchemaV1.self, LarkFMSchemaV2.self]
+    }
+
+    public static var stages: [MigrationStage] {
+        [migrateV1toV2]
+    }
+
+    static let migrateV1toV2 = MigrationStage.lightweight(
+        fromVersion: LarkFMSchemaV1.self,
+        toVersion: LarkFMSchemaV2.self
+    )
+}

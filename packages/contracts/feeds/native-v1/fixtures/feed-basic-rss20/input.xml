@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Basic Show</title>
+    <link>https://example.com/show</link>
+    <description>A simple RSS 2.0 podcast.</description>
+    <item>
+      <title>Episode One</title>
+      <guid isPermaLink="false">guid-ep-1</guid>
+      <link>https://example.com/show/ep1</link>
+      <pubDate>Mon, 15 Jan 2024 12:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/ep1.mp3" length="1000" type="audio/mpeg"/>
+      <description>First episode.</description>
+    </item>
+    <item>
+      <title>Episode Two</title>
+      <guid>guid-ep-2</guid>
+      <pubDate>Tue, 16 Jan 2024 12:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/ep2.mp3" length="2000" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>

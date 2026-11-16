@@ -1,0 +1,22 @@
+{
+  "title": "Namespaced Show",
+  "link": null,
+  "summary": "Uses iTunes and Dublin Core.",
+  "author": "Host Name",
+  "artworkURL": "https://cdn.example.com/cover.jpg",
+  "episodes": [
+    {
+      "title": "NS Episode",
+      "episodeKey": "1826d0032a747896ebe7c3777e24c003ce85fbfa28c2c85bb10253f085022738",
+      "identitySource": "guid",
+      "guid": "itunes-guid-1",
+      "link": null,
+      "enclosureURL": "https://cdn.example.com/ns1.mp3",
+      "pubDate": "2024-01-17T08:30:00Z",
+      "durationMs": 3723000,
+      "summary": null,
+      "author": "Guest Author"
+    }
+  ],
+  "skippedCount": 0
+}

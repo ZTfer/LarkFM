@@ -9,24 +9,43 @@ public actor SubscriptionStore: SubscriptionRepository {
         title: String,
         author: String?
     ) async throws -> SubscriptionSnapshot {
-        let normalized = try FeedURLNormalizer.normalize(url.absoluteString)
+        let parsed = ParsedFeed(
+            title: title,
+            link: nil,
+            summary: "",
+            author: author,
+            artworkURL: nil,
+            episodes: [],
+            skippedCount: 0
+        )
+        return try await confirmSubscribe(feedURL: url, parsed: parsed)
+    }
+
+    public func confirmSubscribe(
+        feedURL: URL,
+        parsed: ParsedFeed
+    ) async throws -> SubscriptionSnapshot {
+        let normalized = try FeedURLNormalizer.normalize(feedURL.absoluteString)
         let feedKey = FeedKey.fromNormalizedURL(normalized)
         let key = feedKey.rawValue
 
-        let existingFeed = try fetchFeed(feedKey: key)
         let feed: FeedRecord
-        if let existingFeed {
-            existingFeed.canonicalURL = normalized.absoluteString
-            existingFeed.title = title
-            existingFeed.author = author
-            existingFeed.updatedAt = Date()
-            feed = existingFeed
+        if let existing = try fetchFeed(feedKey: key) {
+            existing.canonicalURL = normalized.absoluteString
+            existing.title = parsed.title
+            existing.author = parsed.author
+            existing.summary = parsed.summary.isEmpty ? nil : parsed.summary
+            existing.artworkURL = parsed.artworkURL
+            existing.updatedAt = Date()
+            feed = existing
         } else {
             feed = FeedRecord(
                 feedKey: key,
                 canonicalURL: normalized.absoluteString,
-                title: title,
-                author: author
+                title: parsed.title,
+                author: parsed.author,
+                summary: parsed.summary.isEmpty ? nil : parsed.summary,
+                artworkURL: parsed.artworkURL
             )
             modelContext.insert(feed)
         }
@@ -41,6 +60,36 @@ public actor SubscriptionStore: SubscriptionRepository {
                 feed: feed
             )
             modelContext.insert(subscription)
+        }
+
+        for episode in parsed.episodes {
+            let composite = "\(key)|\(episode.episodeKey.rawValue)"
+            if let existing = try fetchEpisode(compositeKey: composite) {
+                existing.title = episode.title
+                existing.guid = episode.guid
+                existing.link = episode.link
+                existing.enclosureURL = episode.enclosureURL
+                existing.pubDate = episode.pubDate
+                existing.durationMs = episode.durationMs
+                existing.summary = episode.summary
+                existing.author = episode.author
+                existing.identitySourceRaw = episode.episodeKey.source.rawValue
+            } else {
+                let record = EpisodeRecord(
+                    feedKey: key,
+                    episodeKey: episode.episodeKey.rawValue,
+                    identitySourceRaw: episode.episodeKey.source.rawValue,
+                    title: episode.title,
+                    guid: episode.guid,
+                    link: episode.link,
+                    enclosureURL: episode.enclosureURL,
+                    pubDate: episode.pubDate,
+                    durationMs: episode.durationMs,
+                    summary: episode.summary,
+                    author: episode.author
+                )
+                modelContext.insert(record)
+            }
         }
 
         do {
@@ -68,6 +117,28 @@ public actor SubscriptionStore: SubscriptionRepository {
         return records.map(makeSnapshot(from:))
     }
 
+    public func listEpisodes(feedKey: FeedKey, limit: Int, offset: Int) async throws -> [EpisodeSnapshot] {
+        var descriptor = FetchDescriptor<EpisodeRecord>(
+            predicate: #Predicate { $0.feedKey == feedKey.rawValue },
+            sortBy: [SortDescriptor(\.pubDate, order: .reverse)]
+        )
+        descriptor.fetchLimit = limit
+        descriptor.fetchOffset = offset
+        let records = try modelContext.fetch(descriptor)
+        return records.map { record in
+            let source = EpisodeIdentitySource(rawValue: record.identitySourceRaw) ?? .guid
+            return EpisodeSnapshot(
+                feedKey: FeedKey(rawValue: record.feedKey),
+                episodeKey: EpisodeKey(rawValue: record.episodeKey, source: source),
+                title: record.title,
+                pubDate: record.pubDate,
+                durationMs: record.durationMs,
+                enclosureURL: record.enclosureURL,
+                summary: record.summary
+            )
+        }
+    }
+
     private func makeSubscriptionSnapshot(feedKey: FeedKey) throws -> SubscriptionSnapshot? {
         guard let record = try fetchSubscriptionRecord(feedKey: feedKey.rawValue) else {
             return nil
@@ -91,6 +162,14 @@ public actor SubscriptionStore: SubscriptionRepository {
         return try modelContext.fetch(descriptor).first
     }
 
+    private func fetchEpisode(compositeKey: String) throws -> EpisodeRecord? {
+        var descriptor = FetchDescriptor<EpisodeRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
     private func makeSnapshot(from record: SubscriptionRecord) -> SubscriptionSnapshot {
         let status = SubscriptionStatus(rawValue: record.statusRaw) ?? .active
         let feedSnapshot: FeedSnapshot?
@@ -100,6 +179,8 @@ public actor SubscriptionStore: SubscriptionRepository {
                 canonicalURL: url,
                 title: feed.title,
                 author: feed.author,
+                summary: feed.summary,
+                artworkURL: feed.artworkURL,
                 updatedAt: feed.updatedAt
             )
         } else {

@@ -1,0 +1,42 @@
+{
+  "version": "native-v1",
+  "algorithm": "sha256-hex-utf8-canonical-url",
+  "cases": [
+    {
+      "id": "strip-fragment-lowercase-host",
+      "input": "https://Example.COM/Feed#frag",
+      "normalized": "https://example.com/Feed",
+      "feedKey": "fbb60562bd8c5ed5ce427d09753df8a1d083eb2b6dae87a1a7b7aebd5ae76adf"
+    },
+    {
+      "id": "missing-scheme-https",
+      "input": "Example.COM/podcast.xml",
+      "normalized": "https://example.com/podcast.xml",
+      "feedKey": "87ce0bc76a5a14e2f779413b512e977ed4a75f335ec65c5f9dc2f9b33dc86534"
+    },
+    {
+      "id": "strip-http-default-port",
+      "input": "http://example.com:80/a",
+      "normalized": "http://example.com/a",
+      "feedKey": "5bd48fa66118084cc32779267a31116dc05c70bcbca0f28e990cd58ce10afeae"
+    },
+    {
+      "id": "strip-https-default-port",
+      "input": "https://example.com:443/a",
+      "normalized": "https://example.com/a",
+      "feedKey": "2dce0a4c50441bfccfa9caf4b58c3cba6e06c420505dd829f0436de1aa44baac"
+    },
+    {
+      "id": "keep-nondefault-port",
+      "input": "https://example.com:8443/a",
+      "normalized": "https://example.com:8443/a",
+      "feedKey": "be01f593553344991b58f8c4c408bb6cb9e5a4c0ea6efe0606b17e90f67e7f8c"
+    },
+    {
+      "id": "preserve-path-case-and-query",
+      "input": "HTTPS://Example.com/Path?Q=1&b=2",
+      "normalized": "https://example.com/Path?Q=1&b=2",
+      "feedKey": "fa64a8872be549434de869cdfd5f921480478539e5ecb7d16b2d6144c83f3003"
+    }
+  ]
+}

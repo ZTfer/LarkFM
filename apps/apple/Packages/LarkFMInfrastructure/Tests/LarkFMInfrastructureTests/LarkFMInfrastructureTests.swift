@@ -7,6 +7,18 @@ import LarkFMCore
     #expect(LarkFMInfrastructureModule.name == "LarkFMInfrastructure")
 }
 
+private func repositoryRoot(filePath: String = #filePath) throws -> URL {
+    var url = URL(fileURLWithPath: filePath)
+    for _ in 0..<12 {
+        url.deleteLastPathComponent()
+        let marker = url.appendingPathComponent("packages/contracts/feeds/native-v1/SPEC.md")
+        if FileManager.default.fileExists(atPath: marker.path) {
+            return url
+        }
+    }
+    throw PersistenceError.notFound
+}
+
 @Test func writeCloseReopenKeepsSingleSubscription() async throws {
     let configuration = try PersistenceStoreConfiguration.temporaryDisk()
     let storeURL = try #require(configuration.storeURL)
@@ -58,6 +70,36 @@ import LarkFMCore
         try PersistenceStore.open(configuration)
     }
     #expect(FileManager.default.fileExists(atPath: storeURL.path) == false)
+}
+
+@Test func confirmSubscribePersistsEpisodesAndDedups() async throws {
+    let configuration = try PersistenceStoreConfiguration.temporaryDisk()
+    let storeURL = try #require(configuration.storeURL)
+    let fixture = try repositoryRoot()
+        .appendingPathComponent("packages/contracts/feeds/native-v1/fixtures/feed-basic-rss20/input.xml")
+    let data = try Data(contentsOf: fixture)
+    let parsed = try RSSFeedParser.parse(data: data)
+    let feedURL = URL(string: "https://example.com/basic.xml")!
+
+    let first = try PersistenceStore.open(configuration)
+    let repository = first.makeSubscriptionRepository()
+    _ = try await repository.confirmSubscribe(feedURL: feedURL, parsed: parsed)
+    _ = try await repository.confirmSubscribe(feedURL: feedURL, parsed: parsed)
+
+    let subscriptions = try await repository.listSubscriptions()
+    #expect(subscriptions.count == 1)
+    let feedKey = try #require(subscriptions.first?.feedKey)
+    let episodes = try await repository.listEpisodes(feedKey: feedKey, limit: 50, offset: 0)
+    #expect(episodes.count == 2)
+
+    let reopened = try PersistenceStore.open(
+        PersistenceStoreConfiguration(storeURL: storeURL, inMemory: false)
+    )
+    let again = reopened.makeSubscriptionRepository()
+    let after = try await again.listSubscriptions()
+    #expect(after.count == 1)
+    let episodesAgain = try await again.listEpisodes(feedKey: feedKey, limit: 50, offset: 0)
+    #expect(episodesAgain.count == 2)
 }
 
 @Test @MainActor func applicationServicesRetryAfterInjectedFailure() {

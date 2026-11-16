@@ -1,0 +1,16 @@
+{
+  "cases": [
+    { "id": "empty", "error": "empty-url" },
+    { "id": "ftp", "error": "unsupported-scheme" },
+    {
+      "id": "fragment",
+      "normalized": "https://example.com/Feed",
+      "feedKey": "fbb60562bd8c5ed5ce427d09753df8a1d083eb2b6dae87a1a7b7aebd5ae76adf"
+    },
+    {
+      "id": "no-scheme",
+      "normalized": "https://example.com/podcast.xml",
+      "feedKey": "87ce0bc76a5a14e2f779413b512e977ed4a75f335ec65c5f9dc2f9b33dc86534"
+    }
+  ]
+}

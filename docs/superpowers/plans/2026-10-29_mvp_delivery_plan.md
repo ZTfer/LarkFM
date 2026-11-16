@@ -1,7 +1,7 @@
 # LarkFM MVP 分阶段交付计划
 
 - 日期：2026-10-29
-- 状态：M1 已于 2026-11-15 通过验证（见 [records/2026-11-15_m1_verification.md](../records/2026-11-15_m1_verification.md)）；M2 及之后仍待执行。
+- 状态：M1 已通过；M2-01～M2-03 已于 2026-11-15 通过验证（见 [records/2026-11-15_m2_01_03_verification.md](../records/2026-11-15_m2_01_03_verification.md)）；M2-04～M2-07 与 E1 仍待执行。
 - 范围依据：[MVP 范围与产品规则](../specs/2026-10-29_mvp_scope.md)。
 - 技术依据：[全原生客户端技术方案](../specs/2026-10-29-native-platform-architecture.md)。
 - 验收入口：[MVP 验收清单](../specs/2026-10-29_mvp_acceptance.md)。
@@ -187,5 +187,6 @@ M1 还需建立并记录真正可运行的 UI test scheme 和测试 destination�
 - [x] 按 M1-01 核对现有工程、稳定工具链和系统矩阵。
 - [x] 为 M1 建立短实施计划，落实任务文件归属与可执行检查命令。
 - [x] 完成 M1-02 至 M1-06，记录双平台构建和磁盘重开结果。
-- [ ] 冻结最小 Feed 身份与错误契约，开发 M2-01 至 M2-03。
+- [x] 冻结最小 Feed 身份与错误契约，开发 M2-01 至 M2-03（见 [records/2026-11-15_m2_01_03_verification.md](../records/2026-11-15_m2_01_03_verification.md)）。
+- [ ] 完成 M2-04～M2-07 刷新/生命周期/困难样本/性能。
 - [ ] 完成 E1 的最小播放及续播，开始实际日常使用并重估后续工作。

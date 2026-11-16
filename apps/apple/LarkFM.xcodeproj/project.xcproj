@@ -24,7 +24,7 @@
     { "kind": "folder", "path": "Apps/iOS", "target-membership": [ "LarkFM-iOS" ] },
     {
       "kind": "folder",
-      "path": "Features/Shared",
+      "path": "Features",
       "target-membership": [
         "LarkFM-macOS",
         "LarkFM-iOS",

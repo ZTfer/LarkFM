@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title><![CDATA[CDATA Show]]></title>
+    <description><![CDATA[]]></description>
+    <item>
+      <title><![CDATA[  ]]></title>
+      <guid>cd-1</guid>
+      <description><![CDATA[Body in CDATA]]></description>
+      <enclosure url="https://cdn.example.com/cd1.mp3" type="audio/mpeg" length="1"/>
+      <pubDate>Thu, 18 Jan 2024 00:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

@@ -18,6 +18,9 @@ public final class ApplicationServices {
 
     public private(set) var subscriptionRepository: (any SubscriptionRepository)?
 
+    /// Bumped when the library catalog changes so UI can reload.
+    public var libraryRevision: UInt64 = 0
+
     private var store: PersistenceStore?
     private let configurationFactory: @Sendable () throws -> PersistenceStoreConfiguration
 

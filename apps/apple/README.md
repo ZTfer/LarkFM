@@ -1,6 +1,6 @@
 # LarkFM Apple（iOS + macOS）
 
-原生 Apple 客户端。M1 已完成双 app target、本地 Swift Package 与 SwiftData 磁盘样例；业务 Feed/播放从 M2/E1 起交付。
+原生 Apple 客户端。M1 工程基础与 M2-01～03（native-v1 契约、RSS 解析、添加订阅 UI）已落地；刷新协调与 E1 播放后续交付。
 
 ## 工具链（M1 固定）
 

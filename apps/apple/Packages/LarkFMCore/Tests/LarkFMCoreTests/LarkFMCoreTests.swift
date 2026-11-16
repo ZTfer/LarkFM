@@ -15,13 +15,136 @@ import Testing
 }
 
 @Test func normalizerRejectsUnsupportedScheme() {
-    #expect(throws: FeedURLNormalizationError.unsupportedScheme("ftp")) {
+    #expect(throws: FeedContractError.unsupportedScheme("ftp")) {
         try FeedURLNormalizer.normalize("ftp://example.com/feed")
     }
 }
 
-@Test func feedKeyIsDerivedFromNormalizedURL() throws {
-    let url = try FeedURLNormalizer.normalize("HTTPS://Example.com/Feed")
-    let key = FeedKey.fromNormalizedURL(url)
-    #expect(key.rawValue == url.absoluteString.lowercased())
+@Test func normalizerStripsDefaultPorts() throws {
+    #expect(try FeedURLNormalizer.canonicalString("http://example.com:80/a") == "http://example.com/a")
+    #expect(try FeedURLNormalizer.canonicalString("https://example.com:443/a") == "https://example.com/a")
+    #expect(try FeedURLNormalizer.canonicalString("https://example.com:8443/a") == "https://example.com:8443/a")
+}
+
+@Test func feedKeyVectorsMatchContract() throws {
+    let root = try ContractPaths.repositoryRoot()
+    let data = try Data(
+        contentsOf: root
+            .appendingPathComponent("packages/contracts/feeds/native-v1/vectors/feed-key.json")
+    )
+    let vectors = try JSONDecoder().decode(FeedKeyVectors.self, from: data)
+    for item in vectors.cases {
+        let normalized = try FeedURLNormalizer.canonicalString(item.input)
+        #expect(normalized == item.normalized, "normalized mismatch for \(item.id)")
+        let key = try FeedKey.fromRawURLString(item.input)
+        #expect(key.rawValue == item.feedKey, "feedKey mismatch for \(item.id)")
+    }
+}
+
+@Test func episodeKeyVectorsMatchContract() throws {
+    let root = try ContractPaths.repositoryRoot()
+    let data = try Data(
+        contentsOf: root
+            .appendingPathComponent("packages/contracts/feeds/native-v1/vectors/episode-key.json")
+    )
+    let vectors = try JSONDecoder().decode(EpisodeKeyVectors.self, from: data)
+    for item in vectors.cases {
+        let source = EpisodeIdentitySource(rawValue: item.source)!
+        let key = EpisodeKey.fromMaterial(item.material, source: source)
+        #expect(key.rawValue == item.episodeKey, "episodeKey mismatch for \(item.id)")
+    }
+}
+
+@Test func episodeKeyPrefersGuid() {
+    let key = EpisodeKey.resolve(
+        guid: "guid-ep-1",
+        link: "https://example.com/show/ep1",
+        enclosureURL: "https://cdn.example.com/ep1.mp3",
+        title: "Episode One",
+        pubDate: Date()
+    )
+    #expect(key?.source == .guid)
+    #expect(key?.rawValue == "8035d631b39c976dacbfe4df1f5cf9e4301de39a047e7cdd765f0aae82e6a99d")
+}
+
+@Test func urlNormalizeFixtureMatchesExpected() throws {
+    let root = try ContractPaths.repositoryRoot()
+    let fixture = root.appendingPathComponent(
+        "packages/contracts/feeds/native-v1/fixtures/url-normalize-basic"
+    )
+    let expectedData = try Data(contentsOf: fixture.appendingPathComponent("expected.json"))
+    let expected = try JSONDecoder().decode(URLNormalizeExpected.self, from: expectedData)
+    let inputData = try Data(contentsOf: fixture.appendingPathComponent("input.json"))
+    let input = try JSONDecoder().decode(URLNormalizeInput.self, from: inputData)
+
+    for caseItem in input.cases {
+        let expectation = expected.cases.first { $0.id == caseItem.id }!
+        if let errorCode = expectation.error {
+            do {
+                _ = try FeedURLNormalizer.normalize(caseItem.raw)
+                Issue.record("Expected error \(errorCode) for \(caseItem.id)")
+            } catch let error as FeedContractError {
+                #expect(error.code == errorCode)
+            }
+        } else {
+            let normalized = try FeedURLNormalizer.canonicalString(caseItem.raw)
+            #expect(normalized == expectation.normalized)
+            let key = try FeedKey.fromRawURLString(caseItem.raw)
+            #expect(key.rawValue == expectation.feedKey)
+        }
+    }
+}
+
+// MARK: - Contract DTOs
+
+private struct FeedKeyVectors: Decodable {
+    let cases: [FeedKeyCase]
+    struct FeedKeyCase: Decodable {
+        let id: String
+        let input: String
+        let normalized: String
+        let feedKey: String
+    }
+}
+
+private struct EpisodeKeyVectors: Decodable {
+    let cases: [EpisodeKeyCase]
+    struct EpisodeKeyCase: Decodable {
+        let id: String
+        let source: String
+        let material: String
+        let episodeKey: String
+    }
+}
+
+private struct URLNormalizeInput: Decodable {
+    let cases: [Case]
+    struct Case: Decodable {
+        let id: String
+        let raw: String
+    }
+}
+
+private struct URLNormalizeExpected: Decodable {
+    let cases: [Case]
+    struct Case: Decodable {
+        let id: String
+        let error: String?
+        let normalized: String?
+        let feedKey: String?
+    }
+}
+
+enum ContractPaths {
+    static func repositoryRoot(filePath: String = #filePath) throws -> URL {
+        var url = URL(fileURLWithPath: filePath)
+        for _ in 0..<10 {
+            url.deleteLastPathComponent()
+            let contracts = url.appendingPathComponent("packages/contracts/feeds/native-v1/SPEC.md")
+            if FileManager.default.fileExists(atPath: contracts.path) {
+                return url
+            }
+        }
+        throw PersistenceError.notFound
+    }
 }

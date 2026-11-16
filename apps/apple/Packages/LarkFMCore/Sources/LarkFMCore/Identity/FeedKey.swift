@@ -1,7 +1,6 @@
 import Foundation
 
-/// Stable feed identity derived from a normalized feed URL.
-/// Full native-v1 hashing rules land in M2; M1 uses a deterministic placeholder.
+/// Stable feed identity: SHA-256 hex of native-v1 canonical URL (UTF-8).
 public struct FeedKey: Hashable, Sendable, Codable, CustomStringConvertible {
     public let rawValue: String
 
@@ -9,9 +8,13 @@ public struct FeedKey: Hashable, Sendable, Codable, CustomStringConvertible {
         self.rawValue = rawValue
     }
 
-    /// M1 sample: normalize whitespace/scheme then use the absolute string as the key material.
     public static func fromNormalizedURL(_ url: URL) -> FeedKey {
-        FeedKey(rawValue: url.absoluteString.lowercased())
+        FeedKey(rawValue: CryptoHashing.sha256Hex(url.absoluteString))
+    }
+
+    public static func fromRawURLString(_ raw: String) throws -> FeedKey {
+        let canonical = try FeedURLNormalizer.canonicalString(raw)
+        return FeedKey(rawValue: CryptoHashing.sha256Hex(canonical))
     }
 
     public var description: String { rawValue }

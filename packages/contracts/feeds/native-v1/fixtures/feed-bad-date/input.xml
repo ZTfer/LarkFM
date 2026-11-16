@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Bad Date Show</title>
+    <item>
+      <title>Has enclosure only</title>
+      <pubDate>not-a-real-date</pubDate>
+      <enclosure url="https://cdn.example.com/baddate.mp3" type="audio/mpeg" length="1"/>
+    </item>
+  </channel>
+</rss>
