@@ -61,6 +61,84 @@
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "播放" } }
       }
     },
+    "Play Next" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Play Next" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "下一首播放" } }
+      }
+    },
+    "Add to End" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add to End" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "加到队尾" } }
+      }
+    },
+    "Favorite" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Favorite" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "收藏" } }
+      }
+    },
+    "Load More" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Load More" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "加载更多" } }
+      }
+    },
+    "Episode" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Episode" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "剧集" } }
+      }
+    },
+    "Untitled" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Untitled" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "未命名" } }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "关闭" } }
+      }
+    },
+    "Import OPML…" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Import OPML…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "导入 OPML…" } }
+      }
+    },
+    "Export OPML…" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Export OPML…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "导出 OPML…" } }
+      }
+    },
+    "Search Podcasts" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Search Podcasts" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜索播客" } }
+      }
+    },
+    "Directory Search" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Directory Search" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "目录搜索" } }
+      }
+    },
+    "RSS URL" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "RSS URL" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "RSS 地址" } }
+      }
+    },
+    "Subscribe" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Subscribe" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "订阅" } }
+      }
+    },
     "Continuous play" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Continuous play" } },
@@ -95,6 +173,30 @@
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Search Library" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜索资料库" } }
+      }
+    },
+    "No description" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No description" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂无简介" } }
+      }
+    },
+    "Details" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Details" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "详情" } }
+      }
+    },
+    "Library" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Library" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "资料库" } }
+      }
+    },
+    "Subscriptions" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Subscriptions" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "订阅" } }
       }
     }
   },

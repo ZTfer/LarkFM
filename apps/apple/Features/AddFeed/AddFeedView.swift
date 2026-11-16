@@ -6,6 +6,14 @@ struct AddFeedView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var services: ApplicationServices
     @State private var model: AddFeedModel
+    @State private var tab: Tab = .rss
+    @State private var showOPML = false
+    @State private var showDirectory = false
+
+    enum Tab: Hashable {
+        case rss
+        case more
+    }
 
     init(services: ApplicationServices) {
         self.services = services
@@ -14,22 +22,21 @@ struct AddFeedView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch model.phase {
-                case .input, .loading, .failed:
-                    inputForm
-                case .preview, .confirming:
-                    previewForm
-                case .done(let already):
-                    ContentUnavailableView(
-                        already ? "Already Subscribed" : "Subscribed",
-                        systemImage: "checkmark.circle",
-                        description: Text(
-                            already
-                                ? "This feed was already in your library. Episodes were refreshed."
-                                : "The podcast was added to your library."
-                        )
-                    )
+            VStack(spacing: 0) {
+                Picker("", selection: $tab) {
+                    Text("RSS URL").tag(Tab.rss)
+                    Text("More").tag(Tab.more)
+                }
+                .pickerStyle(.segmented)
+                .padding()
+
+                Group {
+                    switch tab {
+                    case .rss:
+                        rssContent
+                    case .more:
+                        moreContent
+                    }
                 }
             }
             .navigationTitle("Add Podcast")
@@ -38,9 +45,50 @@ struct AddFeedView: View {
                     Button("Close") { dismiss() }
                 }
             }
-            .padding()
-            .frame(minWidth: 420, minHeight: 360)
+            .padding(.bottom)
+            .frame(minWidth: 440, minHeight: 400)
+            .sheet(isPresented: $showOPML) {
+                OPMLImportView(services: services)
+            }
+            .sheet(isPresented: $showDirectory) {
+                DirectorySearchView(services: services)
+            }
         }
+    }
+
+    @ViewBuilder
+    private var moreContent: some View {
+        Form {
+            Section {
+                Button("Directory Search") { showDirectory = true }
+                Button("Import OPML…") { showOPML = true }
+            } footer: {
+                Text("Directory search uses the Apple Podcasts catalog. Local library search stays in the sidebar.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var rssContent: some View {
+        Group {
+            switch model.phase {
+            case .input, .loading, .failed:
+                inputForm
+            case .preview, .confirming:
+                previewForm
+            case .done(let already):
+                ContentUnavailableView(
+                    already ? "Already Subscribed" : "Subscribed",
+                    systemImage: "checkmark.circle",
+                    description: Text(
+                        already
+                            ? "This feed was already in your library. Episodes were refreshed."
+                            : "The podcast was added to your library."
+                    )
+                )
+            }
+        }
+        .padding(.horizontal)
     }
 
     @ViewBuilder
@@ -48,6 +96,7 @@ struct AddFeedView: View {
         Form {
             TextField("RSS URL", text: $model.rawURL)
                 .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(Text("RSS URL"))
             if case .failed(let message) = model.phase {
                 Text(message)
                     .foregroundStyle(.red)
@@ -71,14 +120,20 @@ struct AddFeedView: View {
     private var previewForm: some View {
         if let preview = model.preview {
             VStack(alignment: .leading, spacing: 12) {
-                Text(preview.parsed.title)
-                    .font(.title2.bold())
-                if let author = preview.parsed.author {
-                    Text(author)
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 12) {
+                    PodcastArtworkView(urlString: preview.parsed.artworkURL, size: 64)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(preview.parsed.title)
+                            .font(.title2.bold())
+                        if let author = preview.parsed.author {
+                            Text(author)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                if !preview.parsed.summary.isEmpty {
-                    Text(preview.parsed.summary)
+                let summary = PlainTextHTML.strip(preview.parsed.summary)
+                if !summary.isEmpty {
+                    Text(summary)
                         .lineLimit(6)
                 }
                 if preview.alreadySubscribed {
@@ -109,6 +164,7 @@ struct AddFeedView: View {
                             Task { await model.confirm() }
                         }
                         .keyboardShortcut(.defaultAction)
+                        .accessibilityLabel(Text("Subscribe"))
                     }
                 }
             }

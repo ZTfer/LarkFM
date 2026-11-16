@@ -7,6 +7,7 @@ struct RootShellView: View {
     @State private var library: LibraryModel
     @State private var showingAddFeed = false
     @State private var clearHistoryConfirm = false
+    @State private var episodeDetail: EpisodeSnapshot?
     @Environment(\.scenePhase) private var scenePhase
 
     init(services: ApplicationServices) {
@@ -47,6 +48,9 @@ struct RootShellView: View {
         }
         .sheet(isPresented: $showingAddFeed) {
             AddFeedView(services: services)
+        }
+        .sheet(item: $episodeDetail) { episode in
+            EpisodeDetailView(episode: episode, services: services)
         }
         .confirmationDialog(
             "Delete this podcast and all related data?",
@@ -308,8 +312,29 @@ struct RootShellView: View {
                     detailHeader(sub)
                     Divider()
                 }
-                List(library.episodes) { episode in
-                    episodeRow(episode)
+                List {
+                    ForEach(library.episodes) { episode in
+                        episodeRow(episode)
+                            .contentShape(Rectangle())
+                            .onTapGesture { episodeDetail = episode }
+                    }
+                    if library.hasMoreEpisodes {
+                        HStack {
+                            Spacer()
+                            if library.isLoadingMoreEpisodes {
+                                ProgressView()
+                            } else {
+                                Button("Load More") {
+                                    Task { await library.loadMoreEpisodes() }
+                                }
+                                .accessibilityLabel(Text("Load More"))
+                            }
+                            Spacer()
+                        }
+                        .onAppear {
+                            Task { await library.loadMoreEpisodes() }
+                        }
+                    }
                 }
             }
             .navigationTitle(library.selectedSubscription?.feed?.title ?? "Episodes")
@@ -319,19 +344,28 @@ struct RootShellView: View {
     @ViewBuilder
     private func detailHeader(_ sub: SubscriptionSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(alignment: .top, spacing: 12) {
+                PodcastArtworkView(urlString: sub.feed?.artworkURL, size: 80)
                 VStack(alignment: .leading, spacing: 4) {
                     if let author = sub.feed?.author, !author.isEmpty {
                         Text(author).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    let summary = PlainTextHTML.strip(sub.feed?.summary)
+                    if !summary.isEmpty {
+                        Text(summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(4)
                     }
                     if let refreshed = sub.lastRefreshedAt {
                         Text("Last refresh \(refreshed.formatted())")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 if sub.status == .active {
                     Button("Refresh") { services.refresh(feedKey: sub.feedKey) }
+                        .accessibilityLabel(Text("Refresh"))
                     Button("Download Visible") {
                         Task { _ = await services.downloadAllVisible(library.episodes) }
                     }
@@ -412,7 +446,11 @@ struct RootShellView: View {
             .accessibilityLabel("Play")
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(episode.title.isEmpty ? "Untitled" : episode.title)
+        .accessibilityHint("Double tap to open episode details")
         .contextMenu {
+            Button("Details") { episodeDetail = episode }
             Button("Play Next") { Task { await services.playNext(episode) } }
             Button("Add to End") { Task { await services.addToEnd(episode) } }
             Button("Download") { Task { await services.download(episode) } }

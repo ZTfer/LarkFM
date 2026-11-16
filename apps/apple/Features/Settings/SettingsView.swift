@@ -1,6 +1,7 @@
 import LarkFMCore
 import LarkFMInfrastructure
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Bindable var services: ApplicationServices
@@ -13,9 +14,25 @@ struct SettingsView: View {
     @State private var autoDownloadLimit = AutoDownloadSettings.limit()
     @State private var diagnosticsText = ""
     @State private var showDiagnostics = false
+    @State private var showOPMLImport = false
+    @State private var opmlExportData: Data?
+    @State private var showOPMLExporter = false
+    @State private var opmlExportMessage: String?
 
     var body: some View {
         Form {
+            Section("Library") {
+                Button("Import OPML…") { showOPMLImport = true }
+                Button("Export OPML…") {
+                    Task { await prepareOPMLExport() }
+                }
+                if let opmlExportMessage {
+                    Text(opmlExportMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Refresh") {
                 Picker("Interval", selection: $refreshInterval) {
                     Text("Off").tag(RefreshInterval.off)
@@ -58,6 +75,7 @@ struct SettingsView: View {
                 }
                 .onChange(of: rate) { _, value in
                     services.playback?.setRate(value)
+                    PlaybackSettings.setPreferredRate(value)
                 }
             }
 
@@ -110,5 +128,52 @@ struct SettingsView: View {
             }
             .frame(minWidth: 420, minHeight: 320)
         }
+        .sheet(isPresented: $showOPMLImport) {
+            OPMLImportView(services: services)
+        }
+        .fileExporter(
+            isPresented: $showOPMLExporter,
+            document: opmlExportData.map(OPMLFileDocument.init),
+            contentType: .xml,
+            defaultFilename: "larkfm-subscriptions"
+        ) { result in
+            switch result {
+            case .success:
+                opmlExportMessage = "OPML exported."
+            case .failure(let error):
+                opmlExportMessage = String(describing: error)
+            }
+        }
+    }
+
+    private func prepareOPMLExport() async {
+        guard let repository = services.subscriptionRepository else {
+            opmlExportMessage = "Library is not ready."
+            return
+        }
+        do {
+            opmlExportData = try await OPMLImportService(repository: repository).exportActiveSubscriptions()
+            showOPMLExporter = true
+        } catch {
+            opmlExportMessage = String(describing: error)
+        }
+    }
+}
+
+private struct OPMLFileDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.xml] }
+
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }

@@ -16,6 +16,8 @@ enum LibrarySidebarSelection: Hashable {
 @MainActor
 @Observable
 final class LibraryModel {
+    static let pageSize = 50
+
     var activeSubscriptions: [SubscriptionSnapshot] = []
     var cancelledSubscriptions: [SubscriptionSnapshot] = []
     var queue: [QueueEntrySnapshot] = []
@@ -23,6 +25,8 @@ final class LibraryModel {
     var history: [ListeningHistorySnapshot] = []
     var selection: LibrarySidebarSelection?
     var episodes: [EpisodeSnapshot] = []
+    var hasMoreEpisodes = false
+    var isLoadingMoreEpisodes = false
     var errorMessage: String?
     var deleteConfirmFeedKey: FeedKey?
 
@@ -49,6 +53,7 @@ final class LibraryModel {
             activeSubscriptions = []
             cancelledSubscriptions = []
             episodes = []
+            hasMoreEpisodes = false
             return
         }
         do {
@@ -63,21 +68,23 @@ final class LibraryModel {
             case .subscription(let raw):
                 let key = FeedKey(rawValue: raw)
                 if all.contains(where: { $0.feedKey == key }) {
-                    try await loadEpisodes(for: key)
+                    try await loadEpisodes(for: key, reset: true)
                 } else {
                     selection = activeSubscriptions.first.map { .subscription($0.feedKey.rawValue) }
                     if let key = selectedFeedKey {
-                        try await loadEpisodes(for: key)
+                        try await loadEpisodes(for: key, reset: true)
                     } else {
                         episodes = []
+                        hasMoreEpisodes = false
                     }
                 }
             case .queue, .favorites, .history, .search, .downloads, .settings:
                 episodes = []
+                hasMoreEpisodes = false
             case nil:
                 selection = activeSubscriptions.first.map { .subscription($0.feedKey.rawValue) }
                 if let key = selectedFeedKey {
-                    try await loadEpisodes(for: key)
+                    try await loadEpisodes(for: key, reset: true)
                 }
             }
             errorMessage = nil
@@ -89,7 +96,16 @@ final class LibraryModel {
     func selectSubscription(feedKey: FeedKey) async {
         selection = .subscription(feedKey.rawValue)
         do {
-            try await loadEpisodes(for: feedKey)
+            try await loadEpisodes(for: feedKey, reset: true)
+        } catch {
+            errorMessage = String(describing: error)
+        }
+    }
+
+    func loadMoreEpisodes() async {
+        guard let key = selectedFeedKey, hasMoreEpisodes, !isLoadingMoreEpisodes else { return }
+        do {
+            try await loadEpisodes(for: key, reset: false)
         } catch {
             errorMessage = String(describing: error)
         }
@@ -135,11 +151,31 @@ final class LibraryModel {
         }
     }
 
-    private func loadEpisodes(for feedKey: FeedKey) async throws {
+    private func loadEpisodes(for feedKey: FeedKey, reset: Bool) async throws {
         guard let repository = services.subscriptionRepository else {
             episodes = []
+            hasMoreEpisodes = false
             return
         }
-        episodes = try await repository.listEpisodes(feedKey: feedKey, limit: 50, offset: 0)
+        if reset {
+            episodes = []
+            hasMoreEpisodes = false
+        }
+        isLoadingMoreEpisodes = true
+        defer { isLoadingMoreEpisodes = false }
+        let offset = reset ? 0 : episodes.count
+        let page = try await repository.listEpisodes(
+            feedKey: feedKey,
+            limit: Self.pageSize,
+            offset: offset
+        )
+        if reset {
+            episodes = page
+        } else {
+            let existing = Set(episodes.map(\.id))
+            let appended = page.filter { !existing.contains($0.id) }
+            episodes.append(contentsOf: appended)
+        }
+        hasMoreEpisodes = page.count == Self.pageSize
     }
 }
