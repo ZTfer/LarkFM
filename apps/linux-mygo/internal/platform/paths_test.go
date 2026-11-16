@@ -37,3 +37,13 @@ func TestPlaybackCacheDir(t *testing.T) {
 		t.Fatalf("base %s", filepath.Base(path))
 	}
 }
+
+func TestAudioDir(t *testing.T) {
+	path, err := AudioDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(path) != "audio" {
+		t.Fatalf("base %s", filepath.Base(path))
+	}
+}

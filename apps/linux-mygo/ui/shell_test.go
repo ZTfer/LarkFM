@@ -26,7 +26,7 @@ func TestShellShowsReadyState(t *testing.T) {
 	if !tt.HasText("LarkFM") {
 		t.Fatalf("missing brand, got %q", tt.Texts())
 	}
-	if !tt.HasText("Linux · MyGo · L3") {
+	if !tt.HasText("Linux · MyGo · L4") {
 		t.Fatalf("missing stage, got %q", tt.Texts())
 	}
 	if !tt.HasText("播放器") {

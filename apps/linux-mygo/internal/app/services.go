@@ -5,9 +5,11 @@ package app
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sync"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/downloads"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/feeds"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/playback"
@@ -15,7 +17,7 @@ import (
 )
 
 // Stage is the delivery stage currently wired into the binary.
-const Stage = "L3"
+const Stage = "L4"
 
 // Phase is the bootstrap state of long-lived services.
 type Phase string
@@ -39,20 +41,24 @@ type Services struct {
 	lastErr string
 	path    string
 	open    StoreOpener
-	store    *persistence.Store
-	subs     core.SubscriptionRepository
-	queue    core.QueueRepository
-	favs     core.FavoriteRepository
-	history  core.ListeningHistoryRepository
-	settings core.SettingsRepository
-	preview  *feeds.PreviewService
-	refresh  *feeds.RefreshCoordinator
-	fetcher  *feeds.Fetcher
-	engine   playback.Engine
-	playback *playback.Controller
-	redraw   func()
-	update   func(func())
-	subCount int
+	store     *persistence.Store
+	subs      core.SubscriptionRepository
+	queue     core.QueueRepository
+	favs      core.FavoriteRepository
+	history   core.ListeningHistoryRepository
+	settings  core.SettingsRepository
+	searcher  core.LocalSearcher
+	preview   *feeds.PreviewService
+	refresh   *feeds.RefreshCoordinator
+	fetcher   *feeds.Fetcher
+	engine    playback.Engine
+	playback  *playback.Controller
+	downloads *downloads.Coordinator
+	cleanup   *downloads.Cleanup
+	audioDir  string
+	redraw    func()
+	update    func(func())
+	subCount  int
 }
 
 // Option configures Services construction.
@@ -76,6 +82,11 @@ func WithFetcher(f *feeds.Fetcher) Option {
 // WithEngine injects a playback engine (tests use FakeEngine).
 func WithEngine(engine playback.Engine) Option {
 	return func(s *Services) { s.engine = engine }
+}
+
+// WithAudioDir overrides the managed offline download directory.
+func WithAudioDir(dir string) Option {
+	return func(s *Services) { s.audioDir = dir }
 }
 
 // NewServices builds the default process services for a desktop session.
@@ -177,6 +188,9 @@ func (s *Services) Bootstrap() {
 		_ = s.playback.Close()
 		s.playback = nil
 	}
+	s.downloads = nil
+	s.cleanup = nil
+	s.searcher = nil
 	if s.store != nil {
 		_ = s.store.Close()
 		s.store = nil
@@ -193,6 +207,7 @@ func (s *Services) Bootstrap() {
 	open := s.open
 	fetcher := s.fetcher
 	engine := s.engine
+	audioDir := s.audioDir
 	s.mu.Unlock()
 	s.notify()
 
@@ -219,6 +234,31 @@ func (s *Services) Bootstrap() {
 		return
 	}
 
+	if audioDir == "" {
+		if path != ":memory:" {
+			audioDir = filepath.Join(filepath.Dir(path), "audio")
+		} else if dir, err := platform.AudioDir(); err == nil {
+			audioDir = dir
+		} else {
+			_ = store.Close()
+			s.fail(err)
+			return
+		}
+	}
+	fileStore, err := downloads.NewFileStore(audioDir)
+	if err != nil {
+		_ = store.Close()
+		s.fail(err)
+		return
+	}
+	coord := downloads.NewCoordinator(store.Downloads(), fileStore, &downloads.Transport{})
+	coord.SetOnChange(func() { s.notify() })
+	if err := coord.ReconcileOnLaunch(); err != nil {
+		_ = store.Close()
+		s.fail(err)
+		return
+	}
+
 	queue := store.Queue()
 	history := store.History()
 	settings := store.Settings()
@@ -230,6 +270,20 @@ func (s *Services) Bootstrap() {
 	}
 	_, _ = ctrl.RestoreMostRecent()
 
+	cleanup := downloads.NewCleanup(
+		coord,
+		func() *core.EpisodePlaybackIdentity {
+			if cur := ctrl.Current(); cur != nil {
+				cp := *cur
+				return &cp
+			}
+			return nil
+		},
+		func(feedKey core.FeedKey) ([]core.EpisodeSnapshot, error) {
+			return repo.ListEpisodes(feedKey, 500, 0)
+		},
+	)
+
 	s.mu.Lock()
 	s.store = store
 	s.subs = repo
@@ -237,9 +291,13 @@ func (s *Services) Bootstrap() {
 	s.favs = store.Favorites()
 	s.history = history
 	s.settings = settings
+	s.searcher = store.Search()
 	s.preview = &feeds.PreviewService{Fetcher: fetcher, Repo: repo}
 	s.refresh = feeds.NewRefreshCoordinator(repo, fetcher)
 	s.playback = ctrl
+	s.downloads = coord
+	s.cleanup = cleanup
+	s.audioDir = audioDir
 	s.subCount = len(list)
 	s.phase = PhaseReady
 	s.lastErr = ""
@@ -277,17 +335,25 @@ func (s *Services) ConfirmPreview(preview core.FeedPreview) (core.SubscriptionSn
 	return snap, nil
 }
 
-// RefreshFeed refreshes one subscription.
+// RefreshFeed refreshes one subscription and may enqueue auto-downloads.
 func (s *Services) RefreshFeed(ctx context.Context, feedKey core.FeedKey) error {
 	s.mu.Lock()
 	r := s.refresh
+	coord := s.downloads
 	s.mu.Unlock()
 	if r == nil {
 		return fmt.Errorf("library not ready")
 	}
-	_, err := r.RefreshOne(ctx, feedKey)
+	result, err := r.RefreshOne(ctx, feedKey)
+	if err != nil {
+		s.refreshCounts()
+		return err
+	}
+	if coord != nil {
+		coord.ApplyAutoDownload(result.Subscription, result.NewlyInsertedEpisodes)
+	}
 	s.refreshCounts()
-	return err
+	return nil
 }
 
 // CancelFeed cancels a subscription (keeps catalog rows).
@@ -303,15 +369,22 @@ func (s *Services) CancelFeed(feedKey core.FeedKey) error {
 	return err
 }
 
-// DeleteFeed explicitly removes podcast data.
+// DeleteFeed explicitly removes podcast data and managed download files.
 func (s *Services) DeleteFeed(feedKey core.FeedKey) error {
 	s.mu.Lock()
 	repo := s.subs
+	coord := s.downloads
 	s.mu.Unlock()
 	if repo == nil {
 		return fmt.Errorf("library not ready")
 	}
+	if coord != nil {
+		coord.RemoveFeedFiles(feedKey)
+	}
 	_, err := repo.DeletePodcast(feedKey)
+	if coord != nil {
+		_ = coord.ReloadSnapshots()
+	}
 	s.refreshCounts()
 	return err
 }
@@ -334,15 +407,95 @@ func (s *Services) Playback() *playback.Controller {
 	return s.playback
 }
 
-// PlayEpisode starts or resumes an episode.
+// PlayEpisode starts or resumes an episode, preferring a verified local file.
 func (s *Services) PlayEpisode(ep core.EpisodePlaybackIdentity) error {
 	s.mu.Lock()
 	ctrl := s.playback
+	coord := s.downloads
 	s.mu.Unlock()
 	if ctrl == nil {
 		return fmt.Errorf("library not ready")
 	}
+	if coord != nil && ep.LocalPath == "" {
+		if path, err := coord.LocalAbsolutePath(ep.FeedKey, ep.EpisodeKey); err == nil && path != "" {
+			ep.LocalPath = path
+		}
+	}
 	return ctrl.Play(ep)
+}
+
+// Downloads returns the download coordinator when ready.
+func (s *Services) Downloads() *downloads.Coordinator {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.downloads
+}
+
+// Cleanup returns the cleanup service when ready.
+func (s *Services) Cleanup() *downloads.Cleanup {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cleanup
+}
+
+// Search runs a local title search.
+func (s *Services) Search(query string) (core.SearchResult, error) {
+	s.mu.Lock()
+	searcher := s.searcher
+	s.mu.Unlock()
+	if searcher == nil {
+		return core.SearchResult{}, fmt.Errorf("library not ready")
+	}
+	return searcher.Search(query, 50)
+}
+
+// UpdateAutoDownload updates per-podcast auto-download settings.
+func (s *Services) UpdateAutoDownload(feedKey core.FeedKey, enabled bool, limit core.AutoDownloadLimit) (core.SubscriptionSnapshot, error) {
+	s.mu.Lock()
+	repo := s.subs
+	s.mu.Unlock()
+	if repo == nil {
+		return core.SubscriptionSnapshot{}, fmt.Errorf("library not ready")
+	}
+	return repo.UpdateAutoDownload(feedKey, enabled, limit)
+}
+
+// EnqueueDownload adds one episode to the download queue.
+func (s *Services) EnqueueDownload(ep core.EpisodeSnapshot) (bool, error) {
+	s.mu.Lock()
+	coord := s.downloads
+	s.mu.Unlock()
+	if coord == nil {
+		return false, fmt.Errorf("library not ready")
+	}
+	if ep.EnclosureURL == nil {
+		return false, nil
+	}
+	return coord.Enqueue(ep.FeedKey, ep.EpisodeKey, ep.Title, *ep.EnclosureURL)
+}
+
+// EnqueueUndownloadedBatches enqueues episodes for a feed that lack valid assets.
+func (s *Services) EnqueueUndownloadedBatches(feedKey core.FeedKey) (core.BatchDownloadResult, error) {
+	s.mu.Lock()
+	repo := s.subs
+	coord := s.downloads
+	s.mu.Unlock()
+	if repo == nil || coord == nil {
+		return core.BatchDownloadResult{}, fmt.Errorf("library not ready")
+	}
+	eps, err := repo.ListEpisodes(feedKey, 200, 0)
+	if err != nil {
+		return core.BatchDownloadResult{}, err
+	}
+	var pending []core.EpisodeSnapshot
+	for _, ep := range eps {
+		path, _ := coord.LocalAbsolutePath(ep.FeedKey, ep.EpisodeKey)
+		if path != "" {
+			continue
+		}
+		pending = append(pending, ep)
+	}
+	return coord.EnqueueBatch(pending), nil
 }
 
 // PausePlayback pauses and persists position.
@@ -398,9 +551,12 @@ func (s *Services) fail(err error) {
 	s.favs = nil
 	s.history = nil
 	s.settings = nil
+	s.searcher = nil
 	s.preview = nil
 	s.refresh = nil
 	s.playback = nil
+	s.downloads = nil
+	s.cleanup = nil
 	s.subCount = 0
 	s.mu.Unlock()
 	s.notify()
@@ -423,6 +579,9 @@ func (s *Services) Close() error {
 		_ = s.playback.Close()
 		s.playback = nil
 	}
+	s.downloads = nil
+	s.cleanup = nil
+	s.searcher = nil
 	if s.store == nil {
 		return nil
 	}

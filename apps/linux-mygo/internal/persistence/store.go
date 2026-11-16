@@ -122,6 +122,8 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			sqlBody = schemaV3
 		case 4:
 			sqlBody = schemaV4
+		case 5:
+			sqlBody = schemaV5
 		default:
 			_ = tx.Rollback()
 			return fmt.Errorf("unknown schema version %d", next)

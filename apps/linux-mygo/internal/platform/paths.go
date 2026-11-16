@@ -10,6 +10,7 @@ const (
 	appSupportName   = "LarkFM"
 	libraryFile      = "library.sqlite"
 	playbackCacheDir = "playback-cache"
+	audioDirName     = "audio"
 )
 
 // DataDir returns the per-user application data directory for LarkFM.
@@ -58,4 +59,13 @@ func PlaybackCacheDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, playbackCacheDir), nil
+}
+
+// AudioDir is the managed offline download directory (relative paths resolve here).
+func AudioDir() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, audioDirName), nil
 }

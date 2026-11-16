@@ -13,4 +13,5 @@ type SubscriptionRepository interface {
 	FetchSubscription(feedKey FeedKey) (*SubscriptionSnapshot, error)
 	ListSubscriptions(includingCancelled bool) ([]SubscriptionSnapshot, error)
 	ListEpisodes(feedKey FeedKey, limit, offset int) ([]EpisodeSnapshot, error)
+	UpdateAutoDownload(feedKey FeedKey, enabled bool, limit AutoDownloadLimit) (SubscriptionSnapshot, error)
 }

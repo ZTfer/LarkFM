@@ -1,7 +1,7 @@
 package persistence
 
 // SchemaVersion is the latest applied migration version.
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 const schemaV1 = `
 CREATE TABLE IF NOT EXISTS feeds (
@@ -111,4 +111,42 @@ CREATE TABLE IF NOT EXISTS app_settings (
 	key TEXT PRIMARY KEY NOT NULL,
 	value TEXT NOT NULL
 );
+`
+
+const schemaV5 = `
+CREATE TABLE IF NOT EXISTS download_jobs (
+	composite_key TEXT PRIMARY KEY NOT NULL,
+	feed_key TEXT NOT NULL,
+	episode_key TEXT NOT NULL,
+	title TEXT NOT NULL,
+	enclosure_url TEXT NOT NULL,
+	status TEXT NOT NULL,
+	progress REAL NOT NULL DEFAULT 0,
+	error_message TEXT,
+	updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_download_jobs_status
+	ON download_jobs(status);
+
+CREATE INDEX IF NOT EXISTS idx_download_jobs_feed
+	ON download_jobs(feed_key);
+
+CREATE TABLE IF NOT EXISTS download_assets (
+	composite_key TEXT PRIMARY KEY NOT NULL,
+	feed_key TEXT NOT NULL,
+	episode_key TEXT NOT NULL,
+	title TEXT NOT NULL,
+	enclosure_url TEXT NOT NULL,
+	relative_path TEXT,
+	byte_size INTEGER,
+	is_valid INTEGER NOT NULL DEFAULT 0,
+	updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_download_assets_feed
+	ON download_assets(feed_key);
+
+CREATE INDEX IF NOT EXISTS idx_download_assets_valid
+	ON download_assets(is_valid);
 `

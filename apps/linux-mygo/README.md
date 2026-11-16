@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**L3 收听闭环**（E1 + 队列/连续播放/睡眠/收藏/历史 + Now Playing 与空格快捷键）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
+当前阶段：**L4 离线**（L3 + 本地标题搜索、手动下载队列、自动下载与清理、启动对账）。可在 macOS 上开发与开窗；Linux 实机与 deb/rpm 分发后置验证。
 
 ## 工具链（已冻结）
 
@@ -37,7 +37,7 @@ apps/linux-mygo/
 │   ├── persistence/      # SQLite（L1+）
 │   ├── feeds/            # 抓取与解析（L2+）
 │   ├── playback/         # 播放（E1 最小；L3 队列/睡眠）
-│   ├── downloads/        # 下载（L4）
+│   ├── downloads/        # 下载队列 / 对账 / 清理（L4）
 │   ├── sync/             # 联网同步（L6）
 │   └── platform/         # 路径、keyring、发行版差异
 ├── ui/                   # MyGo 原生 UI
@@ -56,7 +56,8 @@ apps/linux-mygo/
 | 本地库 | SQLite + 显式 migration（L1） | 不复用 Isar / SwiftData |
 | 网络 | `net/http` | Feed 与后续 API |
 | 凭证 | Linux keyring（L6） | 禁止明文长期存 token |
-| 播放 | MyGo `audio`（mp3/vorbis/aac/mp4/flac） | 边下边播 + 异步 Load/OnEnd + 队列预取 + 播放缓存；托盘/单实例；手动下载管理仍属 L4 |
+| 播放 | MyGo `audio`（mp3/vorbis/aac/mp4/flac） | 边下边播 + 异步 Load/OnEnd + 队列预取 + 播放缓存；托盘/单实例；离线文件优先 LocalPath |
+| 下载 | `internal/downloads` | 并发 2；`sha256(feed|episode).audio`；刷新差集自动下载；清理保护当前播放 |
 | 同步 | `supabase-go` 或契约 HTTP（L6） | 语义自实现 |
 | 契约 | `packages/contracts/**/native-v1` | 与 Apple 同一组夹具 |
 

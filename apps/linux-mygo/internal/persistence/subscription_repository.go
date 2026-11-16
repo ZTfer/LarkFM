@@ -182,6 +182,16 @@ func (r *subscriptionRepository) DeletePodcast(feedKey core.FeedKey) (core.Delet
 	if _, err := tx.Exec(`DELETE FROM listening_history WHERE feed_key = ?`, feedKey.Raw); err != nil {
 		return core.DeletePodcastResult{}, err
 	}
+	var downloadCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM download_assets WHERE feed_key = ?`, feedKey.Raw).Scan(&downloadCount); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM download_jobs WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM download_assets WHERE feed_key = ?`, feedKey.Raw); err != nil {
+		return core.DeletePodcastResult{}, err
+	}
 	if _, err := tx.Exec(`DELETE FROM episodes WHERE feed_key = ?`, feedKey.Raw); err != nil {
 		return core.DeletePodcastResult{}, err
 	}
@@ -195,8 +205,9 @@ func (r *subscriptionRepository) DeletePodcast(feedKey core.FeedKey) (core.Delet
 		return core.DeletePodcastResult{}, err
 	}
 	return core.DeletePodcastResult{
-		FeedKey:         feedKey,
-		RemovedEpisodes: episodeCount,
+		FeedKey:          feedKey,
+		RemovedEpisodes:  episodeCount,
+		RemovedDownloads: downloadCount,
 	}, nil
 }
 
@@ -216,6 +227,41 @@ func (r *subscriptionRepository) ListSubscriptions(includingCancelled bool) ([]c
 		return r.querySubscriptions(`1 = 1`)
 	}
 	return r.querySubscriptions(`s.status = ?`, string(core.SubscriptionActive))
+}
+
+func (r *subscriptionRepository) UpdateAutoDownload(feedKey core.FeedKey, enabled bool, limit core.AutoDownloadLimit) (core.SubscriptionSnapshot, error) {
+	switch limit {
+	case core.AutoDownloadOne, core.AutoDownloadThree, core.AutoDownloadFive:
+	default:
+		limit = core.AutoDownloadOne
+	}
+	enabledInt := 0
+	if enabled {
+		enabledInt = 1
+	}
+	res, err := r.db.Exec(`
+UPDATE subscriptions
+SET auto_download_enabled = ?, auto_download_limit = ?
+WHERE feed_key = ?
+`, enabledInt, int(limit), feedKey.Raw)
+	if err != nil {
+		return core.SubscriptionSnapshot{}, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return core.SubscriptionSnapshot{}, err
+	}
+	if n == 0 {
+		return core.SubscriptionSnapshot{}, fmt.Errorf("subscription not found: %s", feedKey.Raw)
+	}
+	snap, err := r.FetchSubscription(feedKey)
+	if err != nil {
+		return core.SubscriptionSnapshot{}, err
+	}
+	if snap == nil {
+		return core.SubscriptionSnapshot{}, fmt.Errorf("subscription not found: %s", feedKey.Raw)
+	}
+	return *snap, nil
 }
 
 func (r *subscriptionRepository) ListEpisodes(feedKey core.FeedKey, limit, offset int) ([]core.EpisodeSnapshot, error) {

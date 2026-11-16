@@ -24,6 +24,8 @@ const (
 	paneQueue     shellPane = "queue"
 	paneFavorites shellPane = "favorites"
 	paneHistory   shellPane = "history"
+	paneSearch    shellPane = "search"
+	paneDownloads shellPane = "downloads"
 )
 
 // Shell is the root window content: library, add preview, list, and player bar.
@@ -41,6 +43,9 @@ type Shell struct {
 	prefsLoaded    bool
 	continuousPlay bool
 	sleepMode      core.SleepTimerMode
+	searchQuery    string
+	searchResult   core.SearchResult
+	keepNewestN    int
 }
 
 // NewShell wires the root view to process services.
@@ -53,6 +58,7 @@ func NewShell(services *app.Services) *Shell {
 		pane:           paneLibrary,
 		continuousPlay: true,
 		sleepMode:      core.SleepOff,
+		keepNewestN:    3,
 	}
 }
 
@@ -106,6 +112,8 @@ func (s *Shell) view(c *ui.Context) {
 func (s *Shell) readyBody(c *ui.Context, t *ui.Theme) {
 	ui.Row(c).Gap(8).Children(func() {
 		s.paneButton(c, "资料库", paneLibrary)
+		s.paneButton(c, "搜索", paneSearch)
+		s.paneButton(c, "下载", paneDownloads)
 		s.paneButton(c, "队列", paneQueue)
 		s.paneButton(c, "收藏", paneFavorites)
 		s.paneButton(c, "历史", paneHistory)
@@ -118,6 +126,10 @@ func (s *Shell) readyBody(c *ui.Context, t *ui.Theme) {
 		s.favoritesPane(c, t)
 	case paneHistory:
 		s.historyPane(c, t)
+	case paneSearch:
+		s.searchPane(c, t)
+	case paneDownloads:
+		s.downloadsPane(c, t)
 	default:
 		s.libraryPane(c, t)
 	}
@@ -213,6 +225,28 @@ func (s *Shell) libraryPane(c *ui.Context, t *ui.Theme) {
 	if s.selected != nil {
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, "剧集").Bold()
+			s.autoDownloadControls(c, t, *s.selected)
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.Button(c, "批量下载未下集").Disabled(s.busy).Clicked() {
+					result, err := s.services.EnqueueUndownloadedBatches(*s.selected)
+					if err != nil {
+						s.statusMsg = err.Error()
+					} else {
+						s.statusMsg = fmt.Sprintf("批量下载：新增 %d，已有 %d，失败 %d",
+							result.Added, result.AlreadyPresent, result.Failed)
+					}
+				}
+				if ui.Button(c, "清理本播客下载").Clicked() {
+					s.runCleanup(core.CleanupScope{Kind: core.CleanupPodcast, FeedKey: *s.selected})
+				}
+				if ui.Button(c, fmt.Sprintf("保留最新 %d", s.keepNewestN)).Clicked() {
+					s.runCleanup(core.CleanupScope{
+						Kind:      core.CleanupKeepNewest,
+						FeedKey:   *s.selected,
+						KeepCount: s.keepNewestN,
+					})
+				}
+			})
 			if len(s.episodes) == 0 {
 				ui.Text(c, "无剧集").TextColor(t.TextMuted)
 			}
@@ -234,10 +268,252 @@ func (s *Shell) libraryPane(c *ui.Context, t *ui.Theme) {
 					if ui.Button(c, "收藏").Clicked() {
 						_ = s.services.ToggleFavorite(ep)
 					}
+					s.episodeDownloadButtons(c, ep)
 				})
 			}
 		})
 	}
+}
+
+func (s *Shell) autoDownloadControls(c *ui.Context, t *ui.Theme, feedKey core.FeedKey) {
+	repo := s.services.Subscriptions()
+	if repo == nil {
+		return
+	}
+	sub, err := repo.FetchSubscription(feedKey)
+	if err != nil || sub == nil {
+		return
+	}
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		enabled := sub.AutoDownloadEnabled
+		box := ui.Checkbox(c, &enabled, "自动下载新集")
+		if box.Changed() {
+			_, _ = s.services.UpdateAutoDownload(feedKey, enabled, sub.AutoDownloadLimit)
+		}
+		ui.Text(c, "上限").TextColor(t.TextMuted)
+		for _, lim := range []core.AutoDownloadLimit{core.AutoDownloadOne, core.AutoDownloadThree, core.AutoDownloadFive} {
+			label := fmt.Sprintf("%d", int(lim))
+			var clicked bool
+			if sub.AutoDownloadLimit == lim {
+				clicked = ui.PrimaryButton(c, label).Clicked()
+			} else {
+				clicked = ui.Button(c, label).Clicked()
+			}
+			if clicked {
+				_, _ = s.services.UpdateAutoDownload(feedKey, sub.AutoDownloadEnabled, lim)
+			}
+		}
+	})
+}
+
+func (s *Shell) episodeDownloadButtons(c *ui.Context, ep core.EpisodeSnapshot) {
+	coord := s.services.Downloads()
+	if coord == nil {
+		return
+	}
+	if path, _ := coord.LocalAbsolutePath(ep.FeedKey, ep.EpisodeKey); path != "" {
+		ui.Text(c, "已下载")
+		if ui.Button(c, "删文件").Clicked() {
+			s.runCleanup(core.CleanupScope{
+				Kind:       core.CleanupEpisode,
+				FeedKey:    ep.FeedKey,
+				EpisodeKey: ep.EpisodeKey,
+			})
+		}
+		return
+	}
+	job := s.findJob(ep.FeedKey, ep.EpisodeKey)
+	if job != nil {
+		switch job.Status {
+		case core.DownloadDownloading, core.DownloadPending:
+			ui.Text(c, fmt.Sprintf("%.0f%%", job.Progress*100))
+			if ui.Button(c, "暂停").Clicked() {
+				coord.Pause(ep.FeedKey, ep.EpisodeKey)
+			}
+			if ui.Button(c, "取消").Clicked() {
+				_ = coord.Cancel(ep.FeedKey, ep.EpisodeKey)
+			}
+		case core.DownloadPaused, core.DownloadFailed:
+			if ui.Button(c, "恢复").Clicked() {
+				_ = coord.Resume(ep.FeedKey, ep.EpisodeKey)
+			}
+			if ui.Button(c, "取消").Clicked() {
+				_ = coord.Cancel(ep.FeedKey, ep.EpisodeKey)
+			}
+		default:
+			if ui.Button(c, "下载").Disabled(ep.EnclosureURL == nil).Clicked() {
+				ok, err := s.services.EnqueueDownload(ep)
+				if err != nil {
+					s.statusMsg = err.Error()
+				} else if ok {
+					s.statusMsg = "已加入下载"
+				} else {
+					s.statusMsg = "已有任务或文件"
+				}
+			}
+		}
+		return
+	}
+	if ui.Button(c, "下载").Disabled(ep.EnclosureURL == nil).Clicked() {
+		ok, err := s.services.EnqueueDownload(ep)
+		if err != nil {
+			s.statusMsg = err.Error()
+		} else if ok {
+			s.statusMsg = "已加入下载"
+		} else {
+			s.statusMsg = "已有任务或文件"
+		}
+	}
+}
+
+func (s *Shell) findJob(feedKey core.FeedKey, episodeKey core.EpisodeKey) *core.DownloadJobSnapshot {
+	coord := s.services.Downloads()
+	if coord == nil {
+		return nil
+	}
+	key := feedKey.Raw + "|" + episodeKey.Raw
+	for _, j := range coord.Jobs() {
+		if j.CompositeKey() == key {
+			cp := j
+			return &cp
+		}
+	}
+	return nil
+}
+
+func (s *Shell) searchPane(c *ui.Context, t *ui.Theme) {
+	ui.Text(c, "本地搜索").Bold()
+	ui.TextInput(c, &s.searchQuery).Placeholder("播客或剧集标题").Label("关键词").Width(360)
+	ui.Row(c).Gap(8).Children(func() {
+		if ui.PrimaryButton(c, "搜索").Disabled(s.searchQuery == "").Clicked() {
+			res, err := s.services.Search(s.searchQuery)
+			if err != nil {
+				s.statusMsg = err.Error()
+				return
+			}
+			s.searchResult = res
+			s.statusMsg = fmt.Sprintf("播客 %d · 剧集 %d", len(res.Podcasts), len(res.Episodes))
+		}
+	})
+	if len(s.searchResult.Podcasts) > 0 {
+		ui.Text(c, "播客").Bold()
+		for i := range s.searchResult.Podcasts {
+			hit := s.searchResult.Podcasts[i]
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, hit.Title).Width(320)
+				if ui.Button(c, "打开").Clicked() {
+					s.pane = paneLibrary
+					s.openSubscription(hit.FeedKey)
+				}
+			})
+		}
+	}
+	if len(s.searchResult.Episodes) > 0 {
+		ui.Text(c, "剧集").Bold()
+		for i := range s.searchResult.Episodes {
+			hit := s.searchResult.Episodes[i]
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				title := hit.Title
+				if hit.Subtitle != nil {
+					title = fmt.Sprintf("%s · %s", hit.Title, *hit.Subtitle)
+				}
+				ui.Text(c, title).Width(360)
+				if ui.PrimaryButton(c, "播放").Disabled(hit.EnclosureURL == nil || hit.EpisodeKey == nil).Clicked() {
+					s.playEpisode(core.EpisodeSnapshot{
+						FeedKey:      hit.FeedKey,
+						EpisodeKey:   *hit.EpisodeKey,
+						Title:        hit.Title,
+						EnclosureURL: hit.EnclosureURL,
+						DurationMs:   hit.DurationMs,
+					})
+				}
+			})
+		}
+	}
+	if s.searchQuery != "" && len(s.searchResult.Podcasts) == 0 && len(s.searchResult.Episodes) == 0 {
+		ui.Text(c, "无匹配结果").TextColor(t.TextMuted)
+	}
+}
+
+func (s *Shell) downloadsPane(c *ui.Context, t *ui.Theme) {
+	ui.Text(c, "下载队列").Bold()
+	coord := s.services.Downloads()
+	if coord == nil {
+		ui.Text(c, "库未就绪").TextColor(t.TextMuted)
+		return
+	}
+	ui.Row(c).Gap(8).Children(func() {
+		if ui.Button(c, "清理已听下载").Clicked() {
+			s.runCleanup(core.CleanupScope{Kind: core.CleanupGlobalPlayedDownloads})
+		}
+	})
+	jobs := coord.Jobs()
+	if len(jobs) == 0 {
+		ui.Text(c, "暂无进行中的任务").TextColor(t.TextMuted)
+	}
+	for i := range jobs {
+		job := jobs[i]
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, fmt.Sprintf("%s · %s · %.0f%%", job.Title, job.Status, job.Progress*100)).Width(360)
+			switch job.Status {
+			case core.DownloadDownloading, core.DownloadPending:
+				if ui.Button(c, "暂停").Clicked() {
+					coord.Pause(job.FeedKey, job.EpisodeKey)
+				}
+			case core.DownloadPaused, core.DownloadFailed:
+				if ui.Button(c, "恢复").Clicked() {
+					_ = coord.Resume(job.FeedKey, job.EpisodeKey)
+				}
+			}
+			if ui.Button(c, "取消").Clicked() {
+				_ = coord.Cancel(job.FeedKey, job.EpisodeKey)
+			}
+		})
+	}
+	assets := coord.Assets()
+	valid := 0
+	for _, a := range assets {
+		if a.IsValid {
+			valid++
+		}
+	}
+	ui.Text(c, fmt.Sprintf("已完成文件：%d", valid)).TextColor(t.TextMuted)
+	for i := range assets {
+		a := assets[i]
+		if !a.IsValid {
+			continue
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.Title).Width(320)
+			if ui.Button(c, "删除").Clicked() {
+				s.runCleanup(core.CleanupScope{
+					Kind:       core.CleanupEpisode,
+					FeedKey:    a.FeedKey,
+					EpisodeKey: a.EpisodeKey,
+				})
+			}
+		})
+	}
+}
+
+func (s *Shell) runCleanup(scope core.CleanupScope) {
+	cleanup := s.services.Cleanup()
+	if cleanup == nil {
+		s.statusMsg = "清理服务未就绪"
+		return
+	}
+	est, err := cleanup.Estimate(scope)
+	if err != nil {
+		s.statusMsg = err.Error()
+		return
+	}
+	report, err := cleanup.Perform(scope)
+	if err != nil {
+		s.statusMsg = err.Error()
+		return
+	}
+	s.statusMsg = fmt.Sprintf("清理：删除 %d，跳过保护 %d，约释放 %d 字节（候选 %d）",
+		report.RemovedFiles, report.SkippedProtected, report.FreedBytes, est.CandidateCount)
 }
 
 func (s *Shell) queuePane(c *ui.Context, t *ui.Theme) {
