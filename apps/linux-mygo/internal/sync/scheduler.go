@@ -7,10 +7,10 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
-const (
-	PeriodicInterval = 5 * time.Minute
-	DebounceInterval = 10 * time.Second
-)
+const PeriodicInterval = 5 * time.Minute
+
+// DebounceInterval is the playback-driven sync debounce. Tests may shorten it.
+var DebounceInterval = 10 * time.Second
 
 // Scheduler triggers sync on login, period, and debounced playback.
 type Scheduler struct {

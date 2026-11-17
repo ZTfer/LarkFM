@@ -67,6 +67,7 @@ type Services struct {
 	refreshTicker *time.Ticker
 	prefs         core.Prefs
 	auth           lfmsync.AuthClient
+	syncRemote     lfmsync.Remote // optional test injection (MockRemote)
 	syncEngine     *lfmsync.Engine
 	syncSched      *lfmsync.Scheduler
 	lastSyncResult core.SyncResult
@@ -103,6 +104,11 @@ func WithAudioDir(dir string) Option {
 // WithAuth injects an auth client (tests use FakeAuth).
 func WithAuth(auth lfmsync.AuthClient) Option {
 	return func(s *Services) { s.auth = auth }
+}
+
+// WithRemote injects a sync remote (tests use MockRemote).
+func WithRemote(remote lfmsync.Remote) Option {
+	return func(s *Services) { s.syncRemote = remote }
 }
 
 // NewServices builds the default process services for a desktop session.
@@ -340,7 +346,9 @@ func (s *Services) wireSyncLocked(store *persistence.Store) {
 	}
 	_, _ = auth.Restore()
 	var remote lfmsync.Remote
-	if auth.Configured() {
+	if s.syncRemote != nil {
+		remote = s.syncRemote
+	} else if auth.Configured() {
 		cfg := lfmsync.LoadConfigFromEnv()
 		remote = lfmsync.NewPostgRESTRemote(cfg, func() (string, string, bool) {
 			sess := auth.Session()
