@@ -248,8 +248,12 @@ import LarkFMCore
             enclosureURL: "https://cdn.example.com/\(key.rawValue).mp3"
         )
     }
+    // Wait until assets are valid AND jobs cleared — otherwise CleanupService
+    // treats in-flight jobs as protected and skips every candidate.
     try await waitUntil(timeout: 2) {
-        (try? await downloadStore.listAssets().filter(\.isValid).count) == 2
+        let assets = (try? await downloadStore.listAssets().filter(\.isValid).count) == 2
+        let storeJobsEmpty = (try? await downloadStore.listJobs().isEmpty) == true
+        return assets && storeJobsEmpty && coordinator.jobs.isEmpty
     }
 
     let cleanup = CleanupService(

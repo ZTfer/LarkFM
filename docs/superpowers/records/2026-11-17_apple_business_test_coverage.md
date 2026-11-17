@@ -18,14 +18,23 @@
 | push `_changedSince` 过滤 | SPEC | `SyncLocalBridgeMergeTests` |
 | apply*PushResults / subscription push note | SPEC | `SyncLocalBridgeMergeTests` |
 | SyncEngine 顺序 / −2m / pull 失败 / tombstone 删除 | SPEC cycle | `SyncEngineContractTests` |
-| SyncScheduler debounce / syncNow | SPEC triggers | `SyncSchedulerAndJSONCodecTests` |
+| merge 失败不阻 push、不推进 cursor；clearUserSyncState | SPEC cycle | `SyncEngineGapTests` |
+| SyncScheduler debounce / syncNow / periodic | SPEC triggers | `SyncSchedulerAndJSONCodecTests` / `SyncEngineGapTests` |
 | PostgREST JSON 数组编解码 | SPEC transport | `SyncSchedulerAndJSONCodecTests` / `SyncRemoteJSONCodec` |
+| HTTP Auth 登录/恢复/登出/错误；InMemoryAuthSessionStore | Auth | `HTTPAuthAndSyncRemoteTests` |
+| HTTPSyncRemote query/Prefer/token 守卫 | PostgREST | `HTTPAuthAndSyncRemoteTests` |
+| FeedFetcher 过大/404/过多重定向 | Feed | `HTTPAuthAndSyncRemoteTests` |
 | 收藏触发下载 / 听完删下载 / tombstone | F08/F11 便利 | `ApplicationServicesBehaviorTests` |
 | SleepTimer 到期/取消；连续播放 | A23–A25 | `M3QueueSleepTests` |
 | 倍速 / 跳过秒数 | A20 | `PlaybackControllerTests.playbackRateAndSkipUsePlaybackSettings` |
+| 加载失败 → failed + retry；nil duration skip | 播放边界 | `PlaybackBoundaryTests` |
 | SchemaV8 itunesID / contentUpdatedAt 重开 | F14 | `SchemaV8FieldPersistenceTests` |
 | Feed 解析 / 订阅刷新 / GUID 升级 | A06–A14 | `RSSFeedParserTests` / `RefreshAndLifecycleTests` |
-| 下载去重 / 自动下载 / 清理保护 | A29/A34–A36 | `SearchDownloadCleanupTests` |
+| invalidate → staleDiscarded；due interval | 刷新 | `FeedFetcherAndRefreshGapTests` |
+| 下载去重 / 自动下载 / 清理保护当前播放 | A29/A34–A36 | `SearchDownloadCleanupTests` |
+| 下载 pause/resume/cancel/retry | 下载控制 | `DownloadControlTests` |
+| Cleanup episode / keepNewest / globalPlayed | 清理范围 | `DownloadControlTests` |
+| OPML 部分失败 / skip existing / noFeeds | OPML | `OPMLPartialImportTests` / `OPMLAndDirectoryClientTests` |
 | 播放续播 / 切集会话 | A17–A19 | `PlaybackControllerTests` / `EpisodeStateStoreTests` |
 
 ## 仍人工 / 后置
@@ -34,11 +43,13 @@
 - A44–A45（7 日试用、分发安装）
 - Live 双端 sync 冒烟、Google OAuth
 - 账号切换清空本地用户态库（产品能力未齐）
+- Keychain 真机/沙盒读写（协议由 `InMemoryAuthSessionStore` 覆盖）
+- ModelContext.save 深层 rollback（无 DI，难稳定注入）
 
 ## 交付门（本会话）
 
 | 命令 | 关键结果 | 退出码 |
 |------|----------|--------|
 | `swift test --package-path apps/apple/Packages/LarkFMCore` | `Test run with 29 tests in 1 suite passed` | 0 |
-| `swift test --package-path apps/apple/Packages/LarkFMInfrastructure` | `Test run with 75 tests in 6 suites passed` | 0 |
+| `swift test --package-path apps/apple/Packages/LarkFMInfrastructure` | `Test run with 99 tests in 12 suites passed` | 0 |
 | `xcodebuild … LarkFM-macOS … build` | `** BUILD SUCCEEDED **` | 0 |

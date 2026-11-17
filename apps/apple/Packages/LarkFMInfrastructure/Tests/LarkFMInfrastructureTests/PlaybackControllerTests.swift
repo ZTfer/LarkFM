@@ -235,6 +235,7 @@ func switchingEpisodePersistsPreviousBeforeNewSession() async throws {
 func playbackRateAndSkipUsePlaybackSettings() async throws {
     PlaybackSettings.setSkipForwardSeconds(45)
     PlaybackSettings.setSkipBackSeconds(30)
+    PlaybackSettings.setPreferredRate(1.0)
     defer {
         PlaybackSettings.setSkipForwardSeconds(30)
         PlaybackSettings.setSkipBackSeconds(15)
