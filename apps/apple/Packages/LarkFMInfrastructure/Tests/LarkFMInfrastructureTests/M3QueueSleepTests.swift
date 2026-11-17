@@ -116,6 +116,27 @@ func sleepTimerBlocksContinuousPlayOnEnd() async throws {
 }
 
 @Test @MainActor
+func sleepTimerMinutesModeFiresAndCancelClearsState() async throws {
+    let timer = SleepTimer()
+    var fired = false
+    timer.configure { fired = true }
+    // firesAt is already past → next poll should fire.
+    timer.setMode(.minutes(1), referenceNow: Date().addingTimeInterval(-120))
+    try await Task.sleep(nanoseconds: 600_000_000)
+    #expect(fired)
+    #expect(timer.firedBlockingNext)
+    #expect(timer.state.mode == .off)
+
+    fired = false
+    timer.setMode(.minutes(5), referenceNow: Date())
+    timer.cancel(keepPlayback: true)
+    #expect(timer.state.mode == .off)
+    #expect(timer.firedBlockingNext == false)
+    try await Task.sleep(nanoseconds: 600_000_000)
+    #expect(fired == false)
+}
+
+@Test @MainActor
 func continuousPlayConsumesQueueWhenSleepOff() async throws {
     let engine = FakePlaybackEngine()
     let repo = InMemoryEpisodeStateRepository()

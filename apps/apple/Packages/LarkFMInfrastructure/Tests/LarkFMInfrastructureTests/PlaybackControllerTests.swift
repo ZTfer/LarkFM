@@ -49,7 +49,7 @@ final class FakePlaybackEngine: PlaybackEngine {
         boundSessionID = nil
     }
 
-    private var rate: Float = 1
+    private(set) var rate: Float = 1
     func setRate(_ rate: Float) { self.rate = rate }
     func currentRate() -> Float { rate }
 
@@ -229,4 +229,38 @@ func switchingEpisodePersistsPreviousBeforeNewSession() async throws {
     let savedA = try await repo.fetchState(feedKey: a.feedKey, episodeKey: a.episodeKey)
     #expect(savedA?.positionMs == 8_000)
     #expect(controller.current?.episodeKey == b.episodeKey)
+}
+
+@Test @MainActor
+func playbackRateAndSkipUsePlaybackSettings() async throws {
+    PlaybackSettings.setSkipForwardSeconds(45)
+    PlaybackSettings.setSkipBackSeconds(30)
+    defer {
+        PlaybackSettings.setSkipForwardSeconds(30)
+        PlaybackSettings.setSkipBackSeconds(15)
+        PlaybackSettings.setPreferredRate(1.0)
+    }
+
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    let identity = try makeIdentity(key: "rate", title: "Rate")
+    controller.play(identity)
+    await controller.waitForPendingCommands()
+
+    controller.setRate(1.5)
+    await controller.waitForPendingCommands()
+    #expect(controller.rate == 1.5)
+    #expect(engine.rate == 1.5)
+    #expect(PlaybackSettings.preferredRate() == 1.5)
+
+    engine.emitPosition(10_000, session: try #require(controller.sessionID))
+    controller.skipForward()
+    await controller.waitForPendingCommands()
+    #expect(controller.positionMs == 55_000)
+
+    engine.emitPosition(50_000, session: try #require(controller.sessionID))
+    controller.skipBackward()
+    await controller.waitForPendingCommands()
+    #expect(controller.positionMs == 20_000)
 }

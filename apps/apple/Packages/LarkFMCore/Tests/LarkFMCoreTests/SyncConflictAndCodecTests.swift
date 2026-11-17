@@ -59,4 +59,18 @@ struct SyncConflictAndCodecTests {
         #expect(SyncCloudCodec.lastPlayedPositionMs == "last_played_position_ms")
         #expect(SyncCloudCodec.playProgress == "play_progress")
     }
+
+    @Test func parseDateAndBoolBoundaries() {
+        #expect(SyncCloudCodec.parseBool("true") == true)
+        #expect(SyncCloudCodec.parseBool("1") == true)
+        #expect(SyncCloudCodec.parseBool("false") == false)
+        #expect(SyncCloudCodec.parseBool("0") == false)
+        #expect(SyncCloudCodec.parseBool("maybe") == nil)
+        #expect(SyncCloudCodec.parseDate(nil) == nil)
+        #expect(SyncCloudCodec.parseDate("") == nil)
+        let stamped = SyncCloudCodec.formatDate(Date(timeIntervalSince1970: 1_700_000_000))
+        #expect(SyncCloudCodec.parseDate(stamped)?.timeIntervalSince1970 == 1_700_000_000)
+        #expect(SyncCloudCodec.parseInt("42") == 42)
+        #expect(SyncCloudCodec.parseDouble("0.5") == 0.5)
+    }
 }

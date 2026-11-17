@@ -36,6 +36,10 @@
 
 未改 `apps/desktop/`，未跑 Flutter 门；未跑 iOS scheme（本次未改 iOS 入口）。
 
+## 自动化覆盖
+
+业务逻辑包测矩阵见 [2026-11-17_apple_business_test_coverage.md](2026-11-17_apple_business_test_coverage.md)。
+
 ## 已知缺口
 
 - 与 Flutter / Linux 同账号实机双端冒烟

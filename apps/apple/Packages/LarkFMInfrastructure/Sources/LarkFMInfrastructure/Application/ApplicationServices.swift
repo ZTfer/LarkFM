@@ -37,7 +37,8 @@ public final class ApplicationServices {
     public var downloadRevision: UInt64 = 0
     public var syncRevision: UInt64 = 0
 
-    private var store: PersistenceStore?
+    /// Visible to package tests for sync-map / download assertions.
+    internal private(set) var store: PersistenceStore?
     private let nowPlaying = NowPlayingBridge()
     private let configurationFactory: @Sendable () throws -> PersistenceStoreConfiguration
     private let fetcherFactory: @Sendable () -> any FeedFetching

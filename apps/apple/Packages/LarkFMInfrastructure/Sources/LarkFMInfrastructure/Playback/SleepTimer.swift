@@ -18,7 +18,7 @@ public final class SleepTimer {
         self.onFire = onFire
     }
 
-    public func setMode(_ mode: SleepTimerMode) {
+    public func setMode(_ mode: SleepTimerMode, referenceNow: Date = Date()) {
         firedBlockingNext = false
         switch mode {
         case .off:
@@ -26,7 +26,7 @@ public final class SleepTimer {
         case .minutes(let minutes):
             state = SleepTimerState(
                 mode: mode,
-                firesAt: Date().addingTimeInterval(TimeInterval(minutes * 60))
+                firesAt: referenceNow.addingTimeInterval(TimeInterval(minutes * 60))
             )
             startPolling()
         case .endOfEpisode:
