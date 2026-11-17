@@ -51,7 +51,7 @@ struct PlayerBarView: View {
                         }
                     )
                     .disabled(durationMs == nil)
-                    .accessibilityLabel("Playback position")
+                    .accessibilityLabel(String(localized: "Playback position"))
                     .accessibilityValue(PlaybackFormatting.clockLabel(displayPositionMs))
                     Text(durationMs.map(PlaybackFormatting.clockLabel) ?? "--:--")
                         .font(.caption.monospacedDigit())
@@ -93,7 +93,7 @@ struct PlayerBarView: View {
                 Image(systemName: "gobackward.\(PlaybackSettings.skipBackSeconds())")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Skip back")
+            .accessibilityLabel(String(localized: "Skip back"))
 
             Button { playback.togglePlayPause() } label: {
                 Image(systemName: playPauseSymbol)
@@ -107,7 +107,7 @@ struct PlayerBarView: View {
                 Image(systemName: "goforward.\(PlaybackSettings.skipForwardSeconds())")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Skip forward")
+            .accessibilityLabel(String(localized: "Skip forward"))
         }
     }
 
@@ -136,9 +136,9 @@ struct PlayerBarView: View {
 
     private var sleepLabel: String {
         switch playback.sleepTimer.state.mode {
-        case .off: return "Sleep"
-        case .minutes(let m): return "Sleep \(m)m"
-        case .endOfEpisode: return "Sleep EOE"
+        case .off: return String(localized: "Sleep")
+        case .minutes(let m): return String(localized: "Sleep \(m)m")
+        case .endOfEpisode: return String(localized: "Sleep EOE")
         }
     }
 
@@ -169,19 +169,11 @@ struct PlayerBarView: View {
     }
 
     private var playPauseAccessibilityLabel: String {
-        if case .playing = playback.status { return "Pause" }
-        return "Play"
+        if case .playing = playback.status { return String(localized: "Pause") }
+        return String(localized: "Play")
     }
 
     private var statusLabel: String {
-        switch playback.status {
-        case .idle: return "Idle"
-        case .loading: return "Loading…"
-        case .buffering: return "Buffering…"
-        case .playing: return "Playing"
-        case .paused: return "Paused"
-        case .ended: return "Ended"
-        case .failed(message: let message): return message
-        }
+        UserFacingText.playbackStatus(playback.status)
     }
 }

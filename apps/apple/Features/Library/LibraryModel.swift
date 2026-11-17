@@ -89,7 +89,7 @@ final class LibraryModel {
             }
             errorMessage = nil
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
         }
     }
 
@@ -98,7 +98,7 @@ final class LibraryModel {
         do {
             try await loadEpisodes(for: feedKey, reset: true)
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
         }
     }
 
@@ -107,7 +107,7 @@ final class LibraryModel {
         do {
             try await loadEpisodes(for: key, reset: false)
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
         }
     }
 
@@ -117,7 +117,7 @@ final class LibraryModel {
             try await services.cancelSubscription(feedKey: key)
             await reload()
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
         }
     }
 
@@ -127,7 +127,7 @@ final class LibraryModel {
             try await services.resubscribe(feedKey: key)
             await reload()
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
         }
     }
 
@@ -141,13 +141,13 @@ final class LibraryModel {
         do {
             let result = try await services.deletePodcast(feedKey: key)
             if let incomplete = result.incompleteMessage {
-                errorMessage = incomplete
+                errorMessage = UserFacingText.message(incomplete)
             } else {
                 selection = nil
             }
             await reload()
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
         }
     }
 

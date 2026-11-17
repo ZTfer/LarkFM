@@ -114,7 +114,7 @@ struct OPMLImportView: View {
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
             let data = try Data(contentsOf: url)
             guard let repository = services.subscriptionRepository else {
-                errorMessage = "Library is not ready."
+                errorMessage = String(localized: "Library is not ready.")
                 return
             }
             isBusy = true
@@ -124,7 +124,7 @@ struct OPMLImportView: View {
             plan = built
             selected = Set(built.filter { !$0.alreadySubscribed }.map(\.id))
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
             plan = []
             selected = []
         }

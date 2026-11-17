@@ -60,7 +60,7 @@ struct SettingsView: View {
                 case .success:
                     opmlExportMessage = String(localized: "OPML exported.")
                 case .failure(let error):
-                    opmlExportMessage = String(describing: error)
+                    opmlExportMessage = UserFacingText.error(error)
                 }
             }
     }
@@ -254,7 +254,7 @@ struct SettingsView: View {
                 Button("Sync Now") {
                     Task {
                         let result = await services.syncNow()
-                        accountMessage = String(localized: "Sync: \(result.status.rawValue)")
+                        accountMessage = String(localized: "Sync: \(UserFacingText.syncStatus(result.status))")
                         await refreshAccountStatus()
                     }
                 }
@@ -279,7 +279,7 @@ struct SettingsView: View {
                                 accountMessage = String(localized: "Signed in")
                                 await refreshAccountStatus()
                             } catch {
-                                accountMessage = String(describing: error)
+                                accountMessage = UserFacingText.error(error)
                             }
                         }
                     }
@@ -292,7 +292,7 @@ struct SettingsView: View {
                                 accountMessage = String(localized: "Signed up")
                                 await refreshAccountStatus()
                             } catch {
-                                accountMessage = String(describing: error)
+                                accountMessage = UserFacingText.error(error)
                             }
                         }
                     }
@@ -334,7 +334,7 @@ struct SettingsView: View {
             opmlExportData = try await OPMLImportService(repository: repository).exportActiveSubscriptions()
             showOPMLExporter = true
         } catch {
-            opmlExportMessage = String(describing: error)
+            opmlExportMessage = UserFacingText.error(error)
         }
     }
 }

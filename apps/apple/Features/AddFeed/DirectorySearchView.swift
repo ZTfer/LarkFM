@@ -36,7 +36,7 @@ final class DirectorySearchModel {
             hits = try await client.search(term: term, limit: 25, country: country)
         } catch {
             hits = []
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
         }
     }
 
@@ -53,7 +53,7 @@ final class DirectorySearchModel {
             _ = try await repository.confirmSubscribe(feedURL: preview.feedURL, parsed: preview.parsed)
             services.libraryRevision &+= 1
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = UserFacingText.error(error)
         }
     }
 }

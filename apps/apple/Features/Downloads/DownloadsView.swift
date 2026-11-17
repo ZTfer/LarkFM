@@ -32,7 +32,7 @@ struct DownloadsView: View {
                                 Text(job.title.isEmpty ? String(localized: "Untitled") : job.title)
                                 ProgressView(value: job.progress)
                                 HStack {
-                                    Text(job.status.rawValue)
+                                    Text(UserFacingText.downloadStatus(job.status))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                     Spacer()
@@ -67,7 +67,7 @@ struct DownloadsView: View {
                                     .buttonStyle(.borderless)
                                 }
                                 if let error = job.errorMessage {
-                                    Text(error)
+                                    Text(UserFacingText.message(error))
                                         .font(.caption2)
                                         .foregroundStyle(.red)
                                 }

@@ -220,12 +220,20 @@ public final class ApplicationServices {
         } catch StoreBootstrapError.openFailed(let detail) {
             clearServices()
             lastErrorMessage = detail
-            phase = .unavailable(message: detail)
+            // Stable catalog key for UI; keep `detail` in lastErrorMessage for diagnostics.
+            phase = .unavailable(message: "Could not open library.")
         } catch {
             clearServices()
-            let message = String(describing: error)
-            lastErrorMessage = message
-            phase = .unavailable(message: message)
+            if let localized = error as? LocalizedError,
+               let description = localized.errorDescription,
+               !description.isEmpty
+            {
+                lastErrorMessage = description
+                phase = .unavailable(message: description)
+            } else {
+                lastErrorMessage = String(describing: error)
+                phase = .unavailable(message: "Could not open library.")
+            }
         }
     }
 
@@ -242,7 +250,7 @@ public final class ApplicationServices {
             }
         } catch {
             lastErrorMessage = String(describing: error)
-            phase = .unavailable(message: lastErrorMessage ?? "Unavailable")
+            phase = .unavailable(message: "Could not open library.")
             return
         }
         bootstrap()

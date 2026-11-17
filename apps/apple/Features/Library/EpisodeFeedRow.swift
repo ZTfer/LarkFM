@@ -77,7 +77,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .accessibilityLabel("More")
+                    .accessibilityLabel(String(localized: "More"))
                 }
             }
         }
@@ -115,6 +115,6 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         }
         .buttonStyle(.plain)
         .disabled(!playEnabled)
-        .accessibilityLabel(isPlaying ? "Pause" : "Play")
+        .accessibilityLabel(isPlaying ? String(localized: "Pause") : String(localized: "Play"))
     }
 }

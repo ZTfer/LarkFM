@@ -50,12 +50,8 @@ final class AddFeedModel {
             preview = result
             selectedEpisodeIDs = Set(result.parsed.episodes.map(\.id))
             phase = .preview
-        } catch let error as FeedContractError {
-            phase = .failed(message: error.code)
-        } catch let error as FeedFetchError {
-            phase = .failed(message: String(describing: error))
         } catch {
-            phase = .failed(message: String(describing: error))
+            phase = .failed(message: UserFacingText.error(error))
         }
     }
 
@@ -113,7 +109,7 @@ final class AddFeedModel {
             services.libraryRevision &+= 1
             services.syncScheduler?.requestSync()
         } catch {
-            phase = .failed(message: String(describing: error))
+            phase = .failed(message: UserFacingText.error(error))
         }
     }
 

@@ -25,7 +25,7 @@ struct RootShellView: View {
                 libraryChrome
             case .unavailable(let message):
                 StoreRecoveryView(
-                    message: message,
+                    message: UserFacingText.message(message),
                     onRetry: { services.retryOpenStore() },
                     onResetLibrary: { services.resetLibraryAndReopen() }
                 )
@@ -43,7 +43,7 @@ struct RootShellView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                services.persistPlaybackForTermination()
+                Task { await services.persistPlaybackForTermination() }
             } else if phase == .active {
                 Task { await services.refreshCoordinator?.refreshDueSubscriptions() }
             }
@@ -193,7 +193,7 @@ struct RootShellView: View {
                     }
                     .buttonStyle(.borderless)
                     .help("Settings")
-                    .accessibilityLabel("Settings")
+                    .accessibilityLabel(String(localized: "Settings"))
                     Spacer()
                 }
                 .padding(.horizontal, 14)
@@ -438,13 +438,18 @@ struct RootShellView: View {
                 }
                 .listStyle(.plain)
             }
-            .navigationTitle(library.selectedSubscription?.feed?.title ?? "Episodes")
+            .navigationTitle(library.selectedSubscription?.feed?.title ?? String(localized: "Episodes"))
         }
     }
 
     @ViewBuilder
     private func detailHeader(_ sub: SubscriptionSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let errorMessage = library.errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
             HStack(alignment: .top, spacing: 12) {
                 PodcastArtworkView(urlString: sub.feed?.artworkURL, size: 80)
                 VStack(alignment: .leading, spacing: 4) {
