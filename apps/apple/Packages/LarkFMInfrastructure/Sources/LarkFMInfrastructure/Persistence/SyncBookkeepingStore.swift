@@ -13,6 +13,7 @@ public actor SyncBookkeepingStore: SyncStore {
         if let existing = try modelContext.fetch(descriptor).first {
             existing.cloudPodcastID = map.cloudPodcastID
             existing.feedURL = map.feedURL
+            existing.itunesID = map.itunesID
             existing.updatedAt = map.updatedAt
         } else {
             modelContext.insert(
@@ -20,6 +21,7 @@ public actor SyncBookkeepingStore: SyncStore {
                     feedKey: map.feedKey.rawValue,
                     cloudPodcastID: map.cloudPodcastID,
                     feedURL: map.feedURL,
+                    itunesID: map.itunesID,
                     updatedAt: map.updatedAt
                 )
             )
@@ -34,12 +36,7 @@ public actor SyncBookkeepingStore: SyncStore {
         )
         descriptor.fetchLimit = 1
         guard let record = try modelContext.fetch(descriptor).first else { return nil }
-        return CloudPodcastMap(
-            feedKey: FeedKey(rawValue: record.feedKey),
-            cloudPodcastID: record.cloudPodcastID,
-            feedURL: record.feedURL,
-            updatedAt: record.updatedAt
-        )
+        return mapPodcast(record)
     }
 
     public func fetchPodcastMap(cloudID: String) async throws -> CloudPodcastMap? {
@@ -48,12 +45,16 @@ public actor SyncBookkeepingStore: SyncStore {
         )
         descriptor.fetchLimit = 1
         guard let record = try modelContext.fetch(descriptor).first else { return nil }
-        return CloudPodcastMap(
-            feedKey: FeedKey(rawValue: record.feedKey),
-            cloudPodcastID: record.cloudPodcastID,
-            feedURL: record.feedURL,
-            updatedAt: record.updatedAt
+        return mapPodcast(record)
+    }
+
+    public func fetchPodcastMap(itunesID: String) async throws -> CloudPodcastMap? {
+        var descriptor = FetchDescriptor<CloudPodcastMapRecord>(
+            predicate: #Predicate { $0.itunesID == itunesID }
         )
+        descriptor.fetchLimit = 1
+        guard let record = try modelContext.fetch(descriptor).first else { return nil }
+        return mapPodcast(record)
     }
 
     public func upsertEpisodeMap(_ map: CloudEpisodeMap) async throws {
@@ -87,13 +88,7 @@ public actor SyncBookkeepingStore: SyncStore {
         )
         descriptor.fetchLimit = 1
         guard let record = try modelContext.fetch(descriptor).first else { return nil }
-        return CloudEpisodeMap(
-            feedKey: FeedKey(rawValue: record.feedKey),
-            episodeKey: EpisodeKey(rawValue: record.episodeKey, source: .guid),
-            cloudEpisodeID: record.cloudEpisodeID,
-            cloudPodcastID: record.cloudPodcastID,
-            updatedAt: record.updatedAt
-        )
+        return mapEpisode(record)
     }
 
     public func fetchEpisodeMap(cloudID: String) async throws -> CloudEpisodeMap? {
@@ -102,13 +97,7 @@ public actor SyncBookkeepingStore: SyncStore {
         )
         descriptor.fetchLimit = 1
         guard let record = try modelContext.fetch(descriptor).first else { return nil }
-        return CloudEpisodeMap(
-            feedKey: FeedKey(rawValue: record.feedKey),
-            episodeKey: EpisodeKey(rawValue: record.episodeKey, source: .guid),
-            cloudEpisodeID: record.cloudEpisodeID,
-            cloudPodcastID: record.cloudPodcastID,
-            updatedAt: record.updatedAt
-        )
+        return mapEpisode(record)
     }
 
     public func recordTombstone(kind: SyncTombstoneKind, cloudID: String, userID: String) async throws {
@@ -188,6 +177,26 @@ public actor SyncBookkeepingStore: SyncStore {
             modelContext.delete(record)
         }
         try saveOrRollback()
+    }
+
+    private func mapPodcast(_ record: CloudPodcastMapRecord) -> CloudPodcastMap {
+        CloudPodcastMap(
+            feedKey: FeedKey(rawValue: record.feedKey),
+            cloudPodcastID: record.cloudPodcastID,
+            feedURL: record.feedURL,
+            itunesID: record.itunesID,
+            updatedAt: record.updatedAt
+        )
+    }
+
+    private func mapEpisode(_ record: CloudEpisodeMapRecord) -> CloudEpisodeMap {
+        CloudEpisodeMap(
+            feedKey: FeedKey(rawValue: record.feedKey),
+            episodeKey: EpisodeKey(rawValue: record.episodeKey, source: .guid),
+            cloudEpisodeID: record.cloudEpisodeID,
+            cloudPodcastID: record.cloudPodcastID,
+            updatedAt: record.updatedAt
+        )
     }
 
     private func saveOrRollback() throws {

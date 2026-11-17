@@ -63,7 +63,7 @@ public final class PersistenceStore: Sendable {
             throw StoreBootstrapError.injectedFailure
         }
 
-        let schema = Schema(versionedSchema: LarkFMSchemaV7.self)
+        let schema = Schema(versionedSchema: LarkFMSchemaV8.self)
         let modelConfiguration: ModelConfiguration
         if configuration.inMemory {
             modelConfiguration = ModelConfiguration(

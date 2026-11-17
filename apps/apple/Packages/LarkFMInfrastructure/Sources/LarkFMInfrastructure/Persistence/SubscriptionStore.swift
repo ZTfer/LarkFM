@@ -83,6 +83,100 @@ public actor SubscriptionStore: SubscriptionRepository {
         return snapshot
     }
 
+    public func upsertCatalogFeed(
+        feedURL: URL,
+        title: String,
+        author: String?,
+        summary: String?,
+        artworkURL: String?,
+        contentUpdatedAt: Date
+    ) async throws -> FeedKey {
+        let normalized = try FeedURLNormalizer.normalize(feedURL.absoluteString)
+        let feedKey = try await resolveFeedKey(for: normalized)
+        let key = feedKey.rawValue
+        try ensureAlias(aliasURL: normalized.absoluteString, feedKey: key)
+
+        if let existing = try fetchFeed(feedKey: key) {
+            if SyncConflictPolicy.cloudContentWins(cloud: contentUpdatedAt, local: existing.updatedAt) {
+                existing.canonicalURL = normalized.absoluteString
+                existing.title = title
+                existing.author = author
+                existing.summary = summary
+                existing.artworkURL = artworkURL
+                existing.updatedAt = contentUpdatedAt
+            }
+        } else {
+            modelContext.insert(
+                FeedRecord(
+                    feedKey: key,
+                    canonicalURL: normalized.absoluteString,
+                    title: title,
+                    author: author,
+                    summary: summary,
+                    artworkURL: artworkURL,
+                    updatedAt: contentUpdatedAt
+                )
+            )
+        }
+        try saveOrRollback()
+        return feedKey
+    }
+
+    @discardableResult
+    public func upsertCatalogEpisode(
+        feedKey: FeedKey,
+        title: String,
+        guid: String?,
+        link: String?,
+        enclosureURL: String?,
+        pubDate: Date?,
+        durationMs: Int?,
+        summary: String?,
+        contentUpdatedAt: Date
+    ) async throws -> EpisodeSnapshot? {
+        guard try fetchFeed(feedKey: feedKey.rawValue) != nil else { return nil }
+        guard let episodeKey = EpisodeKey.resolve(
+            guid: guid,
+            link: link,
+            enclosureURL: enclosureURL,
+            title: title,
+            pubDate: pubDate
+        ) else { return nil }
+
+        let composite = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        if let existing = try fetchEpisode(compositeKey: composite) {
+            if SyncConflictPolicy.cloudContentWins(cloud: contentUpdatedAt, local: existing.contentUpdatedAt) {
+                existing.title = title
+                existing.guid = guid ?? existing.guid
+                existing.link = link ?? existing.link
+                existing.enclosureURL = enclosureURL ?? existing.enclosureURL
+                existing.pubDate = pubDate ?? existing.pubDate
+                existing.durationMs = durationMs ?? existing.durationMs
+                existing.summary = summary ?? existing.summary
+                existing.contentUpdatedAt = contentUpdatedAt
+                try saveOrRollback()
+            }
+            return makeEpisodeSnapshot(from: existing)
+        }
+
+        let record = EpisodeRecord(
+            feedKey: feedKey.rawValue,
+            episodeKey: episodeKey.rawValue,
+            identitySourceRaw: episodeKey.source.rawValue,
+            title: title,
+            guid: guid,
+            link: link,
+            enclosureURL: enclosureURL,
+            pubDate: pubDate,
+            durationMs: durationMs,
+            summary: summary,
+            contentUpdatedAt: contentUpdatedAt
+        )
+        modelContext.insert(record)
+        try saveOrRollback()
+        return makeEpisodeSnapshot(from: record)
+    }
+
     public func applyRefresh(
         feedKey: FeedKey,
         parsed: ParsedFeed,
@@ -408,6 +502,7 @@ public actor SubscriptionStore: SubscriptionRepository {
         record.summary = episode.summary
         record.author = episode.author
         record.identitySourceRaw = episode.episodeKey.source.rawValue
+        record.contentUpdatedAt = Date()
     }
 
     // MARK: - Helpers
@@ -505,7 +600,10 @@ public actor SubscriptionStore: SubscriptionRepository {
             pubDate: record.pubDate,
             durationMs: record.durationMs,
             enclosureURL: record.enclosureURL,
-            summary: record.summary
+            summary: record.summary,
+            guid: record.guid,
+            link: record.link,
+            contentUpdatedAt: record.contentUpdatedAt
         )
     }
 }

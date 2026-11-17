@@ -21,6 +21,30 @@ public protocol SubscriptionRepository: Sendable {
         finalURL: URL?
     ) async throws -> RefreshApplyResult
 
+    /// Upsert catalog feed from cloud podcast row without forcing an active subscription.
+    func upsertCatalogFeed(
+        feedURL: URL,
+        title: String,
+        author: String?,
+        summary: String?,
+        artworkURL: String?,
+        contentUpdatedAt: Date
+    ) async throws -> FeedKey
+
+    /// Upsert a single catalog episode from cloud (LWW via contentUpdatedAt).
+    @discardableResult
+    func upsertCatalogEpisode(
+        feedKey: FeedKey,
+        title: String,
+        guid: String?,
+        link: String?,
+        enclosureURL: String?,
+        pubDate: Date?,
+        durationMs: Int?,
+        summary: String?,
+        contentUpdatedAt: Date
+    ) async throws -> EpisodeSnapshot?
+
     func markRefreshFailure(feedKey: FeedKey, message: String) async throws
 
     func cancelSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot
@@ -58,6 +82,9 @@ public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {
     public let durationMs: Int?
     public let enclosureURL: String?
     public let summary: String?
+    public let guid: String?
+    public let link: String?
+    public let contentUpdatedAt: Date?
 
     public init(
         feedKey: FeedKey,
@@ -66,7 +93,10 @@ public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {
         pubDate: Date? = nil,
         durationMs: Int? = nil,
         enclosureURL: String? = nil,
-        summary: String? = nil
+        summary: String? = nil,
+        guid: String? = nil,
+        link: String? = nil,
+        contentUpdatedAt: Date? = nil
     ) {
         self.feedKey = feedKey
         self.episodeKey = episodeKey
@@ -75,5 +105,8 @@ public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {
         self.durationMs = durationMs
         self.enclosureURL = enclosureURL
         self.summary = summary
+        self.guid = guid
+        self.link = link
+        self.contentUpdatedAt = contentUpdatedAt
     }
 }

@@ -53,6 +53,12 @@ public actor SyncEngine {
         }
 
         do {
+            try await local.prepareCycle(userID: sess.userID, since: since)
+        } catch {
+            return pullFailed(&result, step: "prepare_cycle", error: error)
+        }
+
+        do {
             result.stepsExecuted.append("pull_podcasts")
             let rows = try await remote.fetchPodcasts(updatedAfter: since)
             do { try await local.mergePodcasts(rows) } catch {
@@ -115,33 +121,38 @@ public actor SyncEngine {
         result.pushStarted = true
 
         await runPushStep(name: "push_podcasts", into: &result) {
-            let rows = try await self.local.podcastPushRows()
+            let rows = try await self.local.podcastPushRows(since: since)
             let results = try await self.remote.upsertPodcasts(rows)
             try await self.local.applyPodcastPushResults(results)
         }
         await runPushStep(name: "push_episodes", into: &result) {
-            let rows = try await self.local.episodePushRows()
+            let rows = try await self.local.episodePushRows(since: since)
             let results = try await self.remote.upsertEpisodes(rows)
             try await self.local.applyEpisodePushResults(results)
         }
         await runPushStep(name: "push_subscriptions", into: &result) {
             try await self.pushDeletes(kind: .subscription, userID: sess.userID, delete: self.remote.deleteSubscription)
-            let rows = try await self.local.subscriptionPushRows()
+            let rows = try await self.local.subscriptionPushRows(since: since)
             try await self.remote.upsertSubscriptions(rows)
+            let cloudIDs = rows.compactMap { $0[SyncCloudCodec.podcastID] }
+            try await self.local.noteSubscriptionsPushed(cloudPodcastIDs: cloudIDs)
         }
         await runPushStep(name: "push_playback_history", into: &result) {
-            let rows = try await self.local.historyPushRows()
-            _ = try await self.remote.upsertPlaybackHistory(rows)
+            let rows = try await self.local.historyPushRows(since: since)
+            let results = try await self.remote.upsertPlaybackHistory(rows)
+            try await self.local.applyHistoryPushResults(results)
         }
         await runPushStep(name: "push_favorites", into: &result) {
             try await self.pushDeletes(kind: .favorite, userID: sess.userID, delete: self.remote.deleteFavorite)
-            let rows = try await self.local.favoritePushRows()
-            _ = try await self.remote.upsertFavorites(rows)
+            let rows = try await self.local.favoritePushRows(since: since)
+            let results = try await self.remote.upsertFavorites(rows)
+            try await self.local.applyFavoritePushResults(results)
         }
         await runPushStep(name: "push_queue_items", into: &result) {
             try await self.pushDeletes(kind: .queue, userID: sess.userID, delete: self.remote.deleteQueueItem)
-            let rows = try await self.local.queuePushRows()
-            _ = try await self.remote.upsertQueueItems(rows)
+            let rows = try await self.local.queuePushRows(since: since)
+            let results = try await self.remote.upsertQueueItems(rows)
+            try await self.local.applyQueuePushResults(results)
         }
 
         if result.failedSteps.isEmpty {

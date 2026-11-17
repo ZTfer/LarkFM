@@ -185,7 +185,8 @@ public final class ApplicationServices {
                 subscriptions: repository,
                 favorites: favorites,
                 history: history,
-                queue: queue
+                queue: queue,
+                episodeState: episodeState
             )
             let sync = SyncEngine(auth: auth, remote: remote, store: syncStore, local: local)
             syncEngine = sync
@@ -412,7 +413,8 @@ public final class ApplicationServices {
             subscriptions: repository,
             favorites: favorites,
             history: history,
-            queue: queue
+            queue: queue,
+            episodeState: episodeStateRepository
         )
         let sync = SyncEngine(auth: client, remote: remote, store: syncStore, local: local)
         syncEngine = sync

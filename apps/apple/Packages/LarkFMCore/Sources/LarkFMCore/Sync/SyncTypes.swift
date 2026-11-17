@@ -46,18 +46,32 @@ public enum SyncTombstoneKind: String, Sendable {
 
 public enum SyncMetaKey {
     public static let lastSyncTimestamp = "last_sync_timestamp"
+    /// JSON string array of cloud podcast ids successfully pushed as subscriptions.
+    public static let lastPushedSubscriptions = "last_pushed_subscriptions"
+    /// JSON object: local compositeKey → cloud row id (favorites / queue / history).
+    public static let favoriteCloudRows = "favorite_cloud_rows"
+    public static let queueCloudRows = "queue_cloud_rows"
+    public static let historyCloudRows = "history_cloud_rows"
 }
 
 public struct CloudPodcastMap: Sendable, Equatable {
     public var feedKey: FeedKey
     public var cloudPodcastID: String
     public var feedURL: String?
+    public var itunesID: String?
     public var updatedAt: Date
 
-    public init(feedKey: FeedKey, cloudPodcastID: String, feedURL: String? = nil, updatedAt: Date = Date()) {
+    public init(
+        feedKey: FeedKey,
+        cloudPodcastID: String,
+        feedURL: String? = nil,
+        itunesID: String? = nil,
+        updatedAt: Date = Date()
+    ) {
         self.feedKey = feedKey
         self.cloudPodcastID = cloudPodcastID
         self.feedURL = feedURL
+        self.itunesID = itunesID
         self.updatedAt = updatedAt
     }
 }
@@ -113,6 +127,7 @@ public protocol SyncStore: Sendable {
     func upsertPodcastMap(_ map: CloudPodcastMap) async throws
     func fetchPodcastMap(feedKey: FeedKey) async throws -> CloudPodcastMap?
     func fetchPodcastMap(cloudID: String) async throws -> CloudPodcastMap?
+    func fetchPodcastMap(itunesID: String) async throws -> CloudPodcastMap?
     func upsertEpisodeMap(_ map: CloudEpisodeMap) async throws
     func fetchEpisodeMap(compositeKey: String) async throws -> CloudEpisodeMap?
     func fetchEpisodeMap(cloudID: String) async throws -> CloudEpisodeMap?
@@ -125,4 +140,38 @@ public protocol SyncStore: Sendable {
     func getMeta(userID: String, key: String) async throws -> String?
     func setMeta(userID: String, key: String, value: String) async throws
     func clearMeta(userID: String) async throws
+}
+
+public extension SyncStore {
+    func lastPushedSubscriptionIDs(userID: String) async throws -> Set<String> {
+        let raw = try await getMeta(userID: userID, key: SyncMetaKey.lastPushedSubscriptions) ?? "[]"
+        return Set(SyncCloudCodec.decodeJSONArray(raw))
+    }
+
+    func saveLastPushedSubscriptionIDs(_ ids: Set<String>, userID: String) async throws {
+        try await setMeta(
+            userID: userID,
+            key: SyncMetaKey.lastPushedSubscriptions,
+            value: SyncCloudCodec.encodeJSONArray(Array(ids).sorted())
+        )
+    }
+
+    func cloudRowMap(userID: String, key: String) async throws -> [String: String] {
+        let raw = try await getMeta(userID: userID, key: key) ?? "{}"
+        guard let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return [:] }
+        var out: [String: String] = [:]
+        for (k, v) in obj {
+            if let s = v as? String { out[k] = s }
+            else { out[k] = String(describing: v) }
+        }
+        return out
+    }
+
+    func saveCloudRowMap(_ map: [String: String], userID: String, key: String) async throws {
+        let data = try JSONSerialization.data(withJSONObject: map)
+        let text = String(data: data, encoding: .utf8) ?? "{}"
+        try await setMeta(userID: userID, key: key, value: text)
+    }
 }

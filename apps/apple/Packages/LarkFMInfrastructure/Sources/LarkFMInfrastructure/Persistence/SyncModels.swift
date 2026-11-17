@@ -6,12 +6,20 @@ public final class CloudPodcastMapRecord {
     @Attribute(.unique) public var feedKey: String
     @Attribute(.unique) public var cloudPodcastID: String
     public var feedURL: String?
+    public var itunesID: String?
     public var updatedAt: Date
 
-    public init(feedKey: String, cloudPodcastID: String, feedURL: String? = nil, updatedAt: Date = Date()) {
+    public init(
+        feedKey: String,
+        cloudPodcastID: String,
+        feedURL: String? = nil,
+        itunesID: String? = nil,
+        updatedAt: Date = Date()
+    ) {
         self.feedKey = feedKey
         self.cloudPodcastID = cloudPodcastID
         self.feedURL = feedURL
+        self.itunesID = itunesID
         self.updatedAt = updatedAt
     }
 }

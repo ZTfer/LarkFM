@@ -290,6 +290,20 @@ public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
         case let n as NSNumber: return n.stringValue
         case let b as Bool: return b ? "true" : "false"
         case is NSNull: return ""
+        case let arr as [Any]:
+            if let data = try? JSONSerialization.data(withJSONObject: arr),
+               let text = String(data: data, encoding: .utf8)
+            {
+                return text
+            }
+            return "[]"
+        case let dict as [String: Any]:
+            if let data = try? JSONSerialization.data(withJSONObject: dict),
+               let text = String(data: data, encoding: .utf8)
+            {
+                return text
+            }
+            return "{}"
         default: return String(describing: value)
         }
     }
@@ -297,6 +311,13 @@ public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
     private static func jsonValue(_ raw: String) -> Any {
         if raw == "true" { return true }
         if raw == "false" { return false }
+        if (raw.hasPrefix("[") && raw.hasSuffix("]")) || (raw.hasPrefix("{") && raw.hasSuffix("}")) {
+            if let data = raw.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data)
+            {
+                return obj
+            }
+        }
         if let int = Int(raw) { return int }
         if let double = Double(raw), raw.contains(".") { return double }
         return raw

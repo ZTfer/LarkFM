@@ -12,9 +12,14 @@ public actor InMemorySyncStore: SyncStore {
 
     public init() {}
 
+    private var podcastByItunes: [String: CloudPodcastMap] = [:]
+
     public func upsertPodcastMap(_ map: CloudPodcastMap) async throws {
         podcastByFeed[map.feedKey.rawValue] = map
         podcastByCloud[map.cloudPodcastID] = map
+        if let itunes = map.itunesID, !itunes.isEmpty {
+            podcastByItunes[itunes] = map
+        }
     }
 
     public func fetchPodcastMap(feedKey: FeedKey) async throws -> CloudPodcastMap? {
@@ -23,6 +28,10 @@ public actor InMemorySyncStore: SyncStore {
 
     public func fetchPodcastMap(cloudID: String) async throws -> CloudPodcastMap? {
         podcastByCloud[cloudID]
+    }
+
+    public func fetchPodcastMap(itunesID: String) async throws -> CloudPodcastMap? {
+        podcastByItunes[itunesID]
     }
 
     public func upsertEpisodeMap(_ map: CloudEpisodeMap) async throws {
