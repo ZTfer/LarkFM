@@ -26,6 +26,7 @@ public final class PlaybackController {
     private var lastPersistedAt: Date?
     private var commandTail: Task<Void, Never>?
     private var onNowPlayingChange: (@MainActor () -> Void)?
+    private var onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)?
 
     public init(engine: any PlaybackEngine, stateRepository: any EpisodeStateRepository) {
         self.engine = engine
@@ -39,11 +40,13 @@ public final class PlaybackController {
     public func attach(
         queue: any QueueRepository,
         history: any ListeningHistoryRepository,
-        onNowPlayingChange: (@MainActor () -> Void)? = nil
+        onNowPlayingChange: (@MainActor () -> Void)? = nil,
+        onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)? = nil
     ) {
         queueRepository = queue
         historyRepository = history
         self.onNowPlayingChange = onNowPlayingChange
+        self.onEpisodeCompleted = onEpisodeCompleted
     }
 
     public func play(_ identity: EpisodePlaybackIdentity) {
@@ -199,6 +202,9 @@ public final class PlaybackController {
         status = .ended
         isCompletedOverride = true
         await flushProgress(force: true, markCompleted: true)
+        if let current {
+            onEpisodeCompleted?(current)
+        }
 
         let sleepBlocked = sleepTimer.handleEpisodeEnded() || sleepTimer.firedBlockingNext
         if sleepBlocked {
@@ -312,6 +318,8 @@ public final class PlaybackController {
             feedKey: current.feedKey,
             episodeKey: current.episodeKey
         )
+        onEpisodeCompleted?(current)
+        publishNowPlaying()
     }
 
     private func performMarkUnplayed() async {

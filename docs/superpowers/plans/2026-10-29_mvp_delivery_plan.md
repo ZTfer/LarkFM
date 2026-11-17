@@ -1,7 +1,7 @@
 # LarkFM MVP 分阶段交付计划
 
 - 日期：2026-10-29
-- 状态：M1 已通过；M2-01～M2-03 已于 2026-11-15 通过验证（见 [records/2026-11-15_m2_01_03_verification.md](../records/2026-11-15_m2_01_03_verification.md)）；M2-04～M2-07 与 E1 仍待执行。
+- 状态：M1–M4 与 E1 已有验证记录；M5 暂缓；M6 骨架已于 2026-11-16 落地（见 [records/2026-11-16_m6_verification.md](../records/2026-11-16_m6_verification.md)）。
 - 范围依据：[MVP 范围与产品规则](../specs/2026-10-29_mvp_scope.md)。
 - 技术依据：[全原生客户端技术方案](../specs/2026-10-29-native-platform-architecture.md)。
 - 验收入口：[MVP 验收清单](../specs/2026-10-29_mvp_acceptance.md)。
@@ -187,5 +187,8 @@ iOS scheme 在改动 iOS 入口或双端冒烟时再跑，不作为默认门。C
 - [x] 为 M1 建立短实施计划，落实任务文件归属与可执行检查命令。
 - [x] 完成 M1-02 至 M1-06，记录双平台构建和磁盘重开结果。
 - [x] 冻结最小 Feed 身份与错误契约，开发 M2-01 至 M2-03（见 [records/2026-11-15_m2_01_03_verification.md](../records/2026-11-15_m2_01_03_verification.md)）。
-- [ ] 完成 M2-04～M2-07 刷新/生命周期/困难样本/性能。
-- [ ] 完成 E1 的最小播放及续播，开始实际日常使用并重估后续工作。
+- [x] 完成 M2-04～M2-07 刷新/生命周期/困难样本/性能（见 [records/2026-11-16_m2_04_07_verification.md](../records/2026-11-16_m2_04_07_verification.md)）。
+- [x] 完成 E1 / M3 / M4 本地闭环（见对应 verification records）。
+- [x] M6 同步骨架：Keychain Auth、Engine/Scheduler、SchemaV7、契约单测（见 [records/2026-11-16_m6_verification.md](../records/2026-11-16_m6_verification.md)）；live PostgREST 与双端实机后置。
+- [ ] M5 iOS/iPad 适配（计划暂缓，主动启动后再做）。
+- [ ] A44/A45 人工试用与公证分发。

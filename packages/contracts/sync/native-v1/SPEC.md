@@ -1,7 +1,7 @@
 # Sync Contract native-v1 (Flutter-derived)
 
 Behavioral freeze of the existing Flutter `SyncService` / `RemoteSyncDataSource`
-semantics for native clients (Linux MyGo L6 first). Platforms share tables and
+semantics for native clients (Linux MyGo L6 and Apple M6). Platforms share tables and
 failure rules; local storage schemas remain platform-owned.
 
 **Source of truth for this freeze:** Flutter desktop sync (2026-11), documented in
@@ -76,4 +76,4 @@ Maps persist locally; missing map rows are created on successful push/pull.
 
 ## Cases
 
-See `cases/*/`. Linux executes them against a mock remote; Flutter is not required to run these files.
+See `cases/*/`. Linux and Apple execute them against a mock remote; Flutter is not required to run these files.

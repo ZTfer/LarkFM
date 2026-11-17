@@ -5,6 +5,7 @@ import SwiftUI
 struct SearchView: View {
     @Bindable var services: ApplicationServices
     @State private var query = ""
+    @State private var history = SearchHistoryStore.list()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,6 +17,7 @@ struct SearchView: View {
                     .onChange(of: query) { _, value in
                         services.searchService?.updateQuery(value)
                     }
+                    .onSubmit { commitHistory() }
                 if !query.isEmpty {
                     Button {
                         query = ""
@@ -31,13 +33,10 @@ struct SearchView: View {
 
             Divider()
 
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
             let hits = services.searchService?.hits ?? []
-            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ContentUnavailableView(
-                    "Search Library",
-                    systemImage: "magnifyingglass",
-                    description: Text("Match podcast and episode titles stored locally.")
-                )
+            if trimmed.isEmpty {
+                historyList
             } else if services.searchService?.isSearching == true && hits.isEmpty {
                 ProgressView("Searching…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -59,24 +58,31 @@ struct SearchView: View {
                         Spacer()
                         if hit.kind == .episode {
                             Button("Play") {
+                                commitHistory()
                                 Task { await play(hit) }
                             }
                             .buttonStyle(.borderless)
                             Button("Download") {
+                                commitHistory()
                                 Task { await download(hit) }
                             }
                             .buttonStyle(.borderless)
                         }
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { commitHistory() }
                     .contextMenu {
                         if hit.kind == .episode {
                             Button("Play Next") {
+                                commitHistory()
                                 Task { await enqueue(hit, next: true) }
                             }
                             Button("Add to End") {
+                                commitHistory()
                                 Task { await enqueue(hit, next: false) }
                             }
                             Button("Download") {
+                                commitHistory()
                                 Task { await download(hit) }
                             }
                         }
@@ -85,6 +91,57 @@ struct SearchView: View {
             }
         }
         .navigationTitle("Search")
+    }
+
+    @ViewBuilder
+    private var historyList: some View {
+        if history.isEmpty {
+            ContentUnavailableView(
+                "Search Library",
+                systemImage: "magnifyingglass",
+                description: Text("Match podcast and episode titles stored locally.")
+            )
+        } else {
+            List {
+                Section {
+                    ForEach(history, id: \.self) { item in
+                        Button {
+                            query = item
+                            services.searchService?.updateQuery(item)
+                        } label: {
+                            Label(item, systemImage: "clock")
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions {
+                            Button(role: .destructive) {
+                                SearchHistoryStore.remove(item)
+                                history = SearchHistoryStore.list()
+                            } label: {
+                                Text("Delete")
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Recent")
+                        Spacer()
+                        Button("Clear") {
+                            SearchHistoryStore.clear()
+                            history = []
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
+                }
+            }
+        }
+    }
+
+    private func commitHistory() {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        SearchHistoryStore.record(trimmed)
+        history = SearchHistoryStore.list()
     }
 
     private func play(_ hit: SearchHit) async {

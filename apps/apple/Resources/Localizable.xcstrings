@@ -665,6 +665,9 @@
         }
       }
     },
+    "Reset Library" : {
+
+    },
     "Resubscribe" : {
 
     },
@@ -816,7 +819,7 @@
         }
       }
     },
-    "The library was not deleted. You can retry opening it." : {
+    "The library was not deleted. You can retry opening it, or reset to a new empty library." : {
 
     },
     "The podcast was added to your library." : {

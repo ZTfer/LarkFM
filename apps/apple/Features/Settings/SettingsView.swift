@@ -12,12 +12,20 @@ struct SettingsView: View {
     @State private var rate = PlaybackSettings.preferredRate()
     @State private var autoDownloadDefault = AutoDownloadSettings.enabled()
     @State private var autoDownloadLimit = AutoDownloadSettings.limit()
+    @State private var downloadOnFavorite = DownloadPreferenceSettings.downloadOnFavorite()
+    @State private var removePlayedDownloads = DownloadPreferenceSettings.removePlayedDownloads()
     @State private var diagnosticsText = ""
     @State private var showDiagnostics = false
     @State private var showOPMLImport = false
     @State private var opmlExportData: Data?
     @State private var showOPMLExporter = false
     @State private var opmlExportMessage: String?
+    @State private var authEmail = ""
+    @State private var authPassword = ""
+    @State private var accountMessage: String?
+    @State private var lastSyncDisplay: String?
+    @State private var supabaseURL = SupabaseConfig.load().url
+    @State private var supabaseAnonKey = SupabaseConfig.load().anonKey
 
     var body: some View {
         settingsContent
@@ -88,15 +96,17 @@ struct SettingsView: View {
             }
 
             Form {
+                accountSection
                 diagnosticsSection
             }
             .formStyle(.grouped)
             .tabItem {
-                Label("Diagnostics", systemImage: "stethoscope")
+                Label("Account", systemImage: "person.crop.circle")
             }
         }
         .scenePadding()
         .frame(minWidth: 480, idealWidth: 520, minHeight: 280, idealHeight: 360)
+        .task(id: services.syncRevision) { await refreshAccountStatus() }
         #else
         Form {
             librarySection
@@ -104,9 +114,11 @@ struct SettingsView: View {
             playbackSection
             downloadsSection
             appearanceSection
+            accountSection
             diagnosticsSection
         }
         .navigationTitle("Settings")
+        .task(id: services.syncRevision) { await refreshAccountStatus() }
         #endif
     }
 
@@ -192,6 +204,14 @@ struct SettingsView: View {
             .onChange(of: autoDownloadLimit) { _, value in
                 AutoDownloadSettings.setLimit(value)
             }
+            Toggle("Download when favoriting", isOn: $downloadOnFavorite)
+                .onChange(of: downloadOnFavorite) { _, value in
+                    DownloadPreferenceSettings.setDownloadOnFavorite(value)
+                }
+            Toggle("Delete download when marked played", isOn: $removePlayedDownloads)
+                .onChange(of: removePlayedDownloads) { _, value in
+                    DownloadPreferenceSettings.setRemovePlayedDownloads(value)
+                }
             Text("Per-podcast auto-download can be changed from the podcast header.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -207,12 +227,101 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private var accountSection: some View {
+        Section("Supabase") {
+            TextField("Project URL", text: $supabaseURL)
+                .textContentType(.URL)
+            SecureField("Anon key", text: $supabaseAnonKey)
+            Button("Save Cloud Config") {
+                let config = SupabaseConfig(url: supabaseURL, anonKey: supabaseAnonKey)
+                services.reconfigureAuth(config: config)
+                accountMessage = config.isConfigured
+                    ? "Cloud config saved."
+                    : "Config saved but still incomplete / placeholder."
+            }
+        }
+        Section("Account") {
+            if !services.authConfigured {
+                Text("Enter Supabase URL and anon key above, or set SUPABASE_URL / SUPABASE_ANON_KEY in the environment.")
+                    .foregroundStyle(.secondary)
+            } else if let session = services.authSession {
+                Text("Signed in as \(session.email)")
+                if let lastSyncDisplay {
+                    Text("Last sync: \(lastSyncDisplay)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Button("Sync Now") {
+                    Task {
+                        let result = await services.syncNow()
+                        accountMessage = "Sync: \(result.status.rawValue)"
+                        await refreshAccountStatus()
+                    }
+                }
+                Button("Sign Out", role: .destructive) {
+                    Task {
+                        try? await services.signOut()
+                        accountMessage = "Signed out"
+                        await refreshAccountStatus()
+                    }
+                }
+            } else {
+                TextField("Email", text: $authEmail)
+                    .textContentType(.username)
+                SecureField("Password", text: $authPassword)
+                    .textContentType(.password)
+                HStack {
+                    Button("Sign In") {
+                        Task {
+                            do {
+                                try await services.signInEmail(email: authEmail, password: authPassword)
+                                authPassword = ""
+                                accountMessage = "Signed in"
+                                await refreshAccountStatus()
+                            } catch {
+                                accountMessage = String(describing: error)
+                            }
+                        }
+                    }
+                    .disabled(authEmail.isEmpty || authPassword.isEmpty)
+                    Button("Sign Up") {
+                        Task {
+                            do {
+                                try await services.signUpEmail(email: authEmail, password: authPassword)
+                                authPassword = ""
+                                accountMessage = "Signed up"
+                                await refreshAccountStatus()
+                            } catch {
+                                accountMessage = String(describing: error)
+                            }
+                        }
+                    }
+                    .disabled(authEmail.isEmpty || authPassword.isEmpty)
+                }
+            }
+            if let accountMessage {
+                Text(accountMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
     private var diagnosticsSection: some View {
         Section("Diagnostics") {
             Button("Export Diagnostics…") {
                 diagnosticsText = services.exportDiagnostics()
                 showDiagnostics = true
             }
+        }
+    }
+
+    private func refreshAccountStatus() async {
+        if let date = await services.lastSyncTime() {
+            lastSyncDisplay = date.formatted(date: .abbreviated, time: .shortened)
+        } else {
+            lastSyncDisplay = nil
         }
     }
 

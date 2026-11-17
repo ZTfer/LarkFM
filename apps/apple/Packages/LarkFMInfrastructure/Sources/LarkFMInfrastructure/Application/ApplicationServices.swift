@@ -27,10 +27,15 @@ public final class ApplicationServices {
     public private(set) var cleanupService: CleanupService?
     public private(set) var searchService: LocalSearchService?
     public private(set) var downloadFileStore: DownloadFileStore?
+    public private(set) var authClient: (any AuthClient)?
+    public private(set) var syncEngine: SyncEngine?
+    public private(set) var syncScheduler: SyncScheduler?
+    public private(set) var lastSyncResult: SyncResult?
 
     public var libraryRevision: UInt64 = 0
     public var queueRevision: UInt64 = 0
     public var downloadRevision: UInt64 = 0
+    public var syncRevision: UInt64 = 0
 
     private var store: PersistenceStore?
     private let nowPlaying = NowPlayingBridge()
@@ -38,6 +43,7 @@ public final class ApplicationServices {
     private let fetcherFactory: @Sendable () -> any FeedFetching
     private let downloadTransportFactory: @Sendable () -> any DownloadTransporting
     private let fileStoreFactory: @Sendable () throws -> DownloadFileStore
+    private let authFactory: @Sendable () -> any AuthClient
 
     public init(
         configurationFactory: @escaping @Sendable () throws -> PersistenceStoreConfiguration = {
@@ -51,12 +57,19 @@ public final class ApplicationServices {
         },
         fileStoreFactory: @escaping @Sendable () throws -> DownloadFileStore = {
             try DownloadFileStore.applicationSupportRoot()
+        },
+        authFactory: @escaping @Sendable () -> any AuthClient = {
+            HTTPAuthClient(
+                config: SupabaseConfig.load(),
+                store: KeychainSessionStore()
+            )
         }
     ) {
         self.configurationFactory = configurationFactory
         self.fetcherFactory = fetcherFactory
         self.downloadTransportFactory = downloadTransportFactory
         self.fileStoreFactory = fileStoreFactory
+        self.authFactory = authFactory
     }
 
     public func bootstrap() {
@@ -69,6 +82,10 @@ public final class ApplicationServices {
         cleanupService = nil
         searchService = nil
         downloadFileStore = nil
+        syncScheduler?.stopPeriodic()
+        syncScheduler = nil
+        syncEngine = nil
+        authClient = nil
         do {
             let configuration = try configurationFactory()
             let opened = try PersistenceStore.open(configuration)
@@ -80,6 +97,7 @@ public final class ApplicationServices {
             let history = opened.makeListeningHistoryRepository()
             let episodeState = opened.makeEpisodeStateRepository()
             let downloads = opened.makeDownloadRepository()
+            let syncStore = opened.makeSyncStore()
             queueRepository = queue
             favoriteRepository = favorites
             historyRepository = history
@@ -99,9 +117,19 @@ public final class ApplicationServices {
                 engine: engine,
                 stateRepository: episodeState
             )
-            controller.attach(queue: queue, history: history) { [weak self] in
-                self?.nowPlaying.publish()
-            }
+            controller.attach(
+                queue: queue,
+                history: history,
+                onNowPlayingChange: { [weak self] in
+                    self?.nowPlaying.publish()
+                    self?.syncScheduler?.requestSync()
+                },
+                onEpisodeCompleted: { [weak self] identity in
+                    Task { @MainActor in
+                        await self?.handleEpisodeCompleted(identity)
+                    }
+                }
+            )
             playback = controller
             nowPlaying.attach(playback: controller)
 
@@ -138,6 +166,44 @@ public final class ApplicationServices {
                 }
             )
             refreshCoordinator = refresh
+
+            let auth = authFactory()
+            authClient = auth
+            let config = SupabaseConfig.load()
+            let remote: any SyncRemote
+            if config.isConfigured {
+                remote = HTTPSyncRemote(
+                    config: config,
+                    accessToken: { auth.session?.accessToken },
+                    userID: { auth.session?.userID }
+                )
+            } else {
+                remote = MockSyncRemote()
+            }
+            let local = SyncLocalBridge(
+                syncStore: syncStore,
+                subscriptions: repository,
+                favorites: favorites,
+                history: history,
+                queue: queue
+            )
+            let sync = SyncEngine(auth: auth, remote: remote, store: syncStore, local: local)
+            syncEngine = sync
+            let scheduler = SyncScheduler(engine: sync)
+            scheduler.onDone = { [weak self] result in
+                self?.lastSyncResult = result
+                self?.syncRevision &+= 1
+                self?.libraryRevision &+= 1
+                self?.queueRevision &+= 1
+            }
+            syncScheduler = scheduler
+            Task {
+                _ = try? await auth.restore()
+                if auth.session != nil {
+                    await MainActor.run { scheduler.startPeriodic() }
+                }
+            }
+
             phase = .ready
             controller.restoreLastSessionPaused()
             refresh.start()
@@ -195,8 +261,12 @@ public final class ApplicationServices {
     public func cancelSubscription(feedKey: FeedKey) async throws {
         guard let repository = subscriptionRepository else { return }
         refreshCoordinator?.invalidate(feedKey: feedKey)
+        if let map = try? await store?.makeSyncStore().fetchPodcastMap(feedKey: feedKey) {
+            try? await syncEngine?.recordSubscriptionTombstone(cloudPodcastID: map.cloudPodcastID)
+        }
         _ = try await repository.cancelSubscription(feedKey: feedKey)
         libraryRevision &+= 1
+        syncScheduler?.requestSync()
     }
 
     public func resubscribe(feedKey: FeedKey) async throws {
@@ -265,8 +335,14 @@ public final class ApplicationServices {
     }
 
     public func removeFromQueue(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        if let map = try? await store?.makeSyncStore().fetchEpisodeMap(
+            compositeKey: "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        ) {
+            try? await syncEngine?.recordQueueTombstone(cloudEpisodeID: map.cloudEpisodeID)
+        }
         try? await queueRepository?.remove(feedKey: feedKey, episodeKey: episodeKey)
         queueRevision &+= 1
+        syncScheduler?.requestSync()
     }
 
     public func toggleFavorite(_ episode: EpisodeSnapshot) async {
@@ -276,6 +352,13 @@ public final class ApplicationServices {
             episodeKey: episode.episodeKey
         )) ?? false
         if isFav {
+            if let syncStore = store?.makeSyncStore(),
+               let map = try? await syncStore.fetchEpisodeMap(
+                compositeKey: "\(episode.feedKey.rawValue)|\(episode.episodeKey.rawValue)"
+               )
+            {
+                try? await syncEngine?.recordFavoriteTombstone(cloudEpisodeID: map.cloudEpisodeID)
+            }
             try? await favoriteRepository.removeFavorite(
                 feedKey: episode.feedKey,
                 episodeKey: episode.episodeKey
@@ -290,8 +373,59 @@ public final class ApplicationServices {
                     durationMs: episode.durationMs
                 )
             )
+            if DownloadPreferenceSettings.downloadOnFavorite() {
+                await download(episode)
+            }
         }
         libraryRevision &+= 1
+        syncScheduler?.requestSync()
+    }
+
+    public func handleEpisodeCompleted(_ identity: EpisodePlaybackIdentity) async {
+        guard DownloadPreferenceSettings.removePlayedDownloads() else { return }
+        guard let cleanup = cleanupService else { return }
+        _ = await cleanup.perform(
+            .episode(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
+        )
+        downloadRevision &+= 1
+    }
+
+    public func reconfigureAuth(config: SupabaseConfig) {
+        SupabaseConfig.save(config)
+        let client = HTTPAuthClient(config: config, store: KeychainSessionStore())
+        authClient = client
+        guard let syncStore = store?.makeSyncStore(),
+              let repository = subscriptionRepository,
+              let favorites = favoriteRepository,
+              let history = historyRepository,
+              let queue = queueRepository
+        else { return }
+        let remote: any SyncRemote = config.isConfigured
+            ? HTTPSyncRemote(
+                config: config,
+                accessToken: { client.session?.accessToken },
+                userID: { client.session?.userID }
+            )
+            : MockSyncRemote()
+        let local = SyncLocalBridge(
+            syncStore: syncStore,
+            subscriptions: repository,
+            favorites: favorites,
+            history: history,
+            queue: queue
+        )
+        let sync = SyncEngine(auth: client, remote: remote, store: syncStore, local: local)
+        syncEngine = sync
+        let scheduler = SyncScheduler(engine: sync)
+        scheduler.onDone = { [weak self] result in
+            self?.lastSyncResult = result
+            self?.syncRevision &+= 1
+            self?.libraryRevision &+= 1
+            self?.queueRevision &+= 1
+        }
+        syncScheduler?.stopPeriodic()
+        syncScheduler = scheduler
+        syncRevision &+= 1
     }
 
     public func clearListeningHistory() async {
@@ -314,6 +448,12 @@ public final class ApplicationServices {
                 feedKey: episode.feedKey,
                 episodeKey: episode.episodeKey
             )
+            if DownloadPreferenceSettings.removePlayedDownloads() {
+                _ = await cleanupService?.perform(
+                    .episode(feedKey: episode.feedKey, episodeKey: episode.episodeKey)
+                )
+                downloadRevision &+= 1
+            }
         } else {
             try? await episodeStateRepository?.markUnplayed(
                 feedKey: episode.feedKey,
@@ -321,6 +461,7 @@ public final class ApplicationServices {
             )
         }
         libraryRevision &+= 1
+        syncScheduler?.requestSync()
     }
 
     public func download(_ episode: EpisodeSnapshot) async {
@@ -367,6 +508,56 @@ public final class ApplicationServices {
         )
     }
 
+    public var authConfigured: Bool {
+        authClient?.isConfigured ?? false
+    }
+
+    public var authSession: AuthSession? {
+        authClient?.session
+    }
+
+    public func signInEmail(email: String, password: String) async throws {
+        guard let authClient else { throw SyncAuthError.notConfigured }
+        _ = try await authClient.signInEmail(email: email, password: password)
+        syncScheduler?.startPeriodic()
+        syncRevision &+= 1
+    }
+
+    public func signUpEmail(email: String, password: String) async throws {
+        guard let authClient else { throw SyncAuthError.notConfigured }
+        _ = try await authClient.signUpEmail(email: email, password: password)
+        syncScheduler?.startPeriodic()
+        syncRevision &+= 1
+    }
+
+    public func signOut() async throws {
+        let userID = authClient?.session?.userID
+        syncScheduler?.stopPeriodic()
+        try await authClient?.signOut()
+        if let userID, let syncEngine {
+            await syncEngine.clearUserSyncState(userID: userID)
+        }
+        syncRevision &+= 1
+    }
+
+    @discardableResult
+    public func syncNow() async -> SyncResult {
+        if let syncScheduler {
+            return await syncScheduler.syncNow()
+        }
+        if let syncEngine {
+            let result = await syncEngine.sync()
+            lastSyncResult = result
+            syncRevision &+= 1
+            return result
+        }
+        return SyncResult(status: .skipped, error: "sync not ready")
+    }
+
+    public func lastSyncTime() async -> Date? {
+        await syncEngine?.lastSyncTime()
+    }
+
     public func exportDiagnostics() -> String {
         DiagnosticsExporter.export(
             phase: String(describing: phase),
@@ -395,5 +586,9 @@ public final class ApplicationServices {
         downloadFileStore = nil
         refreshCoordinator?.stopTimer()
         refreshCoordinator = nil
+        syncScheduler?.stopPeriodic()
+        syncScheduler = nil
+        syncEngine = nil
+        authClient = nil
     }
 }

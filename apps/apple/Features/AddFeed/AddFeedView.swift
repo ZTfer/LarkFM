@@ -140,20 +140,36 @@ struct AddFeedView: View {
                     Text("Already subscribed — confirming will refresh episodes.")
                         .foregroundStyle(.orange)
                 }
-                Text("\(preview.parsed.episodes.count) episodes")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                List(preview.parsed.episodes.prefix(8), id: \.id) { episode in
-                    VStack(alignment: .leading) {
-                        Text(episode.title.isEmpty ? "Untitled" : episode.title)
-                        if let date = episode.pubDate {
-                            Text(date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                HStack {
+                    Text("\(model.selectedCount) of \(preview.parsed.episodes.count) episodes selected")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("All") { model.selectAllEpisodes() }
+                        .buttonStyle(.borderless)
+                    Button("None") { model.selectNoneEpisodes() }
+                        .buttonStyle(.borderless)
+                }
+                List(preview.parsed.episodes, id: \.id) { episode in
+                    Toggle(isOn: Binding(
+                        get: { model.selectedEpisodeIDs.contains(episode.id) },
+                        set: { _ in model.toggleEpisode(episode.id) }
+                    )) {
+                        VStack(alignment: .leading) {
+                            Text(episode.title.isEmpty ? "Untitled" : episode.title)
+                            if let date = episode.pubDate {
+                                Text(date.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    #if os(macOS)
+                    .toggleStyle(.checkbox)
+                    #endif
                 }
-                .frame(minHeight: 160)
+                .frame(minHeight: 180)
+                Toggle("Download selected episodes after subscribe", isOn: $model.downloadSelected)
                 HStack {
                     Button("Back") { model.resetToInput() }
                     Spacer()
@@ -164,6 +180,7 @@ struct AddFeedView: View {
                             Task { await model.confirm() }
                         }
                         .keyboardShortcut(.defaultAction)
+                        .disabled(model.selectedCount == 0)
                         .accessibilityLabel(Text("Subscribe"))
                     }
                 }
