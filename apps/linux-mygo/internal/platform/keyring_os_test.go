@@ -23,10 +23,12 @@ func TestMacKeyringWithFakeExec(t *testing.T) {
 		if name != "security" {
 			return nil, errors.New("unexpected")
 		}
-		joined := strings.Join(args, " ")
-		if strings.Contains(joined, "add-generic-password") {
-			acct := argAfter(args, "-a")
-			secret := argAfter(args, "-w")
+		if len(args) == 1 && args[0] == "-i" {
+			acct := extractFlag(stdin, "-a")
+			secret := extractFlag(stdin, "-w")
+			if acct == "" || secret == "" {
+				return nil, errors.New("bad script")
+			}
 			store[acct] = secret
 			return nil, nil
 		}
@@ -135,6 +137,16 @@ func argAfter(args []string, flag string) string {
 	for i, a := range args {
 		if a == flag && i+1 < len(args) {
 			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func extractFlag(script, flag string) string {
+	parts := strings.Fields(script)
+	for i, p := range parts {
+		if p == flag && i+1 < len(parts) {
+			return strings.Trim(parts[i+1], "'")
 		}
 	}
 	return ""

@@ -126,6 +126,8 @@ WHERE feed_key = ?
 				FeedKey:      feedKey,
 				EpisodeKey:   ep.EpisodeKey,
 				Title:        ep.Title,
+				GUID:         ep.GUID,
+				Link:         ep.Link,
 				PubDate:      ep.PubDate,
 				DurationMs:   ep.DurationMs,
 				EnclosureURL: ep.EnclosureURL,
@@ -274,7 +276,7 @@ func (r *subscriptionRepository) ListEpisodes(feedKey core.FeedKey, limit, offse
 		limit = 50
 	}
 	rows, err := r.db.Query(`
-SELECT episode_key, identity_source, title, pub_date, duration_ms, enclosure_url, summary
+SELECT episode_key, identity_source, title, guid, link, pub_date, duration_ms, enclosure_url, summary
 FROM episodes
 WHERE feed_key = ?
 ORDER BY pub_date DESC, title ASC
@@ -288,11 +290,11 @@ LIMIT ? OFFSET ?
 	var out []core.EpisodeSnapshot
 	for rows.Next() {
 		var (
-			ek, source, title string
-			pubDate, enc, summary sql.NullString
-			duration              sql.NullInt64
+			ek, source, title           string
+			guid, link, pubDate, enc, summary sql.NullString
+			duration                          sql.NullInt64
 		)
-		if err := rows.Scan(&ek, &source, &title, &pubDate, &duration, &enc, &summary); err != nil {
+		if err := rows.Scan(&ek, &source, &title, &guid, &link, &pubDate, &duration, &enc, &summary); err != nil {
 			return nil, err
 		}
 		var dur *int
@@ -304,6 +306,8 @@ LIMIT ? OFFSET ?
 			FeedKey:      feedKey,
 			EpisodeKey:   core.EpisodeKey{Raw: ek, Source: core.EpisodeIdentitySource(source)},
 			Title:        title,
+			GUID:         nullStringPtr(guid),
+			Link:         nullStringPtr(link),
 			PubDate:      nullTimePtr(pubDate),
 			DurationMs:   dur,
 			EnclosureURL: nullStringPtr(enc),

@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"sync"
@@ -49,6 +50,9 @@ func (e *Engine) Sync() core.SyncResult {
 
 	if e.auth == nil || !e.auth.Configured() {
 		return core.SyncResult{Status: core.SyncSkipped, Error: "supabase not configured"}
+	}
+	if _, err := e.auth.EnsureFresh(context.Background()); err != nil {
+		log.Printf("[WARNING] Sync token refresh failed: %v", err)
 	}
 	sess := e.auth.Session()
 	if sess == nil || sess.UserID == "" {
@@ -112,7 +116,7 @@ func (e *Engine) Sync() core.SyncResult {
 				return err
 			}
 			if e.merge != nil {
-				if err := e.merge.MergeSubscriptions(rows); err != nil {
+				if err := e.merge.MergeSubscriptions(rows, sess.UserID); err != nil {
 					result.FailedSteps = append(result.FailedSteps, "merge_subscriptions")
 				}
 			}
@@ -136,7 +140,7 @@ func (e *Engine) Sync() core.SyncResult {
 				return err
 			}
 			if e.merge != nil {
-				if err := e.merge.MergeFavorites(rows); err != nil {
+				if err := e.merge.MergeFavorites(rows, sess.UserID); err != nil {
 					result.FailedSteps = append(result.FailedSteps, "merge_favorites")
 				}
 			}
@@ -224,14 +228,9 @@ func (e *Engine) LastSyncTime() (*time.Time, error) {
 	return &t, nil
 }
 
-// ClearUserSyncState clears tombstones/meta and optionally the local user library.
+// ClearUserSyncState clears that user's tombstones and sync cursor (logout).
+// It does not wipe the local library; account switch uses ClearUserLibraryState.
 func (e *Engine) ClearUserSyncState(userID string) error {
-	if e.lib != nil {
-		if err := e.lib.ClearUserState(); err != nil {
-			return err
-		}
-		return nil
-	}
 	if e.store == nil || userID == "" {
 		return nil
 	}
@@ -239,6 +238,14 @@ func (e *Engine) ClearUserSyncState(userID string) error {
 		return err
 	}
 	return e.store.ClearMetaForUser(userID)
+}
+
+// ClearUserLibraryState wipes local user-scoped library rows (account switch).
+func (e *Engine) ClearUserLibraryState() error {
+	if e.lib == nil {
+		return nil
+	}
+	return e.lib.ClearUserState()
 }
 
 // RecordFavoriteTombstone records a local favorite delete for push.

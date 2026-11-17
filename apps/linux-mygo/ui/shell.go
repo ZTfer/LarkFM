@@ -716,7 +716,7 @@ func (s *Shell) queuePane(c *ui.Context, t *ui.Theme) {
 				}
 			}
 			if ui.Button(c, "移除").Clicked() {
-				_ = repo.Remove(item.FeedKey, item.EpisodeKey)
+				_ = s.services.RemoveFromQueue(item.FeedKey, item.EpisodeKey)
 			}
 		})
 	}
@@ -746,7 +746,7 @@ func (s *Shell) favoritesPane(c *ui.Context, t *ui.Theme) {
 				s.playFavorite(item)
 			}
 			if ui.Button(c, "取消收藏").Clicked() {
-				_ = repo.RemoveFavorite(item.FeedKey, item.EpisodeKey)
+				_ = s.services.RemoveFavorite(item.FeedKey, item.EpisodeKey)
 			}
 		})
 	}
@@ -898,7 +898,8 @@ func (s *Shell) bindNowPlayingOnce() {
 			}
 		case mygo.MediaNext:
 			if q := s.services.Queue(); q != nil {
-				if next, err := q.DequeueFront(); err == nil && next != nil {
+				if next, err := q.PeekFront(); err == nil && next != nil {
+					_ = s.services.RemoveFromQueue(next.FeedKey, next.EpisodeKey)
 					if id, ok := next.PlaybackIdentity(); ok {
 						s.playIdentity(id)
 					}

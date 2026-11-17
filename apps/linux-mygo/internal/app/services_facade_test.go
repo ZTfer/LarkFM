@@ -194,7 +194,6 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Refresh/cancel before SignOut: logout clears user-scoped library state.
 	if err := s.RefreshFeed(ctx, snap.FeedKey); err != nil {
 		t.Fatal(err)
 	}
@@ -209,21 +208,26 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteFeed(snap2.FeedKey); err != nil {
-		t.Fatal(err)
-	}
-	if s.SubscriptionCount() != 0 {
-		t.Fatalf("after delete count %d", s.SubscriptionCount())
-	}
 	if err := s.ClearHistory(); err != nil {
 		t.Fatal(err)
 	}
 
+	// Logout keeps the local library (native-v1); only session/sync meta clear.
+	beforeOut := s.SubscriptionCount()
 	if err := s.SignOut(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if s.AuthSession() != nil {
 		t.Fatal("session should clear")
+	}
+	if s.SubscriptionCount() != beforeOut {
+		t.Fatalf("logout must not wipe library: before=%d after=%d", beforeOut, s.SubscriptionCount())
+	}
+	if err := s.DeleteFeed(snap2.FeedKey); err != nil {
+		t.Fatal(err)
+	}
+	if s.SubscriptionCount() != 0 {
+		t.Fatalf("after delete count %d", s.SubscriptionCount())
 	}
 	if redraws == 0 {
 		t.Fatal("expected redraw notifications")

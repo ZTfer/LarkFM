@@ -37,6 +37,7 @@ ON CONFLICT(composite_key) DO UPDATE SET
 	last_played_at = excluded.last_played_at,
 	title = excluded.title,
 	enclosure_url = excluded.enclosure_url
+WHERE excluded.last_played_at >= episode_states.last_played_at
 `, snapshot.CompositeKey(), snapshot.FeedKey.Raw, snapshot.EpisodeKey.Raw, string(snapshot.EpisodeKey.Source),
 		pos, dur, completed, snapshot.LastPlayedAt.UTC().Format(time.RFC3339Nano),
 		snapshot.Title, nullString(snapshot.EnclosureURL))

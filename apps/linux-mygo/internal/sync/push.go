@@ -150,8 +150,10 @@ func (e *Engine) pushEpisodes() error {
 			return err
 		}
 		for _, ep := range eps {
-			// Need guid for conflict key — derive from episode key material when missing.
-			guid := ep.EpisodeKey.Raw
+			guid := ep.CloudGUID()
+			if guid == "" {
+				continue
+			}
 			row := map[string]any{
 				"title":      ep.Title,
 				"guid":       guid,
@@ -176,10 +178,12 @@ func (e *Engine) pushEpisodes() error {
 				}
 			}
 			rows = append(rows, row)
+			guidCopy := guid
 			locals = append(locals, core.CatalogEpisode{
 				FeedKey:      ep.FeedKey,
 				EpisodeKey:   ep.EpisodeKey,
 				Title:        ep.Title,
+				GUID:         &guidCopy,
 				EnclosureURL: ep.EnclosureURL,
 			})
 		}
@@ -196,7 +200,11 @@ func (e *Engine) pushEpisodes() error {
 			continue
 		}
 		for _, local := range locals {
-			if local.EpisodeKey.Raw == guid {
+			localGUID := ""
+			if local.GUID != nil {
+				localGUID = *local.GUID
+			}
+			if localGUID == guid {
 				_ = e.store.UpsertEpisodeMap(core.CloudEpisodeMap{
 					FeedKey:        local.FeedKey,
 					EpisodeKey:     local.EpisodeKey,
@@ -214,6 +222,7 @@ func (e *Engine) pushSubscriptions(userID string) error {
 		return err
 	}
 	if e.lib == nil {
+		_ = e.store.SetMeta(userID, core.SyncMetaPushedSubs, "")
 		return e.remote.UpsertSubscriptions(nil)
 	}
 	subs, err := e.lib.ListSubscriptions(false)
@@ -221,6 +230,7 @@ func (e *Engine) pushSubscriptions(userID string) error {
 		return err
 	}
 	var rows []map[string]any
+	var pushedIDs []string
 	for _, sub := range subs {
 		pm, _ := e.store.FetchPodcastMapByFeed(sub.FeedKey)
 		if pm == nil || pm.CloudPodcastID == "" {
@@ -233,8 +243,23 @@ func (e *Engine) pushSubscriptions(userID string) error {
 		rows = append(rows, map[string]any{
 			"podcast_id": podcastID,
 		})
+		pushedIDs = append(pushedIDs, pm.CloudPodcastID)
 	}
-	return e.remote.UpsertSubscriptions(rows)
+	if err := e.remote.UpsertSubscriptions(rows); err != nil {
+		return err
+	}
+	return e.store.SetMeta(userID, core.SyncMetaPushedSubs, joinCSV(pushedIDs))
+}
+
+func joinCSV(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	out := ids[0]
+	for i := 1; i < len(ids); i++ {
+		out += "," + ids[i]
+	}
+	return out
 }
 
 func (e *Engine) pushPlaybackHistory() error {

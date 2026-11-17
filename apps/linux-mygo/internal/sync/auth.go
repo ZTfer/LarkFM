@@ -30,6 +30,8 @@ type AuthClient interface {
 	SignUpEmail(ctx context.Context, email, password string) (*Session, error)
 	SignOut(ctx context.Context) error
 	Restore() (*Session, error)
+	// EnsureFresh refreshes the access token when it is near expiry.
+	EnsureFresh(ctx context.Context) (*Session, error)
 }
 
 // SessionStore persists session tokens securely enough for desktop MVP.
@@ -94,6 +96,9 @@ type HTTPAuth struct {
 	sess   *Session
 }
 
+// refreshSkew refreshes tokens this early before ExpiresAt.
+const refreshSkew = 2 * time.Minute
+
 // NewHTTPAuth builds an auth client. When not configured, methods no-op / skip.
 func NewHTTPAuth(cfg Config, store SessionStore) *HTTPAuth {
 	return &HTTPAuth{
@@ -139,12 +144,78 @@ func (a *HTTPAuth) SignUpEmail(ctx context.Context, email, password string) (*Se
 
 func (a *HTTPAuth) SignOut(ctx context.Context) error {
 	a.mu.Lock()
+	sess := a.sess
 	a.sess = nil
 	a.mu.Unlock()
+	if sess != nil && sess.AccessToken != "" && a.Configured() {
+		_ = a.revokeRemote(ctx, sess.AccessToken)
+	}
 	if a.store != nil {
 		return a.store.Clear()
 	}
 	return nil
+}
+
+func (a *HTTPAuth) EnsureFresh(ctx context.Context) (*Session, error) {
+	a.mu.Lock()
+	sess := a.sess
+	a.mu.Unlock()
+	if sess == nil {
+		return nil, nil
+	}
+	if time.Until(sess.ExpiresAt) > refreshSkew {
+		cp := *sess
+		return &cp, nil
+	}
+	if sess.RefreshToken == "" {
+		cp := *sess
+		return &cp, nil
+	}
+	return a.refreshGrant(ctx, sess.RefreshToken)
+}
+
+func (a *HTTPAuth) revokeRemote(ctx context.Context, accessToken string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, stringsTrimSlash(a.cfg.URL)+"/auth/v1/logout", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("apikey", a.cfg.AnonKey)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("logout HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (a *HTTPAuth) refreshGrant(ctx context.Context, refreshToken string) (*Session, error) {
+	if !a.Configured() {
+		return nil, fmt.Errorf("supabase not configured")
+	}
+	body, _ := json.Marshal(map[string]string{"refresh_token": refreshToken})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, stringsTrimSlash(a.cfg.URL)+"/auth/v1/token?grant_type=refresh_token", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apikey", a.cfg.AnonKey)
+	req.Header.Set("Authorization", "Bearer "+a.cfg.AnonKey)
+
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("refresh HTTP %d: %s", resp.StatusCode, string(data))
+	}
+	return a.applyTokenResponse(data, "")
 }
 
 func (a *HTTPAuth) passwordGrant(ctx context.Context, path, email, password string) (*Session, error) {
@@ -169,6 +240,10 @@ func (a *HTTPAuth) passwordGrant(ctx context.Context, path, email, password stri
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("auth HTTP %d: %s", resp.StatusCode, string(data))
 	}
+	return a.applyTokenResponse(data, email)
+}
+
+func (a *HTTPAuth) applyTokenResponse(data []byte, fallbackEmail string) (*Session, error) {
 	var raw struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
@@ -181,23 +256,37 @@ func (a *HTTPAuth) passwordGrant(ctx context.Context, path, email, password stri
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, err
 	}
+	expiresIn := raw.ExpiresIn
+	if expiresIn <= 0 {
+		expiresIn = 3600
+	}
 	sess := &Session{
 		UserID:       raw.User.ID,
 		Email:        raw.User.Email,
 		AccessToken:  raw.AccessToken,
 		RefreshToken: raw.RefreshToken,
-		ExpiresAt:    time.Now().UTC().Add(time.Duration(raw.ExpiresIn) * time.Second),
+		ExpiresAt:    time.Now().UTC().Add(time.Duration(expiresIn) * time.Second),
 	}
 	if sess.Email == "" {
-		sess.Email = email
+		sess.Email = fallbackEmail
 	}
 	a.mu.Lock()
+	if sess.UserID == "" && a.sess != nil {
+		sess.UserID = a.sess.UserID
+	}
+	if sess.Email == "" && a.sess != nil {
+		sess.Email = a.sess.Email
+	}
+	if sess.RefreshToken == "" && a.sess != nil {
+		sess.RefreshToken = a.sess.RefreshToken
+	}
 	a.sess = sess
 	a.mu.Unlock()
 	if a.store != nil {
 		_ = a.store.Save(*sess)
 	}
-	return sess, nil
+	cp := *sess
+	return &cp, nil
 }
 
 func stringsTrimSlash(s string) string {
@@ -209,8 +298,9 @@ func stringsTrimSlash(s string) string {
 
 // FakeAuth is an in-memory auth client for tests.
 type FakeAuth struct {
-	mu   sync.Mutex
-	sess *Session
+	mu     sync.Mutex
+	sess   *Session
+	UserID string // optional override for account-switch tests
 }
 
 func (f *FakeAuth) Configured() bool { return true }
@@ -228,7 +318,17 @@ func (f *FakeAuth) Session() *Session {
 func (f *FakeAuth) SignInEmail(_ context.Context, email, _ string) (*Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.sess = &Session{UserID: "user-1", Email: email, AccessToken: "tok"}
+	uid := f.UserID
+	if uid == "" {
+		uid = "user-1"
+	}
+	f.sess = &Session{
+		UserID:       uid,
+		Email:        email,
+		AccessToken:  "tok",
+		RefreshToken: "ref",
+		ExpiresAt:    time.Now().UTC().Add(time.Hour),
+	}
 	cp := *f.sess
 	return &cp, nil
 }
@@ -245,6 +345,8 @@ func (f *FakeAuth) SignOut(context.Context) error {
 }
 
 func (f *FakeAuth) Restore() (*Session, error) { return f.Session(), nil }
+
+func (f *FakeAuth) EnsureFresh(context.Context) (*Session, error) { return f.Session(), nil }
 
 var _ AuthClient = (*HTTPAuth)(nil)
 var _ AuthClient = (*FakeAuth)(nil)

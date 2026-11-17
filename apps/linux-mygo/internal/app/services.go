@@ -369,7 +369,8 @@ func (s *Services) wireSyncLocked(store *persistence.Store) {
 	})
 	s.syncEngine = eng
 	s.syncSched = sched
-	if auth.Session() != nil {
+	if sess := auth.Session(); sess != nil {
+		_ = s.prepareAccountLocked(sess.UserID)
 		sched.StartPeriodic()
 	}
 }
@@ -431,16 +432,23 @@ func (s *Services) RefreshFeed(ctx context.Context, feedKey core.FeedKey) error 
 	return nil
 }
 
-// CancelFeed cancels a subscription (keeps catalog rows).
+// CancelFeed cancels a subscription (keeps catalog rows) and records a sync tombstone.
 func (s *Services) CancelFeed(feedKey core.FeedKey) error {
 	s.mu.Lock()
 	repo := s.subs
+	eng := s.syncEngine
 	s.mu.Unlock()
 	if repo == nil {
 		return fmt.Errorf("library not ready")
 	}
+	if eng != nil {
+		_ = eng.RecordTombstoneIfMapped(core.TombstoneSubscription, feedKey, core.EpisodeKey{})
+	}
 	_, err := repo.CancelSubscription(feedKey)
 	s.refreshCounts()
+	if err == nil {
+		s.requestSyncDebounced()
+	}
 	return err
 }
 
@@ -449,9 +457,13 @@ func (s *Services) DeleteFeed(feedKey core.FeedKey) error {
 	s.mu.Lock()
 	repo := s.subs
 	coord := s.downloads
+	eng := s.syncEngine
 	s.mu.Unlock()
 	if repo == nil {
 		return fmt.Errorf("library not ready")
+	}
+	if eng != nil {
+		_ = eng.RecordTombstoneIfMapped(core.TombstoneSubscription, feedKey, core.EpisodeKey{})
 	}
 	if coord != nil {
 		coord.RemoveFeedFiles(feedKey)
@@ -461,6 +473,9 @@ func (s *Services) DeleteFeed(feedKey core.FeedKey) error {
 		_ = coord.ReloadSnapshots()
 	}
 	s.refreshCounts()
+	if err == nil {
+		s.requestSyncDebounced()
+	}
 	return err
 }
 
@@ -650,7 +665,14 @@ func (s *Services) SignInEmail(ctx context.Context, email, password string) erro
 	if auth == nil {
 		return fmt.Errorf("auth not ready")
 	}
-	if _, err := auth.SignInEmail(ctx, email, password); err != nil {
+	if sched != nil {
+		sched.StopPeriodic()
+	}
+	sess, err := auth.SignInEmail(ctx, email, password)
+	if err != nil {
+		return err
+	}
+	if err := s.prepareAccount(sess.UserID); err != nil {
 		return err
 	}
 	if sched != nil {
@@ -669,7 +691,14 @@ func (s *Services) SignUpEmail(ctx context.Context, email, password string) erro
 	if auth == nil {
 		return fmt.Errorf("auth not ready")
 	}
-	if _, err := auth.SignUpEmail(ctx, email, password); err != nil {
+	if sched != nil {
+		sched.StopPeriodic()
+	}
+	sess, err := auth.SignUpEmail(ctx, email, password)
+	if err != nil {
+		return err
+	}
+	if err := s.prepareAccount(sess.UserID); err != nil {
 		return err
 	}
 	if sched != nil {
@@ -679,7 +708,8 @@ func (s *Services) SignUpEmail(ctx context.Context, email, password string) erro
 	return nil
 }
 
-// SignOut stops sync and clears the session.
+// SignOut stops sync and clears session + that user's sync cursor/tombstones.
+// Local library content is retained (native-v1 logout); account switch clears it.
 func (s *Services) SignOut(ctx context.Context) error {
 	s.mu.Lock()
 	auth := s.auth
@@ -700,6 +730,42 @@ func (s *Services) SignOut(ctx context.Context) error {
 		_ = eng.ClearUserSyncState(userID)
 	}
 	s.notify()
+	return nil
+}
+
+// prepareAccount detects account switch and updates the last-user marker.
+func (s *Services) prepareAccount(userID string) error {
+	s.mu.Lock()
+	err := s.prepareAccountLocked(userID)
+	s.mu.Unlock()
+	return err
+}
+
+// prepareAccountLocked is used when s.mu is already held (e.g. wireSyncLocked).
+func (s *Services) prepareAccountLocked(userID string) error {
+	if userID == "" {
+		return nil
+	}
+	prev := ""
+	if s.settings != nil {
+		if v, ok, err := s.settings.Get(core.SettingLastUserID); err == nil && ok {
+			prev = v
+		}
+	}
+	if prev != "" && prev != userID && s.syncEngine != nil {
+		if err := s.syncEngine.ClearUserLibraryState(); err != nil {
+			return err
+		}
+		_ = s.syncEngine.ClearUserSyncState(prev)
+		if s.subs != nil {
+			if list, err := s.subs.ListSubscriptions(true); err == nil {
+				s.subCount = len(list)
+			}
+		}
+	}
+	if s.settings != nil {
+		return s.settings.Set(core.SettingLastUserID, userID)
+	}
 	return nil
 }
 
@@ -778,24 +844,16 @@ func (s *Services) notify() {
 // Close releases the store (tests / process exit).
 func (s *Services) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.stopRefreshTickerLocked()
-	if s.syncSched != nil {
-		s.syncSched.StopPeriodic()
-		s.syncSched = nil
-	}
+	sched := s.syncSched
+	s.syncSched = nil
 	s.syncEngine = nil
-	if s.playback != nil {
-		_ = s.playback.Close()
-		s.playback = nil
-	}
+	playbackCtrl := s.playback
+	s.playback = nil
 	s.downloads = nil
 	s.cleanup = nil
 	s.searcher = nil
-	if s.store == nil {
-		return nil
-	}
-	err := s.store.Close()
+	store := s.store
 	s.store = nil
 	s.subs = nil
 	s.queue = nil
@@ -806,7 +864,19 @@ func (s *Services) Close() error {
 	s.refresh = nil
 	s.subCount = 0
 	s.phase = PhaseIdle
-	return err
+	s.mu.Unlock()
+
+	// Stop sync outside the Services mutex: onDone callbacks also take that lock.
+	if sched != nil {
+		sched.StopPeriodic()
+	}
+	if playbackCtrl != nil {
+		_ = playbackCtrl.Close()
+	}
+	if store == nil {
+		return nil
+	}
+	return store.Close()
 }
 
 // Queue returns the queue repository when ready.
@@ -1073,6 +1143,44 @@ func (s *Services) AddToEnd(ep core.EpisodeSnapshot) (core.QueueInsertResult, er
 		return "", fmt.Errorf("library not ready")
 	}
 	return queue.AddToEnd(queueEntryFromEpisode(ep))
+}
+
+// RemoveFromQueue removes a queue entry and records a sync tombstone when mapped.
+func (s *Services) RemoveFromQueue(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
+	s.mu.Lock()
+	queue := s.queue
+	eng := s.syncEngine
+	s.mu.Unlock()
+	if queue == nil {
+		return fmt.Errorf("library not ready")
+	}
+	if eng != nil {
+		_ = eng.RecordTombstoneIfMapped(core.TombstoneQueue, feedKey, episodeKey)
+	}
+	if err := queue.Remove(feedKey, episodeKey); err != nil {
+		return err
+	}
+	s.requestSyncDebounced()
+	return nil
+}
+
+// RemoveFavorite removes a favorite and records a sync tombstone when mapped.
+func (s *Services) RemoveFavorite(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
+	s.mu.Lock()
+	favs := s.favs
+	eng := s.syncEngine
+	s.mu.Unlock()
+	if favs == nil {
+		return fmt.Errorf("library not ready")
+	}
+	if eng != nil {
+		_ = eng.RecordTombstoneIfMapped(core.TombstoneFavorite, feedKey, episodeKey)
+	}
+	if err := favs.RemoveFavorite(feedKey, episodeKey); err != nil {
+		return err
+	}
+	s.requestSyncDebounced()
+	return nil
 }
 
 // ToggleFavorite adds or removes a favorite for the episode.

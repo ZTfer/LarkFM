@@ -60,13 +60,20 @@ type macKeyring struct{}
 
 func (m *macKeyring) Set(account, secret string) error {
 	_ = m.Delete(account)
-	out, err := runCombined("security", []string{
-		"add-generic-password", "-a", account, "-s", keyringService, "-w", secret, "-U",
-	}, "")
+	// Pass the secret via stdin to `security -i` so it never appears in argv.
+	script := fmt.Sprintf(
+		"add-generic-password -a %s -s %s -w %s -U\n",
+		shellQuote(account), shellQuote(keyringService), shellQuote(secret),
+	)
+	out, err := runCombined("security", []string{"-i"}, script)
 	if err != nil {
 		return fmt.Errorf("keychain set: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func (m *macKeyring) Get(account string) (string, error) {

@@ -20,6 +20,7 @@ type Scheduler struct {
 	ticker   *time.Ticker
 	debounce *time.Timer
 	onDone   func(core.SyncResult)
+	inflight sync.WaitGroup
 }
 
 // NewScheduler wraps an engine.
@@ -39,28 +40,34 @@ func (s *Scheduler) StartPeriodic() {
 	s.mu.Lock()
 	s.stopPeriodicLocked()
 	stop := make(chan struct{})
+	ticker := time.NewTicker(PeriodicInterval)
 	s.stop = stop
-	s.ticker = time.NewTicker(PeriodicInterval)
+	s.ticker = ticker
+	s.inflight.Add(1)
 	s.mu.Unlock()
 
-	go s.runOnce()
+	go func() {
+		defer s.inflight.Done()
+		s.runOnceBody()
+	}()
 	go func() {
 		for {
 			select {
 			case <-stop:
 				return
-			case <-s.ticker.C:
+			case <-ticker.C:
 				s.runOnce()
 			}
 		}
 	}()
 }
 
-// StopPeriodic stops the timer and debounce.
+// StopPeriodic stops the timer/debounce and waits for in-flight syncs.
 func (s *Scheduler) StopPeriodic() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.stopPeriodicLocked()
+	s.mu.Unlock()
+	s.inflight.Wait()
 }
 
 func (s *Scheduler) stopPeriodicLocked() {
@@ -73,7 +80,10 @@ func (s *Scheduler) stopPeriodicLocked() {
 		s.ticker = nil
 	}
 	if s.debounce != nil {
-		s.debounce.Stop()
+		if s.debounce.Stop() {
+			// Timer was still pending; balance the Add from RequestSync.
+			s.inflight.Done()
+		}
 		s.debounce = nil
 	}
 }
@@ -88,14 +98,28 @@ func (s *Scheduler) RequestSync() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.debounce != nil {
-		s.debounce.Stop()
+		if s.debounce.Stop() {
+			s.inflight.Done()
+		}
+		s.debounce = nil
 	}
+	s.inflight.Add(1)
 	s.debounce = time.AfterFunc(DebounceInterval, func() {
-		s.runOnce()
+		defer s.inflight.Done()
+		s.mu.Lock()
+		s.debounce = nil
+		s.mu.Unlock()
+		s.runOnceBody()
 	})
 }
 
 func (s *Scheduler) runOnce() core.SyncResult {
+	s.inflight.Add(1)
+	defer s.inflight.Done()
+	return s.runOnceBody()
+}
+
+func (s *Scheduler) runOnceBody() core.SyncResult {
 	if s.engine == nil {
 		return core.SyncResult{Status: core.SyncFailed, Error: "nil engine"}
 	}

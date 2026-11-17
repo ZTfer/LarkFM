@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**L6 联网**（L5 + Flutter 对齐的 Auth/同步引擎：邮箱登录、pull/push、墓碑、5 分钟周期与播放防抖；契约见 `packages/contracts/sync/native-v1`）。可在 macOS 上开发与开窗；实机 Supabase 联调与 deb/rpm 在具备凭据/Linux 构建机时验证。
+当前阶段：**L6 联网**（L5 + Flutter 对齐的 Auth/同步引擎：邮箱登录、pull/push、墓碑、token refresh、登出仅清 sync meta/墓碑、换号清用户态库、5 分钟周期与播放防抖；契约见 `packages/contracts/sync/native-v1`）。可在 macOS 上开发与开窗；实机 Supabase 联调与 deb/rpm 在具备凭据/Linux 构建机时验证。
 
 ## 工具链（已冻结）
 

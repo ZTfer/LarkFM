@@ -13,9 +13,9 @@ import (
 type MergeHook interface {
 	MergePodcasts(rows []map[string]any) error
 	MergeEpisodes(rows []map[string]any) error
-	MergeSubscriptions(rows []map[string]any) error
+	MergeSubscriptions(rows []map[string]any, userID string) error
 	MergePlaybackHistory(rows []map[string]any) error
-	MergeFavorites(rows []map[string]any) error
+	MergeFavorites(rows []map[string]any, userID string) error
 	MergeQueueItems(rows []map[string]any) error
 }
 
@@ -139,13 +139,19 @@ func (m *LibraryMerge) MergeEpisodes(rows []map[string]any) error {
 	return nil
 }
 
-func (m *LibraryMerge) MergeSubscriptions(rows []map[string]any) error {
+func (m *LibraryMerge) MergeSubscriptions(rows []map[string]any, userID string) error {
 	if m == nil || m.Lib == nil || m.Store == nil {
 		return nil
 	}
+	pending := pendingSet(m.Store, core.TombstoneSubscription, userID)
+	pulled := map[string]struct{}{}
 	for _, row := range rows {
 		podcastID := asString(row["podcast_id"])
 		if podcastID == "" {
+			continue
+		}
+		pulled[podcastID] = struct{}{}
+		if _, skip := pending[podcastID]; skip {
 			continue
 		}
 		pm, err := m.Store.FetchPodcastMapByCloudID(podcastID)
@@ -154,6 +160,27 @@ func (m *LibraryMerge) MergeSubscriptions(rows []map[string]any) error {
 		}
 		if err := m.Lib.EnsureActiveSubscription(pm.FeedKey); err != nil {
 			log.Printf("[SYNC] merge subscription failed: %v", err)
+		}
+	}
+	// Unsubscribe locals previously pushed but absent from the full pull.
+	if raw, ok, err := m.Store.GetMeta(userID, core.SyncMetaPushedSubs); err == nil && ok && raw != "" {
+		for _, id := range splitCSV(raw) {
+			if id == "" {
+				continue
+			}
+			if _, still := pulled[id]; still {
+				continue
+			}
+			if _, skip := pending[id]; skip {
+				continue
+			}
+			pm, err := m.Store.FetchPodcastMapByCloudID(id)
+			if err != nil || pm == nil {
+				continue
+			}
+			if err := m.Lib.CancelSubscription(pm.FeedKey); err != nil {
+				log.Printf("[SYNC] merge unsubscribe failed: %v", err)
+			}
 		}
 	}
 	return nil
@@ -170,7 +197,6 @@ func (m *LibraryMerge) MergePlaybackHistory(rows []map[string]any) error {
 		}
 		em, err := m.Store.FetchEpisodeMapByCloudID(epCloud)
 		if err != nil || em == nil {
-			// Fallback: resolve via guid if map missing.
 			continue
 		}
 		pos := asInt(row["last_played_position_ms"])
@@ -178,6 +204,11 @@ func (m *LibraryMerge) MergePlaybackHistory(rows []map[string]any) error {
 		if playedAt == nil {
 			now := time.Now().UTC()
 			playedAt = &now
+		}
+		if local, err := m.Lib.FetchEpisodeState(em.FeedKey, em.EpisodeKey); err == nil && local != nil {
+			if !playedAt.After(local.LastPlayedAt) {
+				continue
+			}
 		}
 		title := asString(row["title"])
 		_ = m.Lib.UpsertProgress(core.EpisodeStateSnapshot{
@@ -198,25 +229,53 @@ func (m *LibraryMerge) MergePlaybackHistory(rows []map[string]any) error {
 	return nil
 }
 
-func (m *LibraryMerge) MergeFavorites(rows []map[string]any) error {
+func (m *LibraryMerge) MergeFavorites(rows []map[string]any, userID string) error {
 	if m == nil || m.Lib == nil || m.Store == nil {
 		return nil
 	}
+	pending := pendingSet(m.Store, core.TombstoneFavorite, userID)
+	cloudEpisodeIDs := map[string]struct{}{}
 	for _, row := range rows {
 		epCloud := asString(row["episode_id"])
 		if epCloud == "" {
+			continue
+		}
+		cloudEpisodeIDs[epCloud] = struct{}{}
+		if _, skip := pending[epCloud]; skip {
 			continue
 		}
 		em, err := m.Store.FetchEpisodeMapByCloudID(epCloud)
 		if err != nil || em == nil {
 			continue
 		}
+		title := asString(row["episode_guid"])
+		if title == "" {
+			title = epCloud
+		}
 		_ = m.Lib.AddFavorite(core.FavoriteSnapshot{
 			FeedKey:     em.FeedKey,
 			EpisodeKey:  em.EpisodeKey,
-			Title:       asString(row["episode_guid"]),
+			Title:       title,
 			FavoritedAt: time.Now().UTC(),
 		})
+	}
+	// Mirror-delete: mapped local favorites absent from the full cloud list.
+	favs, err := m.Lib.ListFavorites()
+	if err != nil {
+		return err
+	}
+	for _, f := range favs {
+		em, err := m.Store.FetchEpisodeMapByComposite(f.CompositeKey())
+		if err != nil || em == nil || em.CloudEpisodeID == "" {
+			continue
+		}
+		if _, keep := cloudEpisodeIDs[em.CloudEpisodeID]; keep {
+			continue
+		}
+		if _, skip := pending[em.CloudEpisodeID]; skip {
+			continue
+		}
+		_ = m.Lib.RemoveFavorite(f.FeedKey, f.EpisodeKey)
 	}
 	return nil
 }
@@ -347,4 +406,37 @@ func parseAnyTime(v any) *time.Time {
 		return &t
 	}
 	return nil
+}
+
+func pendingSet(store core.SyncStore, kind, userID string) map[string]struct{} {
+	out := map[string]struct{}{}
+	if store == nil || userID == "" {
+		return out
+	}
+	ids, err := store.PendingTombstones(kind, userID)
+	if err != nil {
+		return out
+	}
+	for _, id := range ids {
+		out[id] = struct{}{}
+	}
+	return out
+}
+
+func splitCSV(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	parts := make([]string, 0)
+	start := 0
+	for i := 0; i <= len(raw); i++ {
+		if i == len(raw) || raw[i] == ',' {
+			part := raw[start:i]
+			if part != "" {
+				parts = append(parts, part)
+			}
+			start = i + 1
+		}
+	}
+	return parts
 }

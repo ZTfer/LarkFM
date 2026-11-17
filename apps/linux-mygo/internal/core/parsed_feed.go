@@ -32,10 +32,32 @@ type EpisodeSnapshot struct {
 	FeedKey      FeedKey
 	EpisodeKey   EpisodeKey
 	Title        string
+	GUID         *string
+	Link         *string
 	PubDate      *time.Time
 	DurationMs   *int
 	EnclosureURL *string
 	Summary      *string
+}
+
+// CloudGUID returns the RSS/cloud conflict guid (never the hashed EpisodeKey).
+func (e EpisodeSnapshot) CloudGUID() string {
+	if g := e.GUID; g != nil {
+		if trimmed := *g; trimmed != "" {
+			return trimmed
+		}
+	}
+	if e.EpisodeKey.Source == IdentityGUID {
+		// Legacy rows may lack a guid column; refuse to treat the hash as cloud guid.
+		return ""
+	}
+	if l := e.Link; l != nil && *l != "" {
+		return *l
+	}
+	if e.EnclosureURL != nil && *e.EnclosureURL != "" {
+		return *e.EnclosureURL
+	}
+	return ""
 }
 
 // FeedPreview is the add-flow result before confirm (no subscription write).

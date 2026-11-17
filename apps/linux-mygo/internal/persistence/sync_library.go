@@ -51,6 +51,11 @@ ON CONFLICT(feed_key) DO UPDATE SET status = 'active', last_refresh_error = NULL
 	return err
 }
 
+func (l *SyncLibrary) CancelSubscription(feedKey core.FeedKey) error {
+	_, err := l.store.Subscriptions().CancelSubscription(feedKey)
+	return err
+}
+
 func (l *SyncLibrary) UpsertEpisode(ep core.CatalogEpisode) error {
 	_, err := l.store.db.Exec(`
 INSERT INTO episodes(
@@ -120,6 +125,10 @@ FROM episode_states ORDER BY last_played_at DESC
 	return out, rows.Err()
 }
 
+func (l *SyncLibrary) FetchEpisodeState(feedKey core.FeedKey, episodeKey core.EpisodeKey) (*core.EpisodeStateSnapshot, error) {
+	return l.store.EpisodeStates().FetchState(feedKey, episodeKey)
+}
+
 func (l *SyncLibrary) UpsertProgress(snap core.EpisodeStateSnapshot) error {
 	return l.store.EpisodeStates().UpsertProgress(snap)
 }
@@ -130,6 +139,10 @@ func (l *SyncLibrary) ListFavorites() ([]core.FavoriteSnapshot, error) {
 
 func (l *SyncLibrary) AddFavorite(item core.FavoriteSnapshot) error {
 	return l.store.Favorites().AddFavorite(item)
+}
+
+func (l *SyncLibrary) RemoveFavorite(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
+	return l.store.Favorites().RemoveFavorite(feedKey, episodeKey)
 }
 
 func (l *SyncLibrary) ListQueue() ([]core.QueueEntrySnapshot, error) {

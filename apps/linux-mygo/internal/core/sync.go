@@ -9,6 +9,7 @@ const (
 	TombstoneQueue        = "queue"
 	SyncMetaLastSync      = "last_sync_timestamp"
 	SyncMetaPushedSubs    = "pushed_subscription_ids"
+	SettingLastUserID     = "last_sync_user_id"
 )
 
 // SyncResultStatus mirrors Flutter SyncResultStatus.
@@ -81,14 +82,17 @@ type SyncLibrary interface {
 	ListSubscriptions(includingCancelled bool) ([]SubscriptionSnapshot, error)
 	EnsureFeed(canonicalURL, title string, author, summary, artwork *string) (FeedKey, error)
 	EnsureActiveSubscription(feedKey FeedKey) error
+	CancelSubscription(feedKey FeedKey) error
 	UpsertEpisode(ep CatalogEpisode) error
 	ListEpisodes(feedKey FeedKey, limit, offset int) ([]EpisodeSnapshot, error)
 
 	ListEpisodeStates() ([]EpisodeStateSnapshot, error)
+	FetchEpisodeState(feedKey FeedKey, episodeKey EpisodeKey) (*EpisodeStateSnapshot, error)
 	UpsertProgress(snap EpisodeStateSnapshot) error
 
 	ListFavorites() ([]FavoriteSnapshot, error)
 	AddFavorite(item FavoriteSnapshot) error
+	RemoveFavorite(feedKey FeedKey, episodeKey EpisodeKey) error
 
 	ListQueue() ([]QueueEntrySnapshot, error)
 	ReplaceQueue(items []QueueEntrySnapshot) error
