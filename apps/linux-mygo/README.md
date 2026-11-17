@@ -58,7 +58,7 @@ apps/linux-mygo/
 | 凭证 | OS keyring（macOS Keychain / Linux secret-tool；文件 0600 回退） | Auth 会话不进 SQLite |
 | 播放 | MyGo `audio`（mp3/vorbis/aac/mp4/flac） | 边下边播 + 异步 Load/OnEnd + 队列预取 + 播放缓存；托盘/单实例；离线文件优先 LocalPath |
 | 下载 | `internal/downloads` | 并发 2；`sha256(feed|episode).audio`；刷新差集自动下载；清理保护当前播放 |
-| 同步 | GoTrue HTTP + PostgREST 占位 / MockRemote | 行为对齐 Flutter SyncService；契约 `sync/native-v1` |
+| 同步 | GoTrue HTTP + PostgREST + LibraryMerge | 六表 pull/push；登出清用户态；契约 `sync/native-v1` |
 | 契约 | `packages/contracts/**/native-v1` | 与 Apple 同一组夹具 |
 
 ## 播放栈参考（MyGo）

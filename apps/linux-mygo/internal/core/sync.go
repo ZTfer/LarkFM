@@ -58,6 +58,50 @@ func (m CloudEpisodeMap) CompositeKey() string {
 	return m.FeedKey.Raw + "|" + m.EpisodeKey.Raw
 }
 
+// CatalogEpisode is episode catalog material for sync merge.
+type CatalogEpisode struct {
+	FeedKey      FeedKey
+	EpisodeKey   EpisodeKey
+	Title        string
+	GUID         *string
+	Link         *string
+	EnclosureURL *string
+	PubDate      *time.Time
+	DurationMs   *int
+	Summary      *string
+	Author       *string
+}
+
+func (e CatalogEpisode) CompositeKey() string {
+	return e.FeedKey.Raw + "|" + e.EpisodeKey.Raw
+}
+
+// SyncLibrary is the local read/write surface used by sync merge and push.
+type SyncLibrary interface {
+	ListSubscriptions(includingCancelled bool) ([]SubscriptionSnapshot, error)
+	EnsureFeed(canonicalURL, title string, author, summary, artwork *string) (FeedKey, error)
+	EnsureActiveSubscription(feedKey FeedKey) error
+	UpsertEpisode(ep CatalogEpisode) error
+	ListEpisodes(feedKey FeedKey, limit, offset int) ([]EpisodeSnapshot, error)
+
+	ListEpisodeStates() ([]EpisodeStateSnapshot, error)
+	UpsertProgress(snap EpisodeStateSnapshot) error
+
+	ListFavorites() ([]FavoriteSnapshot, error)
+	AddFavorite(item FavoriteSnapshot) error
+
+	ListQueue() ([]QueueEntrySnapshot, error)
+	ReplaceQueue(items []QueueEntrySnapshot) error
+
+	UpsertHistory(item ListeningHistorySnapshot) error
+	ClearUserState() error
+}
+
+// SyntheticItunesID derives a stable PostgREST conflict key for RSS-only feeds.
+func SyntheticItunesID(feedKey FeedKey) string {
+	return "lfm:" + feedKey.Raw
+}
+
 // SyncStore persists cloud maps, tombstones and sync cursor.
 type SyncStore interface {
 	UpsertPodcastMap(m CloudPodcastMap) error

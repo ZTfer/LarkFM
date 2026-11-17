@@ -13,22 +13,23 @@ import (
 type Engine struct {
 	mu sync.Mutex
 
-	auth   AuthClient
-	remote Remote
-	store  core.SyncStore
-	merge  MergeHook
-
+	auth    AuthClient
+	remote  Remote
+	store   core.SyncStore
+	lib     Library
+	merge   MergeHook
 	syncing bool
 }
 
-// NewEngine builds a sync engine.
-func NewEngine(auth AuthClient, remote Remote, store core.SyncStore) *Engine {
-	return &Engine{
-		auth:   auth,
-		remote: remote,
-		store:  store,
-		merge:  &MapOnlyMerge{Store: store},
+// NewEngine builds a sync engine. lib may be nil for transport-only contract tests.
+func NewEngine(auth AuthClient, remote Remote, store core.SyncStore, lib Library) *Engine {
+	eng := &Engine{auth: auth, remote: remote, store: store, lib: lib}
+	if lib != nil {
+		eng.merge = &LibraryMerge{Store: store, Lib: lib}
+	} else {
+		eng.merge = &MapOnlyMerge{Store: store}
 	}
+	return eng
 }
 
 // Sync runs one cycle. Concurrent calls return skipped.
@@ -59,7 +60,7 @@ func (e *Engine) Sync() core.SyncResult {
 	}
 
 	log.Printf("🔄 [SYNC] Starting sync...")
-	result := core.SyncResult{Status: core.SyncSuccess, StepsExecuted: nil}
+	result := core.SyncResult{Status: core.SyncSuccess}
 	_ = e.remote.EnsureProfile(sess.UserID, sess.Email)
 
 	var since *time.Time
@@ -173,34 +174,12 @@ func (e *Engine) Sync() core.SyncResult {
 		name string
 		fn   func() error
 	}{
-		{"push_podcasts", func() error {
-			_, err := e.remote.UpsertPodcasts(nil)
-			return err
-		}},
-		{"push_episodes", func() error {
-			_, err := e.remote.UpsertEpisodes(nil)
-			return err
-		}},
-		{"push_subscriptions", func() error {
-			if err := e.pushDeletes(core.TombstoneSubscription, sess.UserID, e.remote.DeleteSubscription); err != nil {
-				return err
-			}
-			return e.remote.UpsertSubscriptions(nil)
-		}},
-		{"push_playback_history", func() error {
-			_, err := e.remote.UpsertPlaybackHistory(nil)
-			return err
-		}},
-		{"push_favorites", func() error {
-			return e.pushFavorites(sess.UserID)
-		}},
-		{"push_queue_items", func() error {
-			if err := e.pushDeletes(core.TombstoneQueue, sess.UserID, e.remote.DeleteQueueItem); err != nil {
-				return err
-			}
-			_, err := e.remote.UpsertQueueItems(nil)
-			return err
-		}},
+		{"push_podcasts", e.pushPodcasts},
+		{"push_episodes", e.pushEpisodes},
+		{"push_subscriptions", func() error { return e.pushSubscriptions(sess.UserID) }},
+		{"push_playback_history", e.pushPlaybackHistory},
+		{"push_favorites", func() error { return e.pushFavorites(sess.UserID) }},
+		{"push_queue_items", func() error { return e.pushQueueItems(sess.UserID) }},
 	}
 
 	for _, step := range pushSteps {
@@ -225,14 +204,6 @@ func (e *Engine) Sync() core.SyncResult {
 	return result
 }
 
-func (e *Engine) pushFavorites(userID string) error {
-	if err := e.pushDeletes(core.TombstoneFavorite, userID, e.remote.DeleteFavorite); err != nil {
-		return err
-	}
-	_, err := e.remote.UpsertFavorites(nil)
-	return err
-}
-
 // LastSyncTime returns the stored cursor for the current user.
 func (e *Engine) LastSyncTime() (*time.Time, error) {
 	sess := e.auth.Session()
@@ -253,8 +224,14 @@ func (e *Engine) LastSyncTime() (*time.Time, error) {
 	return &t, nil
 }
 
-// ClearUserSyncState clears tombstones and meta for a user (logout / switch).
+// ClearUserSyncState clears tombstones/meta and optionally the local user library.
 func (e *Engine) ClearUserSyncState(userID string) error {
+	if e.lib != nil {
+		if err := e.lib.ClearUserState(); err != nil {
+			return err
+		}
+		return nil
+	}
 	if e.store == nil || userID == "" {
 		return nil
 	}

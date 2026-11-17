@@ -339,13 +339,19 @@ func (s *Services) wireSyncLocked(store *persistence.Store) {
 		s.auth = auth
 	}
 	_, _ = auth.Restore()
-	// Production remote is optional until live credentials are present; mock-less
-	// engine still supports skip when unauthenticated / unconfigured.
 	var remote lfmsync.Remote
 	if auth.Configured() {
-		remote = &lfmsync.MockRemote{} // placeholder transport; live PostgREST client post-auth hardening
+		cfg := lfmsync.LoadConfigFromEnv()
+		remote = lfmsync.NewPostgRESTRemote(cfg, func() (string, string, bool) {
+			sess := auth.Session()
+			if sess == nil || sess.AccessToken == "" {
+				return "", "", false
+			}
+			return sess.AccessToken, sess.UserID, true
+		})
 	}
-	eng := lfmsync.NewEngine(auth, remote, store.Sync())
+	lib := persistence.NewSyncLibrary(store)
+	eng := lfmsync.NewEngine(auth, remote, store.Sync(), lib)
 	sched := lfmsync.NewScheduler(eng)
 	sched.SetOnDone(func(result core.SyncResult) {
 		s.mu.Lock()

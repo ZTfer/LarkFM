@@ -45,7 +45,7 @@ func newTestEngine(t *testing.T, remote *MockRemote) (*Engine, *FakeAuth, core.S
 	t.Cleanup(func() { _ = store.Close() })
 	auth := &FakeAuth{}
 	_, _ = auth.SignInEmail(nil, "a@b.c", "x")
-	eng := NewEngine(auth, remote, store.Sync())
+	eng := NewEngine(auth, remote, store.Sync(), nil)
 	return eng, auth, store.Sync()
 }
 
@@ -133,7 +133,7 @@ func TestSkippedWhenLoggedOut(t *testing.T) {
 	store, _ := persistence.OpenMemory()
 	defer store.Close()
 	auth := &FakeAuth{}
-	eng := NewEngine(auth, remote, store.Sync())
+	eng := NewEngine(auth, remote, store.Sync(), nil)
 	result := eng.Sync()
 	if result.Status != core.SyncSkipped {
 		t.Fatalf("%#v", result)
