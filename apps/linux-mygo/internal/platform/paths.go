@@ -19,27 +19,36 @@ const (
 // Other: OS user config dir / LarkFM
 // Override: LARKFM_DATA_DIR (tests / portable installs).
 func DataDir() (string, error) {
-	if override := os.Getenv("LARKFM_DATA_DIR"); override != "" {
+	return dataDir(runtime.GOOS, os.Getenv, os.UserHomeDir, os.UserConfigDir)
+}
+
+func dataDir(
+	goos string,
+	getenv func(string) string,
+	userHomeDir func() (string, error),
+	userConfigDir func() (string, error),
+) (string, error) {
+	if override := getenv("LARKFM_DATA_DIR"); override != "" {
 		return override, nil
 	}
-	switch runtime.GOOS {
+	switch goos {
 	case "linux":
-		if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+		if xdg := getenv("XDG_DATA_HOME"); xdg != "" {
 			return filepath.Join(xdg, appSupportName), nil
 		}
-		home, err := os.UserHomeDir()
+		home, err := userHomeDir()
 		if err != nil {
 			return "", err
 		}
 		return filepath.Join(home, ".local", "share", appSupportName), nil
 	case "darwin":
-		home, err := os.UserHomeDir()
+		home, err := userHomeDir()
 		if err != nil {
 			return "", err
 		}
 		return filepath.Join(home, "Library", "Application Support", appSupportName), nil
 	default:
-		base, err := os.UserConfigDir()
+		base, err := userConfigDir()
 		if err != nil {
 			return "", err
 		}

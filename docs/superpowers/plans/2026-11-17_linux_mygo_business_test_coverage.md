@@ -42,4 +42,10 @@ P1 → P2 → P3 → 跑交付门并回填覆盖率数字到本文件「结果�
 - `internal` 语句覆盖：**→ 70.3%**
 - 关键包约：`app` **84%**，`sync` **77%**，`feeds` **76%**，`downloads` **70%**，`core` **67%**，`playback` **61%**，`persistence` **63%**，`platform` **43%**；`ui` ~32%，`cmd` ~12%
 - 已补：HTTPAuth / FileSessionStore / KeyringSession(mem) / PostgREST httptest / Scheduler / tombstone / sleep_timer / Transport / cleanup scopes / Pause·Resume / sync_store·library / ListPlayedValidAssets / queue PlayNext / MarkRefreshFailure / Fetcher / MyGoEngine 生命周期 / SignUp·LastSync·refreshAll / UI panes / loadTrayIcon
-- **仍难单测（有意残留）**：macOS `security` / Linux `secret-tool` 真钥串（沙盒常拒）；`MyGoEngine.attachPlayerLocked`/`watchCacheLocked`（需可解码音频）；`cmd` 的 `mygo.App.Run` 全进程；UI 大量交互分支
+- **仍难单测（有意残留）**：真 OS 钥串进程（已用 fake exec 覆盖实现路径）；`MyGoEngine.watchCacheLocked` / 部分 progressive 边角；`cmd` 的 `mygo.App.Run`；UI 大量交互分支
+
+### 第三轮（抬高偏弱包，2026-11-17）
+- 交付门：`CGO_ENABLED=0 go test ./...` → **106 passed**，退出码 **0**；`go tool mygo vet .` → **0**
+- 偏弱包：`platform` 43%→**79%**，`playback` 61%→**72%**，`persistence` 63%→**77%**，`core` 67%→**91%**
+- `internal` 合计约 **77%**
+- 手段：钥串 CLI 注入、`dataDir` 全 OS 分支、仓储直测、`beep.mp3` 夹具驱动 MyGoEngine、core 辅助函数补齐

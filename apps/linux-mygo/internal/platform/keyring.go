@@ -23,15 +23,33 @@ type SecretStore interface {
 	Delete(account string) error
 }
 
+// lookPath / run* are overridable in tests (fake OS keyring CLIs).
+var (
+	lookPath = exec.LookPath
+	runCombined = func(name string, args []string, stdin string) ([]byte, error) {
+		cmd := exec.Command(name, args...)
+		if stdin != "" {
+			cmd.Stdin = strings.NewReader(stdin)
+		}
+		return cmd.CombinedOutput()
+	}
+	runOutput = func(name string, args []string) ([]byte, error) {
+		return exec.Command(name, args...).Output()
+	}
+	runQuiet = func(name string, args []string) error {
+		return exec.Command(name, args...).Run()
+	}
+)
+
 // NewSecretStore prefers OS keyring; falls back to a 0600 file under DataDir.
 func NewSecretStore() SecretStore {
 	if runtime.GOOS == "darwin" {
-		if _, err := exec.LookPath("security"); err == nil {
+		if _, err := lookPath("security"); err == nil {
 			return &macKeyring{}
 		}
 	}
 	if runtime.GOOS == "linux" {
-		if _, err := exec.LookPath("secret-tool"); err == nil {
+		if _, err := lookPath("secret-tool"); err == nil {
 			return &linuxSecretTool{}
 		}
 	}
@@ -42,9 +60,9 @@ type macKeyring struct{}
 
 func (m *macKeyring) Set(account, secret string) error {
 	_ = m.Delete(account)
-	cmd := exec.Command("security", "add-generic-password",
-		"-a", account, "-s", keyringService, "-w", secret, "-U")
-	out, err := cmd.CombinedOutput()
+	out, err := runCombined("security", []string{
+		"add-generic-password", "-a", account, "-s", keyringService, "-w", secret, "-U",
+	}, "")
 	if err != nil {
 		return fmt.Errorf("keychain set: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -52,9 +70,9 @@ func (m *macKeyring) Set(account, secret string) error {
 }
 
 func (m *macKeyring) Get(account string) (string, error) {
-	cmd := exec.Command("security", "find-generic-password",
-		"-a", account, "-s", keyringService, "-w")
-	out, err := cmd.Output()
+	out, err := runOutput("security", []string{
+		"find-generic-password", "-a", account, "-s", keyringService, "-w",
+	})
 	if err != nil {
 		return "", ErrSecretNotFound
 	}
@@ -62,19 +80,19 @@ func (m *macKeyring) Get(account string) (string, error) {
 }
 
 func (m *macKeyring) Delete(account string) error {
-	cmd := exec.Command("security", "delete-generic-password",
-		"-a", account, "-s", keyringService)
-	_ = cmd.Run()
+	_ = runQuiet("security", []string{
+		"delete-generic-password", "-a", account, "-s", keyringService,
+	})
 	return nil
 }
 
 type linuxSecretTool struct{}
 
 func (l *linuxSecretTool) Set(account, secret string) error {
-	cmd := exec.Command("secret-tool", "store", "--label", "LarkFM session",
-		"service", keyringService, "account", account)
-	cmd.Stdin = strings.NewReader(secret)
-	out, err := cmd.CombinedOutput()
+	out, err := runCombined("secret-tool", []string{
+		"store", "--label", "LarkFM session",
+		"service", keyringService, "account", account,
+	}, secret)
 	if err != nil {
 		return fmt.Errorf("secret-tool store: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -82,9 +100,9 @@ func (l *linuxSecretTool) Set(account, secret string) error {
 }
 
 func (l *linuxSecretTool) Get(account string) (string, error) {
-	cmd := exec.Command("secret-tool", "lookup",
-		"service", keyringService, "account", account)
-	out, err := cmd.Output()
+	out, err := runOutput("secret-tool", []string{
+		"lookup", "service", keyringService, "account", account,
+	})
 	if err != nil {
 		return "", ErrSecretNotFound
 	}
@@ -92,9 +110,9 @@ func (l *linuxSecretTool) Get(account string) (string, error) {
 }
 
 func (l *linuxSecretTool) Delete(account string) error {
-	cmd := exec.Command("secret-tool", "clear",
-		"service", keyringService, "account", account)
-	_ = cmd.Run()
+	_ = runQuiet("secret-tool", []string{
+		"clear", "service", keyringService, "account", account,
+	})
 	return nil
 }
 
