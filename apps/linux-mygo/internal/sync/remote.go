@@ -2,10 +2,12 @@ package sync
 
 import "time"
 
-const (
-	PageSize         = 1000
-	UpsertChunkSize  = 500
-	CursorOverlap    = 2 * time.Minute
+const CursorOverlap = 2 * time.Minute
+
+// PageSize / UpsertChunkSize are PostgREST paging knobs; tests may shrink them.
+var (
+	PageSize        = 1000
+	UpsertChunkSize = 500
 )
 
 // Remote is the PostgREST-facing sync transport (Flutter RemoteSyncDataSource).

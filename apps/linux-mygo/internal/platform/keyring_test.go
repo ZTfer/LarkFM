@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+func TestNewSecretStoreReturnsImplementation(t *testing.T) {
+	store := NewSecretStore()
+	if store == nil {
+		t.Fatal("nil store")
+	}
+	// Prefer file backend for deterministic CI/sandbox (OS keyring may deny).
+	t.Setenv("LARKFM_DATA_DIR", t.TempDir())
+	file := &fileSecretStore{}
+	acct := "larkfm-test-file"
+	if err := file.Set(acct, "v"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := file.Get(acct)
+	if err != nil || got != "v" {
+		t.Fatalf("%q %v", got, err)
+	}
+	_ = file.Delete(acct)
+}
+
 func TestFileSecretStoreRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LARKFM_DATA_DIR", dir)

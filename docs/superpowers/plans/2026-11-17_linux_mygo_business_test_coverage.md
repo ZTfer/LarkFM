@@ -34,9 +34,12 @@ P1 → P2 → P3 → 跑交付门并回填覆盖率数字到本文件「结果�
 
 ## 结果
 
-- 执行日：2026-11-17
-- 交付门：`CGO_ENABLED=0 go test ./...` → **68 passed / 11 packages，退出码 0**；`go tool mygo vet .` → **退出码 0**
-- `internal` 语句覆盖：**45.9% → 55.5%**（达标 ≥55%）
-- 关键包：`app` 36%→**80.5%**，`feeds` 43%→**75.3%**，`sync` 48%→**52.5%**
-- 新增：`services_facade_test.go`、`scheduler_test.go`、`preview_refresh_test.go`；`WithRemote` 注入；`DebounceInterval` 可测覆盖写
-- P4（HTTPAuth/PostgREST httptest）未做，仍为可选后置
+### 第一轮（P1–P3）
+- 交付门：68 passed；`internal` **45.9% → 55.5%**
+
+### 第二轮（P4 全量缺口，2026-11-17）
+- 交付门：`CGO_ENABLED=0 go test ./...` → **95 passed / 11 packages，退出码 0**；`go tool mygo vet .` → **退出码 0**
+- `internal` 语句覆盖：**→ 70.3%**
+- 关键包约：`app` **84%**，`sync` **77%**，`feeds` **76%**，`downloads` **70%**，`core` **67%**，`playback` **61%**，`persistence` **63%**，`platform` **43%**；`ui` ~32%，`cmd` ~12%
+- 已补：HTTPAuth / FileSessionStore / KeyringSession(mem) / PostgREST httptest / Scheduler / tombstone / sleep_timer / Transport / cleanup scopes / Pause·Resume / sync_store·library / ListPlayedValidAssets / queue PlayNext / MarkRefreshFailure / Fetcher / MyGoEngine 生命周期 / SignUp·LastSync·refreshAll / UI panes / loadTrayIcon
+- **仍难单测（有意残留）**：macOS `security` / Linux `secret-tool` 真钥串（沙盒常拒）；`MyGoEngine.attachPlayerLocked`/`watchCacheLocked`（需可解码音频）；`cmd` 的 `mygo.App.Run` 全进程；UI 大量交互分支
