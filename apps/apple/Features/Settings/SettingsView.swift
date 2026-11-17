@@ -58,7 +58,7 @@ struct SettingsView: View {
             ) { result in
                 switch result {
                 case .success:
-                    opmlExportMessage = "OPML exported."
+                    opmlExportMessage = String(localized: "OPML exported.")
                 case .failure(let error):
                     opmlExportMessage = String(describing: error)
                 }
@@ -236,8 +236,8 @@ struct SettingsView: View {
                 let config = SupabaseConfig(url: supabaseURL, anonKey: supabaseAnonKey)
                 services.reconfigureAuth(config: config)
                 accountMessage = config.isConfigured
-                    ? "Cloud config saved."
-                    : "Config saved but still incomplete / placeholder."
+                    ? String(localized: "Cloud config saved.")
+                    : String(localized: "Config saved but still incomplete / placeholder.")
             }
         }
         Section("Account") {
@@ -254,14 +254,14 @@ struct SettingsView: View {
                 Button("Sync Now") {
                     Task {
                         let result = await services.syncNow()
-                        accountMessage = "Sync: \(result.status.rawValue)"
+                        accountMessage = String(localized: "Sync: \(result.status.rawValue)")
                         await refreshAccountStatus()
                     }
                 }
                 Button("Sign Out", role: .destructive) {
                     Task {
                         try? await services.signOut()
-                        accountMessage = "Signed out"
+                        accountMessage = String(localized: "Signed out")
                         await refreshAccountStatus()
                     }
                 }
@@ -276,7 +276,7 @@ struct SettingsView: View {
                             do {
                                 try await services.signInEmail(email: authEmail, password: authPassword)
                                 authPassword = ""
-                                accountMessage = "Signed in"
+                                accountMessage = String(localized: "Signed in")
                                 await refreshAccountStatus()
                             } catch {
                                 accountMessage = String(describing: error)
@@ -289,7 +289,7 @@ struct SettingsView: View {
                             do {
                                 try await services.signUpEmail(email: authEmail, password: authPassword)
                                 authPassword = ""
-                                accountMessage = "Signed up"
+                                accountMessage = String(localized: "Signed up")
                                 await refreshAccountStatus()
                             } catch {
                                 accountMessage = String(describing: error)
@@ -327,7 +327,7 @@ struct SettingsView: View {
 
     private func prepareOPMLExport() async {
         guard let repository = services.subscriptionRepository else {
-            opmlExportMessage = "Library is not ready."
+            opmlExportMessage = String(localized: "Library is not ready.")
             return
         }
         do {

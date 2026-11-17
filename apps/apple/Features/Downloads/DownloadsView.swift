@@ -29,7 +29,7 @@ struct DownloadsView: View {
                     } else {
                         ForEach(jobs) { job in
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(job.title.isEmpty ? "Untitled" : job.title)
+                                Text(job.title.isEmpty ? String(localized: "Untitled") : job.title)
                                 ProgressView(value: job.progress)
                                 HStack {
                                     Text(job.status.rawValue)
@@ -85,7 +85,7 @@ struct DownloadsView: View {
                         ForEach(assets) { asset in
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(asset.title.isEmpty ? "Untitled" : asset.title)
+                                    Text(asset.title.isEmpty ? String(localized: "Untitled") : asset.title)
                                     if let size = asset.byteSize {
                                         Text(byteLabel(size))
                                             .font(.caption)
@@ -156,15 +156,15 @@ struct DownloadsView: View {
     private var cleanupDialogTitle: String {
         switch cleanupConfirm {
         case .globalPlayedDownloads:
-            return "Remove downloaded episodes marked played?"
+            return String(localized: "Remove downloaded episodes marked played?")
         case .episode:
-            return "Delete this download?"
+            return String(localized: "Delete this download?")
         case .podcast:
-            return "Delete all downloads for this podcast?"
+            return String(localized: "Delete all downloads for this podcast?")
         case .keepNewest:
-            return "Delete older downloads?"
+            return String(localized: "Delete older downloads?")
         case nil:
-            return "Clean up downloads?"
+            return String(localized: "Clean up downloads?")
         }
     }
 

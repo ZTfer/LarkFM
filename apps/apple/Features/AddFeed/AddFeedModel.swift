@@ -33,7 +33,7 @@ final class AddFeedModel {
     func loadPreview() async {
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            phase = .failed(message: "Enter an RSS URL.")
+            phase = .failed(message: String(localized: "Enter an RSS URL."))
             return
         }
         phase = .loading
@@ -41,7 +41,7 @@ final class AddFeedModel {
         selectedEpisodeIDs = []
         do {
             guard let repository = services.subscriptionRepository else {
-                phase = .failed(message: "Library is not ready.")
+                phase = .failed(message: String(localized: "Library is not ready."))
                 return
             }
             let fetcher = URLSessionFeedFetcher()

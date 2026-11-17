@@ -156,7 +156,7 @@ struct AddFeedView: View {
                         set: { _ in model.toggleEpisode(episode.id) }
                     )) {
                         VStack(alignment: .leading) {
-                            Text(episode.title.isEmpty ? "Untitled" : episode.title)
+                            Text(episode.title.isEmpty ? String(localized: "Untitled") : episode.title)
                             if let date = episode.pubDate {
                                 Text(date.formatted(date: .abbreviated, time: .omitted))
                                     .font(.caption)
