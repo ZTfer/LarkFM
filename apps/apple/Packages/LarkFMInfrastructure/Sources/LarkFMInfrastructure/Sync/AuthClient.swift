@@ -104,7 +104,8 @@ public final class FakeAuthClient: AuthClient, @unchecked Sendable {
         sessionState.withLock { $0 }
     }
 
-    public func restore() async throws -> AuthSession? { session }
+    /// No persistent store — always `nil` so bootstrap restore cannot race with a later `signIn`.
+    public func restore() async throws -> AuthSession? { nil }
 
     public func signInEmail(email: String, password: String) async throws -> AuthSession {
         let sess = AuthSession(userID: "user-1", email: email, accessToken: "tok")

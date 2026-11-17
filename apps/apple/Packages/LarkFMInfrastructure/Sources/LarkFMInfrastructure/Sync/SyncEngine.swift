@@ -61,8 +61,10 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_podcasts")
             let rows = try await remote.fetchPodcasts(updatedAfter: since)
-            do { try await local.mergePodcasts(rows) } catch {
-                result.failedSteps.append("merge_podcasts")
+            do {
+                try await local.mergePodcasts(rows)
+            } catch {
+                return pullFailed(&result, step: "merge_podcasts", error: error)
             }
         } catch {
             return pullFailed(&result, step: "pull_podcasts", error: error)
@@ -71,8 +73,10 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_episodes")
             let rows = try await remote.fetchEpisodes(updatedAfter: since)
-            do { try await local.mergeEpisodes(rows) } catch {
-                result.failedSteps.append("merge_episodes")
+            do {
+                try await local.mergeEpisodes(rows)
+            } catch {
+                return pullFailed(&result, step: "merge_episodes", error: error)
             }
         } catch {
             return pullFailed(&result, step: "pull_episodes", error: error)
@@ -81,8 +85,10 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_subscriptions")
             let rows = try await remote.fetchSubscriptions()
-            do { try await local.mergeSubscriptions(rows) } catch {
-                result.failedSteps.append("merge_subscriptions")
+            do {
+                try await local.mergeSubscriptions(rows)
+            } catch {
+                return pullFailed(&result, step: "merge_subscriptions", error: error)
             }
         } catch {
             return pullFailed(&result, step: "pull_subscriptions", error: error)
@@ -91,8 +97,10 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_playback_history")
             let rows = try await remote.fetchPlaybackHistory(updatedAfter: since)
-            do { try await local.mergePlaybackHistory(rows) } catch {
-                result.failedSteps.append("merge_playback_history")
+            do {
+                try await local.mergePlaybackHistory(rows)
+            } catch {
+                return pullFailed(&result, step: "merge_playback_history", error: error)
             }
         } catch {
             return pullFailed(&result, step: "pull_playback_history", error: error)
@@ -101,8 +109,10 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_favorites")
             let rows = try await remote.fetchFavorites(updatedAfter: since)
-            do { try await local.mergeFavorites(rows) } catch {
-                result.failedSteps.append("merge_favorites")
+            do {
+                try await local.mergeFavorites(rows)
+            } catch {
+                return pullFailed(&result, step: "merge_favorites", error: error)
             }
         } catch {
             return pullFailed(&result, step: "pull_favorites", error: error)
@@ -111,8 +121,10 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_queue_items")
             let rows = try await remote.fetchQueueItems()
-            do { try await local.mergeQueueItems(rows) } catch {
-                result.failedSteps.append("merge_queue_items")
+            do {
+                try await local.mergeQueueItems(rows)
+            } catch {
+                return pullFailed(&result, step: "merge_queue_items", error: error)
             }
         } catch {
             return pullFailed(&result, step: "pull_queue_items", error: error)

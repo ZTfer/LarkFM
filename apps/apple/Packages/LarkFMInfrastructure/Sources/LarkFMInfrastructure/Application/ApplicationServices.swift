@@ -129,6 +129,9 @@ public final class ApplicationServices {
                     Task { @MainActor in
                         await self?.handleEpisodeCompleted(identity)
                     }
+                },
+                onQueueItemRemoved: { [weak self] feedKey, episodeKey in
+                    await self?.recordQueueRemovalForSync(feedKey: feedKey, episodeKey: episodeKey)
                 }
             )
             playback = controller
@@ -200,9 +203,12 @@ public final class ApplicationServices {
             }
             syncScheduler = scheduler
             Task {
-                _ = try? await auth.restore()
-                if auth.session != nil {
-                    await MainActor.run { scheduler.startPeriodic() }
+                // Use restore()'s return value (persisted session only). Do not re-read
+                // auth.session afterward — a concurrent sign-in must not race-start periodic.
+                let restored = try? await auth.restore()
+                await MainActor.run { [weak self] in
+                    guard let self, self.syncScheduler === scheduler, restored != nil else { return }
+                    scheduler.startPeriodic()
                 }
             }
 
@@ -256,8 +262,8 @@ public final class ApplicationServices {
         bootstrap()
     }
 
-    public func persistPlaybackForTermination() {
-        playback?.persistForTermination()
+    public func persistPlaybackForTermination() async {
+        await playback?.persistForTermination()
     }
 
     public func refreshAll() {
@@ -301,6 +307,12 @@ public final class ApplicationServices {
             playback?.stopAndClear()
             await playback?.waitForPendingCommands()
         }
+        // Tombstones before local deletes so cloud unsubscribe/queue/favorite removals propagate.
+        if let map = try? await store?.makeSyncStore().fetchPodcastMap(feedKey: feedKey) {
+            try? await syncEngine?.recordSubscriptionTombstone(cloudPodcastID: map.cloudPodcastID)
+        }
+        await recordQueueTombstones(forFeedKey: feedKey)
+        await recordFavoriteTombstones(forFeedKey: feedKey)
         try? await queueRepository?.removeAll(forFeedKey: feedKey)
         try? await favoriteRepository?.removeAll(forFeedKey: feedKey)
         try? await historyRepository?.removeAll(forFeedKey: feedKey)
@@ -313,6 +325,7 @@ public final class ApplicationServices {
         libraryRevision &+= 1
         queueRevision &+= 1
         downloadRevision &+= 1
+        syncScheduler?.requestSync()
         return result
     }
 
@@ -345,14 +358,8 @@ public final class ApplicationServices {
     }
 
     public func removeFromQueue(feedKey: FeedKey, episodeKey: EpisodeKey) async {
-        if let map = try? await store?.makeSyncStore().fetchEpisodeMap(
-            compositeKey: "\(feedKey.rawValue)|\(episodeKey.rawValue)"
-        ) {
-            try? await syncEngine?.recordQueueTombstone(cloudEpisodeID: map.cloudEpisodeID)
-        }
+        await recordQueueRemovalForSync(feedKey: feedKey, episodeKey: episodeKey)
         try? await queueRepository?.remove(feedKey: feedKey, episodeKey: episodeKey)
-        queueRevision &+= 1
-        syncScheduler?.requestSync()
     }
 
     public func toggleFavorite(_ episode: EpisodeSnapshot) async {
@@ -437,6 +444,12 @@ public final class ApplicationServices {
         syncScheduler?.stopPeriodic()
         syncScheduler = scheduler
         syncRevision &+= 1
+        Task {
+            let restored = try? await client.restore()
+            if restored != nil {
+                await MainActor.run { scheduler.startPeriodic() }
+            }
+        }
     }
 
     public func clearListeningHistory() async {
@@ -581,6 +594,36 @@ public final class ApplicationServices {
             continuousPlay: PlaybackSettings.continuousPlay(),
             autoDownloadDefault: AutoDownloadSettings.enabled()
         )
+    }
+
+    /// Records a queue tombstone (if mapped) and bumps queue revision / sync debounce.
+    /// Used by explicit remove and by playback-driven dequeue/play-from-queue.
+    private func recordQueueRemovalForSync(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        if let map = try? await store?.makeSyncStore().fetchEpisodeMap(
+            compositeKey: "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        ) {
+            try? await syncEngine?.recordQueueTombstone(cloudEpisodeID: map.cloudEpisodeID)
+        }
+        queueRevision &+= 1
+        syncScheduler?.requestSync()
+    }
+
+    private func recordQueueTombstones(forFeedKey feedKey: FeedKey) async {
+        let items = (try? await queueRepository?.listQueue()) ?? []
+        for item in items where item.feedKey == feedKey {
+            if let map = try? await store?.makeSyncStore().fetchEpisodeMap(compositeKey: item.compositeKey) {
+                try? await syncEngine?.recordQueueTombstone(cloudEpisodeID: map.cloudEpisodeID)
+            }
+        }
+    }
+
+    private func recordFavoriteTombstones(forFeedKey feedKey: FeedKey) async {
+        let items = (try? await favoriteRepository?.listFavorites()) ?? []
+        for item in items where item.feedKey == feedKey {
+            if let map = try? await store?.makeSyncStore().fetchEpisodeMap(compositeKey: item.compositeKey) {
+                try? await syncEngine?.recordFavoriteTombstone(cloudEpisodeID: map.cloudEpisodeID)
+            }
+        }
     }
 
     private func clearServices() {

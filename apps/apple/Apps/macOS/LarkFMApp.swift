@@ -4,14 +4,15 @@ import SwiftUI
 
 @main
 struct LarkFMApp: App {
+    @NSApplicationDelegateAdaptor(LarkFMAppDelegate.self) private var appDelegate
     @State private var services = ApplicationServices()
 
     var body: some Scene {
         WindowGroup {
             RootShellView(services: services)
                 .frame(minWidth: 720, minHeight: 480)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    services.persistPlaybackForTermination()
+                .onAppear {
+                    appDelegate.services = services
                 }
         }
         .defaultSize(width: 1100, height: 720)
@@ -50,5 +51,19 @@ struct LarkFMApp: App {
         Settings {
             SettingsView(services: services)
         }
+    }
+}
+
+@MainActor
+final class LarkFMAppDelegate: NSObject, NSApplicationDelegate {
+    var services: ApplicationServices?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let services else { return .terminateNow }
+        Task { @MainActor in
+            await services.persistPlaybackForTermination()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }

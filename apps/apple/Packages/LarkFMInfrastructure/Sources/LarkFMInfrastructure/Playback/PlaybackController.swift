@@ -27,6 +27,7 @@ public final class PlaybackController {
     private var commandTail: Task<Void, Never>?
     private var onNowPlayingChange: (@MainActor () -> Void)?
     private var onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)?
+    private var onQueueItemRemoved: (@MainActor (FeedKey, EpisodeKey) async -> Void)?
 
     public init(engine: any PlaybackEngine, stateRepository: any EpisodeStateRepository) {
         self.engine = engine
@@ -41,12 +42,14 @@ public final class PlaybackController {
         queue: any QueueRepository,
         history: any ListeningHistoryRepository,
         onNowPlayingChange: (@MainActor () -> Void)? = nil,
-        onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)? = nil
+        onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)? = nil,
+        onQueueItemRemoved: (@MainActor (FeedKey, EpisodeKey) async -> Void)? = nil
     ) {
         queueRepository = queue
         historyRepository = history
         self.onNowPlayingChange = onNowPlayingChange
         self.onEpisodeCompleted = onEpisodeCompleted
+        self.onQueueItemRemoved = onQueueItemRemoved
     }
 
     public func play(_ identity: EpisodePlaybackIdentity) {
@@ -130,7 +133,8 @@ public final class PlaybackController {
         }
     }
 
-    public func persistForTermination() {
+    /// Flushes progress and pauses; awaits the command queue so terminate/background paths can finish.
+    public func persistForTermination() async {
         enqueue { [weak self] in
             guard let self else { return }
             await self.flushProgress(force: true)
@@ -140,6 +144,7 @@ public final class PlaybackController {
             }
             self.publishNowPlaying()
         }
+        await waitForPendingCommands()
     }
 
     public func stopAndClear() {
@@ -219,6 +224,7 @@ public final class PlaybackController {
         }
         if let next = try? await queueRepository.dequeueFront(),
            let identity = next.playbackIdentity {
+            await onQueueItemRemoved?(next.feedKey, next.episodeKey)
             await performPlay(identity, forceRestartIfCompleted: true)
         } else {
             publishNowPlaying()
@@ -238,8 +244,13 @@ public final class PlaybackController {
         isCompletedOverride = nil
         engine.setRate(Float(rate))
 
-        // Playing a queued item removes it if still present.
+        // Playing a queued item removes it if still present; notify for sync tombstone.
+        let wasQueued = ((try? await queueRepository?.listQueue()) ?? [])
+            .contains { $0.feedKey == identity.feedKey && $0.episodeKey == identity.episodeKey }
         try? await queueRepository?.remove(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
+        if wasQueued {
+            await onQueueItemRemoved?(identity.feedKey, identity.episodeKey)
+        }
 
         do {
             try await engine.load(url: identity.playbackURL, sessionID: session)

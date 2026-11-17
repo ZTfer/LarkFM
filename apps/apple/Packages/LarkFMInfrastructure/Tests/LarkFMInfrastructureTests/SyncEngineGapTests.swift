@@ -29,7 +29,7 @@ struct FailingPodcastMergeLocal: SyncLocalActions {
 }
 
 struct SyncEngineGapTests {
-    @Test func mergeFailureStillRunsPushButDoesNotAdvanceCursor() async throws {
+    @Test func mergeFailureAbortsPushAndDoesNotAdvanceCursor() async throws {
         let remote = MockSyncRemote()
         let auth = FakeAuthClient()
         _ = try await auth.signInEmail(email: "a@b.c", password: "x")
@@ -41,11 +41,11 @@ struct SyncEngineGapTests {
             local: FailingPodcastMergeLocal()
         )
         let result = await engine.sync()
-        #expect(result.pushStarted)
+        #expect(!result.pushStarted)
         #expect(result.failedSteps.contains("merge_podcasts"))
-        #expect(result.status == .partial)
+        #expect(result.status == .pullFailed)
         #expect(!result.cursorAdvanced)
-        #expect(!(await remote.pushCalls.isEmpty))
+        #expect(await remote.pushCalls.isEmpty)
         #expect(try await store.getMeta(userID: auth.session!.userID, key: SyncMetaKey.lastSyncTimestamp) == nil)
     }
 

@@ -232,6 +232,73 @@ func switchingEpisodePersistsPreviousBeforeNewSession() async throws {
 }
 
 @Test @MainActor
+func persistForTerminationAwaitsFlushBeforeReturning() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    let identity = try makeIdentity(key: "term", title: "Term")
+
+    controller.play(identity)
+    await controller.waitForPendingCommands()
+    engine.positionMs = 9_000
+    await controller.persistForTermination()
+
+    #expect(controller.status == .paused)
+    let saved = try await repo.fetchState(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
+    #expect(saved?.positionMs == 9_000)
+}
+
+@Test @MainActor
+func continuousPlayDequeueNotifiesQueueRemoval() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let queue = InMemoryQueueRepository()
+    let history = InMemoryHistoryRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    var removed: [(FeedKey, EpisodeKey)] = []
+    controller.attach(
+        queue: queue,
+        history: history,
+        onQueueItemRemoved: { feedKey, episodeKey in
+            removed.append((feedKey, episodeKey))
+        }
+    )
+    controller.continuousPlay = true
+
+    let feed = try FeedKey.fromRawURLString("https://example.com/cont-tomb.xml")
+    let a = EpisodePlaybackIdentity(
+        feedKey: feed,
+        episodeKey: EpisodeKey(rawValue: "a", source: .guid),
+        title: "A",
+        enclosureURL: URL(string: "https://cdn.example.com/a.mp3")!
+    )
+    let b = EpisodePlaybackIdentity(
+        feedKey: feed,
+        episodeKey: EpisodeKey(rawValue: "b", source: .guid),
+        title: "B",
+        enclosureURL: URL(string: "https://cdn.example.com/b.mp3")!
+    )
+    _ = try await queue.addToEnd(
+        QueueEntrySnapshot(
+            feedKey: b.feedKey,
+            episodeKey: b.episodeKey,
+            title: b.title,
+            enclosureURL: b.enclosureURL.absoluteString,
+            sortIndex: 0
+        )
+    )
+
+    controller.play(a)
+    await controller.waitForPendingCommands()
+    engine.emitEnded()
+    await controller.waitForPendingCommands()
+
+    #expect(removed.count == 1)
+    #expect(removed.first?.1 == b.episodeKey)
+    #expect(controller.current?.episodeKey == b.episodeKey)
+}
+
+@Test @MainActor
 func playbackRateAndSkipUsePlaybackSettings() async throws {
     PlaybackSettings.setSkipForwardSeconds(45)
     PlaybackSettings.setSkipBackSeconds(30)
