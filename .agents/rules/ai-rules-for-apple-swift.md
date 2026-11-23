@@ -15,8 +15,10 @@
 - SwiftUI + Observation（`@Observable` / `@State` / 环境注入）。
 - 状态流：用户事件 → FeatureModel → 用例 → 仓储/服务 → Sendable 快照 → UI。
 - 不使用全局 AppState；不用 UI 直接 `@Query` 跨 actor 持有模型。
-- 系统默认控件、语义颜色与字体；不做应用内主题。
-- `RootShellView`（及同类分栏壳）按 **macOS 桌面**演进；勿用尺寸类把桌面与平板绑成「一端多用」。
+- macOS 只保留 SwiftUI `App` / `WindowGroup` 壳（场景、菜单、生命周期）。窗口内的侧栏、工具栏、列表和播放条按设计图用 SwiftUI 自绘；标题栏、红绿灯等 AppKit 只放在 `Apps/macOS`，共享 Feature 仍禁止 `import AppKit`。
+- macOS 主界面不用 `NavigationSplitView`、系统工具栏或 `Settings` 场景。设置在主窗口内容栏打开。
+- 语义颜色与字体跟随系统外观；不做应用内主题切换。
+- `RootShellView` 按 **macOS 桌面**演进；勿用尺寸类把桌面与平板绑成「一端多用」。
 
 ## SwiftData
 

@@ -9,6 +9,7 @@ struct PlayerBarView: View {
 
     @State private var isSeeking = false
     @State private var seekDraft: Double = 0
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if playback.current != nil {
@@ -34,16 +35,22 @@ struct PlayerBarView: View {
                         .lineLimit(1)
 
                     thinProgress
+                        .frame(maxWidth: 250, alignment: .leading)
                 }
 
                 controlButtons
                     .padding(.leading, 8)
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 18)
+            .padding(.leading, 15)
+            .padding(.trailing, 16)
             .frame(maxWidth: .infinity)
             .frame(height: 60)
-            .background(.ultraThickMaterial, in: Capsule())
+            .background {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                Capsule()
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.72) : Color.white.opacity(0.9))
+            }
             .shadow(color: .black.opacity(0.1), radius: 9, y: 6)
             .accessibilityElement(children: .contain)
         }

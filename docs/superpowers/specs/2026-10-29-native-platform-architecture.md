@@ -42,7 +42,7 @@ Apple 首个可用版本包含：
 - macOS 系统媒体控制、菜单、快捷键、设置；iOS 后台播放、锁屏控制、中断与音频路由处理。
 - 辅助功能、简体中文与英语。
 
-macOS MVP 使用系统默认控件、语义颜色与字体，由系统外观自然响应明暗模式。不提供应用内主题切换、主题设置、自定义配色或主题持久化，不接入 HOCON、设计 token 生成器或品牌主题系统；主题能力不属于 MVP 交付与验收范围。
+macOS 主窗口只保留 SwiftUI `App` 壳。侧栏、工具栏、列表和播放条按设计图用 SwiftUI 自绘，需要改标题栏或红绿灯时用 AppKit，放在 macOS app target。语义颜色与字体跟随系统外观。不提供应用内主题切换、主题设置、自定义配色或主题持久化，不接入 HOCON、设计 token 生成器或品牌主题系统；主题能力不属于 MVP 交付与验收范围。
 
 账号和跨设备同步在本地闭环后实施，是联网版本的独立验收项。OPML、通知、CarPlay、小组件、App Intents、Live Activities 和高级统计放在基础版本之后。
 
@@ -86,7 +86,7 @@ supabase/                       # 联网阶段的新后端 migrations 与本地�
 
 跨平台共享的是：功能定义、实体身份规则、网络协议、错误语义、Feed 夹具、业务黄金用例、品牌资产与文案 key。各端拥有不同的实体类型和持久化 schema，以适合自身平台。
 
-UI 遵循平台习惯：Apple 使用系统导航、工具栏、菜单、设置与材质；Windows 使用 Fluent/WinUI；Android 使用 Compose/Material 3。品牌颜色与内容语义可以统一，不要求复制页面布局或像素尺寸。旧 Flutter 禁用 Material 的约定仅适用于旧 Flutter。
+UI 遵循各端自己的界面：macOS 用 SwiftUI 窗口壳，窗口内按设计图自绘；Windows 使用 Fluent/WinUI；Android 使用 Compose/Material 3。菜单仍走系统菜单栏。品牌颜色与内容语义可以统一，不要求复制页面布局或像素尺寸。旧 Flutter 禁用 Material 的约定仅适用于旧 Flutter。
 
 macOS MVP 直接使用系统外观，不实施品牌主题或共享配色。Asset Catalog 用于应用图标、内容占位等资源，String Catalog 用于文案；共享设计语义、主题及资源生成器留待后续有明确需求时另行评估，不作为 Apple 启动条件。
 
@@ -97,7 +97,7 @@ macOS MVP 直接使用系统外观，不实施品牌主题或共享配色。Asse
 | 语言 | Swift 6 语言模式、完整并发检查；明确 actor 隔离与 Sendable 边界 |
 | UI | SwiftUI 为主；AppKit/UIKit 仅在系统能力或交互需要时通过适配层接入 |
 | 状态 | Observation：`@Observable`、`@State`、环境注入；按功能拆分状态 |
-| 导航 | **macOS 独立桌面壳**（`NavigationSplitView` + 菜单/窗口语义），不按 iPad 适配、不用 Catalyst、「为 iPad 设计」或尺寸类把桌面拖成平板；**iOS 与 iPad 可暂共用一套**（iPhone 以 `TabView` + `NavigationStack` 为主，iPad 可在同一套上加分栏），与 macOS 壳分流，只复用业务服务不共用导航壳 |
+| 导航 | **macOS 独立桌面壳**：SwiftUI 窗口壳 + 按设计图自绘的侧栏与内容栏，不用 `NavigationSplitView` 或系统工具栏当主界面；不按 iPad 适配、不用 Catalyst、「为 iPad 设计」或尺寸类把桌面拖成平板；**iOS 与 iPad 可暂共用一套**（iPhone 以 `TabView` + `NavigationStack` 为主，iPad 可在同一套上加分栏），与 macOS 壳分流，只复用业务服务不共用导航壳 |
 | 持久化 | SwiftData、VersionedSchema、SchemaMigrationPlan，本地数据库显式配置为不接 CloudKit |
 | 并发 | Swift Concurrency、actor、结构化任务、可取消操作；不引入通用响应式框架 |
 | 网络 | URLSession；请求/响应与领域值类型分开，网络层可替换为测试实现 |

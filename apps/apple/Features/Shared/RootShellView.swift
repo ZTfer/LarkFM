@@ -83,21 +83,73 @@ struct RootShellView: View {
     }
 
     private var libraryChrome: some View {
+        #if os(macOS)
+        macDesktop
+        #else
         librarySplit
-            .overlay(alignment: .bottom) {
-                if let playback = services.playback, playback.current != nil {
-                    PlayerBarView(
-                        playback: playback,
-                        artworkURL: artworkURL(for: playback.current?.feedKey),
-                        publishedAt: publishedAt(for: playback.current)
-                    )
-                    .padding(.leading, 136)
-                    .padding(.trailing, 16)
-                    .padding(.bottom, 12)
-                }
-            }
+            .overlay(alignment: .bottom) { playerBar }
+        #endif
     }
 
+    #if os(macOS)
+    private var macDesktop: some View {
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 200)
+                .frame(maxHeight: .infinity)
+                .background(Color.primary.opacity(0.05))
+            VStack(spacing: 0) {
+                macToolbar
+                detailBody
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(.ultraThickMaterial)
+        .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .bottom) { playerBar }
+        .onReceive(NotificationCenter.default.publisher(for: .larkFMOpenSettings)) { _ in
+            select(.settings)
+        }
+    }
+
+    private var macToolbar: some View {
+        HStack(spacing: 12) {
+            breadcrumb
+            Spacer(minLength: 8)
+            if case .history = library.selection, detailEpisode == nil, !showingSearch {
+                Button("Clear") { clearHistoryConfirm = true }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .disabled(library.history.isEmpty)
+            }
+            toolbarActions
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 12)
+        .frame(height: 40)
+    }
+    #endif
+
+    @ViewBuilder
+    private var playerBar: some View {
+        if let playback = services.playback, playback.current != nil {
+            PlayerBarView(
+                playback: playback,
+                artworkURL: artworkURL(for: playback.current?.feedKey),
+                publishedAt: publishedAt(for: playback.current)
+            )
+            #if os(macOS)
+            .padding(.leading, 153)
+            .padding(.trailing, 16)
+            .padding(.bottom, 16)
+            #else
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            #endif
+        }
+    }
+
+    #if !os(macOS)
     private var librarySplit: some View {
         NavigationSplitView {
             sidebar
@@ -121,9 +173,15 @@ struct RootShellView: View {
         }
         .toolbar(removing: .sidebarToggle)
     }
+    #endif
 
     private var sidebar: some View {
         VStack(spacing: 0) {
+            #if os(macOS)
+            Color.clear
+                .frame(height: 40)
+                .accessibilityHidden(true)
+            #endif
             VStack(spacing: 4) {
                 sidebarRow(
                     "Queue",
@@ -186,16 +244,9 @@ struct RootShellView: View {
     }
 
     private var settingsRow: some View {
-        #if os(macOS)
-        SettingsLink {
-            sidebarLabel("Settings", systemImage: "gearshape")
-        }
-        .buttonStyle(.plain)
-        #else
         sidebarRow("Settings", systemImage: "gearshape", selected: isSelected(.settings)) {
             select(.settings)
         }
-        #endif
     }
 
     private func sidebarRow(
@@ -341,15 +392,7 @@ struct RootShellView: View {
                 case .downloads:
                     DownloadsView(services: services)
                 case .settings:
-                    #if os(iOS)
                     SettingsView(services: services)
-                    #else
-                    ContentUnavailableView(
-                        "Settings",
-                        systemImage: "gearshape",
-                        description: Text("Open Settings from the sidebar, or press ⌘,")
-                    )
-                    #endif
                 case .library:
                     libraryHome
                 case .subscription:
@@ -363,7 +406,7 @@ struct RootShellView: View {
     }
 
     private var reservesPlayerSpace: Bool {
-        detailEpisode == nil && services.playback?.current != nil
+        services.playback?.current != nil
     }
 
     private var libraryHome: some View {
@@ -390,6 +433,7 @@ struct RootShellView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     private func podcastRow(_ item: SubscriptionSnapshot) -> some View {
@@ -415,6 +459,8 @@ struct RootShellView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
         .contextMenu {
             if item.status == .active {
                 Button("Refresh") { services.refresh(feedKey: item.feedKey) }
@@ -588,6 +634,8 @@ struct RootShellView: View {
                         }
                     }
                     .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 }
                 .onMove { indices, offset in
                     Task {
@@ -609,6 +657,7 @@ struct RootShellView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     private var favoritesDetail: some View {
@@ -645,10 +694,13 @@ struct RootShellView: View {
                         Button("Play") { playFavorite(item) }
                     }
                     .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 }
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     private var historyDetail: some View {
@@ -685,10 +737,13 @@ struct RootShellView: View {
                         Button("Play") { playHistory(item) }
                     }
                     .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 }
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     @ViewBuilder
@@ -718,12 +773,15 @@ struct RootShellView: View {
                             Spacer()
                         }
                         .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                         .onAppear {
                             Task { await library.loadMoreEpisodes() }
                         }
                     }
                 }
                 .listStyle(.plain)
+        .scrollContentBackground(.hidden)
             }
         }
     }
@@ -828,6 +886,8 @@ struct RootShellView: View {
             }
         }
         .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
         .accessibilityHint("Double tap to open episode details")
     }
 
@@ -856,6 +916,10 @@ struct RootShellView: View {
             )
         )
     }
+}
+
+extension Notification.Name {
+    static let larkFMOpenSettings = Notification.Name("LarkFM.openSettings")
 }
 
 private struct BorderlessMenuModifier: ViewModifier {

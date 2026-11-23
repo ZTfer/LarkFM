@@ -50,6 +50,7 @@ struct EpisodeDetailView: View {
             .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .scrollContentBackground(.hidden)
     }
 
     private var displayTitle: String {

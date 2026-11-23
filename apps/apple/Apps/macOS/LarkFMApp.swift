@@ -11,6 +11,7 @@ struct LarkFMApp: App {
         WindowGroup {
             RootShellView(services: services)
                 .frame(minWidth: 720, minHeight: 480)
+                .background(MacWindowChrome())
                 .onAppear {
                     appDelegate.services = services
                 }
@@ -18,6 +19,12 @@ struct LarkFMApp: App {
         .defaultSize(width: 1100, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    NotificationCenter.default.post(name: .larkFMOpenSettings, object: nil)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
             CommandMenu("LarkFM") {
                 Button("Refresh All") {
                     services.refreshAll()
@@ -46,10 +53,6 @@ struct LarkFMApp: App {
                     }
                 }
             }
-        }
-
-        Settings {
-            SettingsView(services: services)
         }
     }
 }
