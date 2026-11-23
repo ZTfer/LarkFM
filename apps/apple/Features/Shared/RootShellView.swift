@@ -109,7 +109,7 @@ struct RootShellView: View {
     }
 
     private var macToolbar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 16) {
             breadcrumb
             Spacer(minLength: 8)
             if case .history = library.selection, detailEpisode == nil, !showingSearch {
@@ -121,7 +121,7 @@ struct RootShellView: View {
             toolbarActions
         }
         .padding(.leading, 18)
-        .padding(.trailing, 12)
+        .padding(.trailing, 7)
         .frame(height: MacShellMetrics.headerHeight)
     }
     #endif
@@ -284,38 +284,49 @@ struct RootShellView: View {
         .foregroundStyle(.primary)
     }
 
-    @ViewBuilder
     private var breadcrumb: some View {
-        HStack(spacing: 4) {
-            if showingSearch, detailEpisode == nil {
-                Text("Search")
-            } else if detailEpisode != nil {
-                Button(detailParentTitle) { detailEpisode = nil }
-                    .buttonStyle(.plain)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .semibold))
-                Text("Episode Detail")
-                    .fontWeight(.regular)
-                    .foregroundStyle(.secondary)
-            } else if case .subscription = library.selection {
-                Button("Library") { select(.library) }
-                    .buttonStyle(.plain)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .semibold))
-                Text(library.selectedSubscription?.feed?.title ?? String(localized: "Episodes"))
-                    .fontWeight(.regular)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            } else {
-                Text(sectionTitle)
-            }
+        BreadcrumbView(segments: breadcrumbSegments)
+    }
+
+    private var breadcrumbSegments: [BreadcrumbSegment] {
+        if showingSearch, detailEpisode == nil {
+            return [BreadcrumbSegment(id: "search", title: String(localized: "Search"))]
         }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.primary)
+        if detailEpisode != nil {
+            return [
+                BreadcrumbSegment(id: "parent", title: detailParentTitle) {
+                    detailEpisode = nil
+                },
+                BreadcrumbSegment(id: "episode", title: String(localized: "Episode Detail")),
+            ]
+        }
+        if case .subscription = library.selection {
+            let title = library.selectedSubscription?.feed?.title
+                ?? String(localized: "Podcast Detail")
+            return [
+                BreadcrumbSegment(id: "library", title: String(localized: "Library")) {
+                    select(.library)
+                },
+                BreadcrumbSegment(id: "podcast", title: title),
+            ]
+        }
+        return [BreadcrumbSegment(id: "section", title: sectionTitle)]
     }
 
     @ViewBuilder
     private var toolbarActions: some View {
+        #if os(macOS)
+        HStack(spacing: 16) {
+            toolbarActionButtons
+        }
+        .padding(4)
+        #else
+        toolbarActionButtons
+        #endif
+    }
+
+    @ViewBuilder
+    private var toolbarActionButtons: some View {
         if let playback = services.playback {
             rateMenu(playback)
             sleepMenu(playback)
@@ -422,7 +433,7 @@ struct RootShellView: View {
     }
 
     private var libraryHome: some View {
-        List {
+        Group {
             if library.activeSubscriptions.isEmpty && library.cancelledSubscriptions.isEmpty {
                 ContentUnavailableView(
                     "No Podcasts",
@@ -430,70 +441,74 @@ struct RootShellView: View {
                     description: Text("Add an RSS feed to start building your library.")
                 )
             } else {
-                Section {
-                    ForEach(library.activeSubscriptions) { item in
-                        podcastRow(item)
-                    }
-                }
-                if !library.cancelledSubscriptions.isEmpty {
-                    Section("Cancelled") {
-                        ForEach(library.cancelledSubscriptions) { item in
-                            podcastRow(item)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        librarySection(library.activeSubscriptions)
+                        if !library.cancelledSubscriptions.isEmpty {
+                            Text("Cancelled")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, PodcastLibraryMetrics.dividerInset)
+                            librarySection(library.cancelledSubscriptions)
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
                 }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+    }
+
+    private func librarySection(_ items: [SubscriptionSnapshot]) -> some View {
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            podcastRow(item)
+            if index < items.count - 1 {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: 0.5)
+                    .padding(.leading, PodcastLibraryMetrics.dividerInset)
+            }
+        }
     }
 
     private func podcastRow(_ item: SubscriptionSnapshot) -> some View {
-        Button {
-            Task { await library.selectSubscription(feedKey: item.feedKey) }
-        } label: {
-            HStack(spacing: 10) {
-                PodcastArtworkView(urlString: item.feed?.artworkURL, size: 36, cornerRadius: 8)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.feed?.title ?? item.feedKey.rawValue)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let author = item.feed?.author, !author.isEmpty {
-                        Text(author)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
+        PodcastLibraryRow(
+            title: item.feed?.title ?? item.feedKey.rawValue,
+            summary: item.feed?.summary,
+            artworkURL: item.feed?.artworkURL,
+            onOpen: {
+                Task { await library.selectSubscription(feedKey: item.feedKey) }
             }
-            .contentShape(Rectangle())
+        ) {
+            podcastActions(item)
         }
-        .buttonStyle(.plain)
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
         .contextMenu {
-            if item.status == .active {
-                Button("Refresh") { services.refresh(feedKey: item.feedKey) }
-                Button("Cancel Subscription") {
-                    Task {
-                        await library.selectSubscription(feedKey: item.feedKey)
-                        await library.cancelSelected()
-                    }
-                }
-            } else {
-                Button("Resubscribe") {
-                    Task {
-                        await library.selectSubscription(feedKey: item.feedKey)
-                        await library.resubscribeSelected()
-                    }
+            podcastActions(item)
+        }
+    }
+
+    @ViewBuilder
+    private func podcastActions(_ item: SubscriptionSnapshot) -> some View {
+        if item.status == .active {
+            Button("Refresh") { services.refresh(feedKey: item.feedKey) }
+            Button("Cancel Subscription") {
+                Task {
+                    await library.selectSubscription(feedKey: item.feedKey)
+                    await library.cancelSelected()
                 }
             }
-            Button("Delete…", role: .destructive) {
-                library.selection = .subscription(item.feedKey.rawValue)
-                library.confirmDeleteSelected()
+        } else {
+            Button("Resubscribe") {
+                Task {
+                    await library.selectSubscription(feedKey: item.feedKey)
+                    await library.resubscribeSelected()
+                }
             }
+        }
+        Button("Delete…", role: .destructive) {
+            library.selection = .subscription(item.feedKey.rawValue)
+            library.confirmDeleteSelected()
         }
     }
 
