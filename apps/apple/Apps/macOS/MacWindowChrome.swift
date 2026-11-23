@@ -37,9 +37,9 @@ struct MacWindowChrome: NSViewRepresentable {
                     object: window,
                     queue: .main
                 ) { [weak view] _ in
-                    // Delivered on `.main`, but the block is still nonisolated
-                    // under Swift 6; hop explicitly before touching AppKit.
-                    MainActor.assumeIsolated {
+                    // Block is @Sendable/nonisolated even on `.main`; hop like
+                    // AVPlayerEngine rather than calling AppKit inline.
+                    Task { @MainActor in
                         view?.positionTrafficLights()
                     }
                 }
