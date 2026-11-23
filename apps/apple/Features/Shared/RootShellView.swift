@@ -107,9 +107,6 @@ struct RootShellView: View {
         .background(.ultraThickMaterial)
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .bottom) { playerBar }
-        .onReceive(NotificationCenter.default.publisher(for: .larkFMOpenSettings)) { _ in
-            select(.settings)
-        }
     }
 
     private var macToolbar: some View {
@@ -244,9 +241,20 @@ struct RootShellView: View {
     }
 
     private var settingsRow: some View {
+        #if os(macOS)
+        // Open the dedicated Settings scene (same path as ⌘,).
+        SettingsLink {
+            sidebarLabel("Settings", systemImage: "gearshape")
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        #else
         sidebarRow("Settings", systemImage: "gearshape", selected: isSelected(.settings)) {
             select(.settings)
         }
+        #endif
     }
 
     private func sidebarRow(
@@ -392,7 +400,12 @@ struct RootShellView: View {
                 case .downloads:
                     DownloadsView(services: services)
                 case .settings:
+                    #if os(macOS)
+                    // macOS settings live in the Settings scene; keep queue as fallback.
+                    queueDetail
+                    #else
                     SettingsView(services: services)
+                    #endif
                 case .library:
                     libraryHome
                 case .subscription:
@@ -916,10 +929,6 @@ struct RootShellView: View {
             )
         )
     }
-}
-
-extension Notification.Name {
-    static let larkFMOpenSettings = Notification.Name("LarkFM.openSettings")
 }
 
 private struct BorderlessMenuModifier: ViewModifier {

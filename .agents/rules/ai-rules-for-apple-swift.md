@@ -16,7 +16,7 @@
 - 状态流：用户事件 → FeatureModel → 用例 → 仓储/服务 → Sendable 快照 → UI。
 - 不使用全局 AppState；不用 UI 直接 `@Query` 跨 actor 持有模型。
 - macOS 只保留 SwiftUI `App` / `WindowGroup` 壳（场景、菜单、生命周期）。窗口内的侧栏、工具栏、列表和播放条按设计图用 SwiftUI 自绘；标题栏、红绿灯等 AppKit 只放在 `Apps/macOS`，共享 Feature 仍禁止 `import AppKit`。
-- macOS 主界面不用 `NavigationSplitView`、系统工具栏或 `Settings` 场景。设置在主窗口内容栏打开。
+- macOS 主界面不用 `NavigationSplitView` 或系统工具栏；窗口内壳自绘。设置走 SwiftUI `Settings` 场景（独立窗口，侧栏用 `SettingsLink`，与 ⌘, / App 菜单同一路径），不要嵌进主窗口内容栏。
 - 语义颜色与字体跟随系统外观；不做应用内主题切换。
 - `RootShellView` 按 **macOS 桌面**演进；勿用尺寸类把桌面与平板绑成「一端多用」。
 

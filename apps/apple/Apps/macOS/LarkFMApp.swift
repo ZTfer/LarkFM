@@ -20,12 +20,6 @@ struct LarkFMApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {}
-            CommandGroup(replacing: .appSettings) {
-                Button("Settings…") {
-                    NotificationCenter.default.post(name: .larkFMOpenSettings, object: nil)
-                }
-                .keyboardShortcut(",", modifiers: .command)
-            }
             CommandMenu("LarkFM") {
                 Button("Refresh All") {
                     services.refreshAll()
@@ -55,6 +49,12 @@ struct LarkFMApp: App {
                 }
             }
         }
+
+        // DockSpark-style: system Settings scene (⌘, / App menu / SettingsLink).
+        Settings {
+            SettingsView(services: services)
+        }
+        .windowResizability(.contentSize)
     }
 }
 
