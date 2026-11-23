@@ -37,7 +37,11 @@ struct MacWindowChrome: NSViewRepresentable {
                     object: window,
                     queue: .main
                 ) { [weak view] _ in
-                    view?.positionTrafficLights()
+                    // Delivered on `.main`, but the block is still nonisolated
+                    // under Swift 6; hop explicitly before touching AppKit.
+                    MainActor.assumeIsolated {
+                        view?.positionTrafficLights()
+                    }
                 }
             ]
         }
