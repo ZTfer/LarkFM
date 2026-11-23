@@ -187,5 +187,181 @@ struct HTTPAuthAndSyncRemoteTests {
             #expect(error == .tooManyRedirects)
         }
     }
+
+    @Test func httpAuthClientSignUpUsesSignupPath() async throws {
+        TestURLProtocol.reset()
+        try TestURLProtocol.enqueue(.json(200, object: [
+            "access_token": "access-su",
+            "refresh_token": "refresh-su",
+            "expires_in": 60,
+            "user": ["id": "uid-su", "email": "new@test.com"],
+        ]))
+        let client = HTTPAuthClient(
+            config: configuredConfig(),
+            store: InMemoryAuthSessionStore(),
+            urlSession: TestURLProtocol.makeSession()
+        )
+        let sess = try await client.signUpEmail(email: "new@test.com", password: "pw")
+        #expect(sess.userID == "uid-su")
+        let req = try #require(TestURLProtocol.recordedRequests().first)
+        #expect(req.url?.path == "/auth/v1/signup")
+        try await client.signOut()
+        #expect(client.session == nil)
+
+        let fake = FakeAuthClient()
+        _ = try await fake.signUpEmail(email: "a@b.c", password: "x")
+        #expect(fake.session?.email == "a@b.c")
+        try await fake.signOut()
+        #expect(fake.session == nil)
+    }
+
+    @Test func httpSyncRemoteCoversRemainingTablesAndDeletes() async throws {
+        TestURLProtocol.reset()
+        let remote = makeRemote(userID: "user-1")
+        let since = Date(timeIntervalSince1970: 1_700_000_000)
+        let row = ["id": "1"]
+        let returned = [["id": "row-1"]]
+
+        #expect(try await remote.upsertEpisodes([]) == [])
+        #expect(try await remote.upsertPodcasts([]) == [])
+
+        TestURLProtocol.enqueue(.data(204, body: Data()))
+        try await remote.ensureProfile(userID: "user-1", email: "a@b.c")
+
+        try TestURLProtocol.enqueue(.json(200, object: [row]))
+        #expect(try await remote.fetchEpisodes(updatedAfter: since).first?["id"] == "1")
+
+        try TestURLProtocol.enqueue(.json(200, object: [row]))
+        #expect(try await remote.fetchSubscriptions().count == 1)
+
+        try TestURLProtocol.enqueue(.json(200, object: [row]))
+        #expect(try await remote.fetchPlaybackHistory(updatedAfter: since).count == 1)
+
+        try TestURLProtocol.enqueue(.json(200, object: [row]))
+        #expect(try await remote.fetchFavorites(updatedAfter: since).count == 1)
+
+        try TestURLProtocol.enqueue(.json(200, object: [row]))
+        #expect(try await remote.fetchQueueItems().count == 1)
+
+        try TestURLProtocol.enqueue(.json(201, object: returned))
+        #expect(try await remote.upsertEpisodes([["guid": "g", "podcast_id": "p"]]).first?["id"] == "row-1")
+
+        TestURLProtocol.enqueue(.data(204, body: Data()))
+        try await remote.upsertSubscriptions([["podcast_id": "p"]])
+
+        try TestURLProtocol.enqueue(.json(201, object: returned))
+        #expect(try await remote.upsertPlaybackHistory([["episode_id": "e"]]).first?["id"] == "row-1")
+
+        try TestURLProtocol.enqueue(.json(201, object: returned))
+        #expect(try await remote.upsertFavorites([["episode_id": "e"]]).first?["id"] == "row-1")
+
+        try TestURLProtocol.enqueue(.json(201, object: returned))
+        #expect(try await remote.upsertQueueItems([["episode_id": "e"]]).first?["id"] == "row-1")
+
+        TestURLProtocol.enqueue(.data(204, body: Data()))
+        try await remote.deleteSubscription(id: "pod-1")
+        TestURLProtocol.enqueue(.data(204, body: Data()))
+        try await remote.deleteFavorite(id: "ep-1")
+        TestURLProtocol.enqueue(.data(204, body: Data()))
+        try await remote.deleteQueueItem(id: "ep-1")
+
+        let requests = TestURLProtocol.recordedRequests()
+        #expect(requests.count == 14)
+        func url(_ index: Int) -> String {
+            requests[index].url?.absoluteString ?? ""
+        }
+        #expect(url(0).contains("/rest/v1/profiles"))
+        #expect(url(0).contains("on_conflict=id"))
+        #expect(requests[0].value(forHTTPHeaderField: "Prefer")?.contains("return=minimal") == true)
+        #expect(url(1).contains("/rest/v1/episodes"))
+        #expect(url(1).contains("updated_at=gt."))
+        #expect(url(2).contains("/rest/v1/user_podcast_subscriptions"))
+        #expect(url(2).contains("user_id=eq.user-1"))
+        #expect(url(3).contains("/rest/v1/playback_history"))
+        #expect(url(3).contains("last_update_time=gt."))
+        #expect(url(4).contains("/rest/v1/favorites"))
+        #expect(url(4).contains("updated_at=") == false)
+        #expect(url(5).contains("/rest/v1/queue_items"))
+        #expect(url(6).contains("on_conflict=guid"))
+        #expect(requests[6].httpMethod == "POST")
+        #expect(url(7).contains("on_conflict=user_id"))
+        #expect(bodyText(requests[7]).contains("user-1"))
+        #expect(url(8).contains("/rest/v1/playback_history"))
+        #expect(url(9).contains("/rest/v1/favorites"))
+        #expect(url(10).contains("/rest/v1/queue_items"))
+        #expect(requests[11].httpMethod == "DELETE")
+        #expect(url(11).contains("podcast_id=eq.pod-1"))
+        #expect(url(12).contains("episode_id=eq.ep-1"))
+        #expect(requests[12].httpMethod == "DELETE")
+        #expect(url(13).contains("/rest/v1/queue_items"))
+        #expect(url(13).contains("episode_id=eq.ep-1"))
+
+        let anonymous = makeRemote(userID: "")
+        await #expect(throws: SyncAuthError.notConfigured) {
+            _ = try await anonymous.fetchSubscriptions()
+        }
+        await #expect(throws: SyncAuthError.notConfigured) {
+            try await anonymous.deleteFavorite(id: "ep-1")
+        }
+    }
+
+    @Test func iTunesSearchBuildsQueryAndRejectsEmptyOrHTTPError() async throws {
+        TestURLProtocol.reset()
+        let client = ITunesPodcastSearchClient(session: TestURLProtocol.makeSession(), maxRetries: 0)
+        await #expect(throws: DirectorySearchError.emptyTerm) {
+            _ = try await client.search(term: "   ")
+        }
+
+        try TestURLProtocol.enqueue(.json(200, object: [
+            "results": [
+                [
+                    "collectionName": "Swift Talk",
+                    "feedUrl": "https://example.com/feed.xml",
+                    "collectionId": 42,
+                    "artistName": "Author",
+                ],
+                ["collectionName": "   "],
+            ],
+        ]))
+        let hits = try await client.search(term: "swift", limit: 80, country: "CN")
+        #expect(hits.count == 1)
+        #expect(hits[0].title == "Swift Talk")
+        #expect(hits[0].feedURL == "https://example.com/feed.xml")
+        let req = try #require(TestURLProtocol.recordedRequests().first)
+        let query = req.url?.absoluteString ?? ""
+        #expect(query.contains("itunes.apple.com/search"))
+        #expect(query.contains("media=podcast"))
+        #expect(query.contains("country=CN"))
+        #expect(query.contains("limit=50"))
+
+        TestURLProtocol.reset()
+        TestURLProtocol.enqueue(.data(500, body: Data("no".utf8)))
+        await #expect(throws: DirectorySearchError.self) {
+            _ = try await ITunesPodcastSearchClient(
+                session: TestURLProtocol.makeSession(),
+                maxRetries: 0
+            ).search(term: "swift")
+        }
+    }
+
+    private func makeRemote(userID: @escaping @Sendable () -> String?) -> HTTPSyncRemote {
+        HTTPSyncRemote(
+            config: configuredConfig(),
+            accessToken: { "tok" },
+            userID: userID,
+            urlSession: TestURLProtocol.makeSession()
+        )
+    }
+
+    private func makeRemote(userID: String) -> HTTPSyncRemote {
+        makeRemote(userID: { userID })
+    }
+
+    private func bodyText(_ request: URLRequest) -> String {
+        if let body = request.httpBody, let text = String(data: body, encoding: .utf8) {
+            return text
+        }
+        return ""
+    }
 }
 

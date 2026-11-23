@@ -28,6 +28,36 @@ import LarkFMCore
     #expect(listed[0].title == "One")
 }
 
+@Test func queuePlayNextDequeuesAndReorders() async throws {
+    let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+    let queue = store.makeQueueRepository()
+    let feed = try FeedKey.fromRawURLString("https://example.com/qn.xml")
+    func entry(_ key: String) -> QueueEntrySnapshot {
+        QueueEntrySnapshot(
+            feedKey: feed,
+            episodeKey: EpisodeKey(rawValue: key, source: .guid),
+            title: key,
+            enclosureURL: "https://cdn.example.com/\(key).mp3",
+            sortIndex: 99
+        )
+    }
+
+    #expect(try await queue.addToEnd(entry("a")) == .inserted)
+    #expect(try await queue.playNext(entry("b")) == .inserted)
+    #expect(try await queue.playNext(entry("b")) == .alreadyQueued)
+    #expect(try await queue.listQueue().map(\.title) == ["b", "a"])
+
+    try await queue.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+    #expect(try await queue.listQueue().map(\.title) == ["a", "b"])
+
+    #expect(try await queue.dequeueFront()?.title == "a")
+    let remaining = try await queue.listQueue()
+    #expect(remaining.map(\.title) == ["b"])
+    #expect(remaining.first?.sortIndex == 0)
+    #expect(try await queue.dequeueFront()?.title == "b")
+    #expect(try await queue.dequeueFront() == nil)
+}
+
 @Test func favoritesAndHistoryClearKeepsProgress() async throws {
     let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
     let feed = try FeedKey.fromRawURLString("https://example.com/h.xml")

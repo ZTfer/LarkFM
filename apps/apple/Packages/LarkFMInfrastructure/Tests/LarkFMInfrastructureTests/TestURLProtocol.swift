@@ -53,8 +53,12 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        var recordedRequest = request
+        if recordedRequest.httpBody == nil, let streamed = Self.readBodyStream(request) {
+            recordedRequest.httpBody = streamed
+        }
         Self.lock.lock()
-        Self.recorded.append(request)
+        Self.recorded.append(recordedRequest)
         let stub = Self.stubs.isEmpty ? nil : Self.stubs.removeFirst()
         Self.lock.unlock()
 
@@ -78,6 +82,21 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    private static func readBodyStream(_ request: URLRequest) -> Data? {
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 1024)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let count = stream.read(buffer, maxLength: 1024)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
 
     static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral

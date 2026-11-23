@@ -8,11 +8,13 @@ import Testing
 struct ApplicationServicesBehaviorTests {
     private func makeServices(
         auth: FakeAuthClient = FakeAuthClient(),
-        payload: Data = Data("audio".utf8)
+        payload: Data = Data("audio".utf8),
+        fetcher: (any FeedFetching)? = nil
     ) throws -> (ApplicationServices, FakeAuthClient, DownloadFileStore) {
         let files = try DownloadFileStore.temporaryRoot()
         let services = ApplicationServices(
             configurationFactory: { PersistenceStoreConfiguration(inMemory: true) },
+            fetcherFactory: { fetcher ?? URLSessionFeedFetcher() },
             downloadTransportFactory: { ScriptedDownloadTransport(script: .succeed(payload)) },
             fileStoreFactory: { files },
             authFactory: { auth }
@@ -249,6 +251,162 @@ struct ApplicationServicesBehaviorTests {
         try await Task.sleep(nanoseconds: 50_000_000)
         #expect(after.syncInvocationCount >= 1)
         after.stopPeriodic()
+    }
+
+    @Test func syncNowBeforeBootstrapIsSkipped() async throws {
+        let services = ApplicationServices(
+            configurationFactory: { PersistenceStoreConfiguration(inMemory: true) },
+            authFactory: { FakeAuthClient() }
+        )
+        let result = await services.syncNow()
+        #expect(result.status == .skipped)
+        await #expect(throws: SyncAuthError.notConfigured) {
+            try await services.signInEmail(email: "a@b.c", password: "x")
+        }
+    }
+
+    @Test func authFacadeSignsInSyncsAndSignsOut() async throws {
+        let auth = FakeAuthClient()
+        let (services, _, _) = try makeServices(auth: auth)
+        defer { services.syncScheduler?.stopPeriodic() }
+
+        #expect(services.authConfigured)
+        #expect(services.exportDiagnostics().contains("ready"))
+        await services.persistPlaybackForTermination()
+
+        try await services.signInEmail(email: "a@b.c", password: "x")
+        #expect(services.authSession?.email == "a@b.c")
+        let result = await services.syncNow()
+        #expect(result.status == .success)
+        #expect(await services.lastSyncTime() != nil)
+
+        try await services.signUpEmail(email: "b@b.c", password: "y")
+        #expect(services.authSession?.email == "b@b.c")
+        try await services.signOut()
+        #expect(services.authSession == nil)
+    }
+
+    @Test func refreshCancelAndResubscribeRoundTrip() async throws {
+        let fetcher = ScriptedFeedFetcher()
+        let (services, _, _) = try makeServices(fetcher: fetcher)
+        services.syncScheduler?.stopPeriodic()
+        let episode = try await seedSubscribedEpisode(services, host: "refresh-svc.test", guid: "g-refresh")
+        let repo = try #require(services.subscriptionRepository)
+        let canonical = try #require(
+            try await repo.fetchSubscription(feedKey: episode.feedKey)?.feed?.canonicalURL
+        )
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel><title>Svc Show</title>
+        <item><title>Svc Ep</title><guid>g-refresh</guid>
+        <enclosure url="https://cdn.example/g-refresh.mp3" type="audio/mpeg"/></item>
+        <item><title>Fresh Ep</title><guid>g-fresh</guid>
+        <enclosure url="https://cdn.example/g-fresh.mp3" type="audio/mpeg"/></item>
+        </channel></rss>
+        """.data(using: .utf8)!
+        await fetcher.enqueue(url: canonical, data: xml)
+        await fetcher.enqueue(url: canonical, data: xml)
+        await fetcher.enqueue(url: canonical, data: xml)
+
+        services.refresh(feedKey: episode.feedKey)
+        try await waitUntil(timeout: 2) {
+            let titles = (try? await repo.listEpisodes(feedKey: episode.feedKey, limit: 10, offset: 0)) ?? []
+            return titles.contains { $0.title == "Fresh Ep" }
+        }
+        let beforeAll = await fetcher.fetchCount(for: canonical)
+        services.refreshAll()
+        try await waitUntil(timeout: 2) {
+            await fetcher.fetchCount(for: canonical) > beforeAll
+        }
+
+        try await services.cancelSubscription(feedKey: episode.feedKey)
+        #expect(try await repo.listSubscriptions().isEmpty)
+        let cancelled = try await repo.listSubscriptions(includingCancelled: true)
+        #expect(cancelled.first?.status == .cancelled)
+
+        try await services.resubscribe(feedKey: episode.feedKey)
+        #expect(try await repo.listSubscriptions().count == 1)
+    }
+
+    @Test func queueDownloadHistoryAndPlayEpisode() async throws {
+        let (services, _, _) = try makeServices(payload: silentWAV())
+        services.syncScheduler?.stopPeriodic()
+        let repo = try #require(services.subscriptionRepository)
+        let feedURL = URL(string: "https://queue-svc.test/feed.xml")!
+        let parsed = ParsedFeed(
+            title: "Queue Show",
+            link: nil,
+            summary: "",
+            author: nil,
+            artworkURL: nil,
+            episodes: ["a", "b"].map { key in
+                ParsedEpisode(
+                    episodeKey: EpisodeKey.resolve(
+                        guid: key,
+                        link: nil,
+                        enclosureURL: "https://cdn.example/\(key).mp3",
+                        title: key,
+                        pubDate: Date()
+                    )!,
+                    title: key,
+                    guid: key,
+                    enclosureURL: "https://cdn.example/\(key).mp3",
+                    pubDate: Date(),
+                    durationMs: 200
+                )
+            },
+            skippedCount: 0
+        )
+        let sub = try await repo.confirmSubscribe(feedURL: feedURL, parsed: parsed)
+        let episodes = try await repo.listEpisodes(feedKey: sub.feedKey, limit: 5, offset: 0)
+        let first = try #require(episodes.first { $0.title == "a" })
+        let second = try #require(episodes.first { $0.title == "b" })
+
+        await services.addToEnd(first)
+        await services.playNext(second)
+        let order = try await services.queueRepository?.listQueue().map(\.title)
+        #expect(order == ["b", "a"])
+
+        try await services.historyRepository?.upsertHistory(
+            ListeningHistorySnapshot(
+                feedKey: first.feedKey,
+                episodeKey: first.episodeKey,
+                title: first.title,
+                enclosureURL: first.enclosureURL,
+                lastListenedAt: Date()
+            )
+        )
+        await services.clearListeningHistory()
+        #expect(try await services.historyRepository?.listHistory(limit: 10).isEmpty == true)
+
+        let revision = services.downloadRevision
+        let batch = await services.downloadAllVisible(episodes)
+        #expect(batch.added == 2)
+        #expect(services.downloadRevision > revision)
+        let downloads = try #require(services.store?.makeDownloadRepository())
+        try await waitUntil(timeout: 2) {
+            ((try? await downloads.listAssets().filter(\.isValid).count) ?? 0) == 2
+        }
+
+        await services.playEpisode(first)
+        try await waitUntil(timeout: 6) {
+            guard let status = services.playback?.status else { return false }
+            if case .playing = status { return true }
+            if case .paused = status { return true }
+            if case .failed = status { return true }
+            return false
+        }
+        services.playback?.stopAndClear()
+        await services.playback?.waitForPendingCommands()
+
+        let missing = EpisodeSnapshot(
+            feedKey: first.feedKey,
+            episodeKey: EpisodeKey(rawValue: "missing", source: .guid),
+            title: "missing"
+        )
+        await services.playEpisode(missing)
+        await services.playback?.waitForPendingCommands()
+        #expect(services.playback?.current == nil)
     }
 }
 

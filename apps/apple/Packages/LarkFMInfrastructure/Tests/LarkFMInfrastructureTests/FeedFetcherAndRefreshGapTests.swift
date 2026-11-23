@@ -87,4 +87,37 @@ struct FeedFetcherAndRefreshGapTests {
         let dueCount = await fetcher.fetchCount(for: canonical)
         #expect(dueCount == 1)
     }
+
+    @Test @MainActor func refreshAllRefreshesActiveFeedsAndSetIntervalPersists() async throws {
+        let previous = RefreshSettings.load()
+        defer { RefreshSettings.save(previous) }
+
+        let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+        let repo = store.makeSubscriptionRepository()
+        let data = try fixtureBasic()
+        let parsed = try RSSFeedParser.parse(data: data)
+        let feedURL = URL(string: "https://example.com/all.xml")!
+        let sub = try await repo.confirmSubscribe(feedURL: feedURL, parsed: parsed)
+        let canonical = try #require(sub.feed?.canonicalURL)
+
+        let fetcher = ScriptedFeedFetcher()
+        await fetcher.enqueue(url: canonical, data: data)
+        let coordinator = FeedRefreshCoordinator(
+            fetcher: fetcher,
+            repository: repo,
+            interval: .off,
+            maxConcurrent: 1
+        )
+        coordinator.setInterval(.off)
+        #expect(RefreshSettings.load() == .off)
+
+        await coordinator.refreshAll()
+        #expect(coordinator.isRefreshingAll == false)
+        #expect(coordinator.perFeedPhase[sub.feedKey.rawValue] == .succeeded)
+        #expect(await fetcher.fetchCount(for: canonical) == 1)
+
+        coordinator.setInterval(.minutes30)
+        #expect(RefreshSettings.load() == .minutes30)
+        coordinator.stopTimer()
+    }
 }

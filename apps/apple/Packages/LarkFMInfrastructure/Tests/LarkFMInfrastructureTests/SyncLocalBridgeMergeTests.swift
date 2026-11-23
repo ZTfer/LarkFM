@@ -468,6 +468,70 @@ struct SyncLocalBridgeMergeTests {
         let last = try await fx.syncStore.lastPushedSubscriptionIDs(userID: "u1")
         #expect(last.contains(fx.cloudPodcastID))
     }
+
+    @Test func historyAndQueuePushRowsIncludeMappedLocalState() async throws {
+        let fx = try await Fixture.make(host: "push-rows.test", guid: "guid-push-rows")
+        let listenedAt = Date(timeIntervalSince1970: 1_710_000_000)
+        try await fx.episodeState.upsertProgress(
+            EpisodeStateSnapshot(
+                feedKey: fx.feedKey,
+                episodeKey: fx.episode.episodeKey,
+                positionMs: 500,
+                durationMs: 1_000,
+                isCompleted: false,
+                lastPlayedAt: listenedAt,
+                title: fx.episode.title,
+                enclosureURL: fx.episode.enclosureURL
+            )
+        )
+        try await fx.history.upsertHistory(
+            ListeningHistorySnapshot(
+                feedKey: fx.feedKey,
+                episodeKey: fx.episode.episodeKey,
+                title: fx.episode.title,
+                enclosureURL: fx.episode.enclosureURL,
+                durationMs: 1_000,
+                lastListenedAt: listenedAt
+            )
+        )
+        try await fx.favorites.addFavorite(
+            FavoriteSnapshot(
+                feedKey: fx.feedKey,
+                episodeKey: fx.episode.episodeKey,
+                title: fx.episode.title,
+                enclosureURL: fx.episode.enclosureURL,
+                favoritedAt: listenedAt
+            )
+        )
+        _ = try await fx.queue.addToEnd(
+            QueueEntrySnapshot(
+                feedKey: fx.feedKey,
+                episodeKey: fx.episode.episodeKey,
+                title: fx.episode.title,
+                enclosureURL: fx.episode.enclosureURL ?? "",
+                durationMs: 1_000,
+                sortIndex: 0
+            )
+        )
+
+        let history = try await fx.bridge.historyPushRows(since: nil)
+        let historyRow = try #require(history.first)
+        #expect(historyRow[SyncCloudCodec.episodeID] == fx.cloudEpisodeID)
+        #expect(historyRow[SyncCloudCodec.playProgress] == "0.5")
+        #expect(historyRow[SyncCloudCodec.isPlayed] == "false")
+        #expect(historyRow[SyncCloudCodec.status] == "playing")
+        #expect(historyRow[SyncCloudCodec.lastPlayedPositionMs] == "500")
+        #expect(historyRow[SyncCloudCodec.podcastItunesID]?.isEmpty == false)
+
+        let favorites = try await fx.bridge.favoritePushRows(since: nil)
+        #expect(favorites.first?[SyncCloudCodec.episodeID] == fx.cloudEpisodeID)
+        #expect(favorites.first?[SyncCloudCodec.episodeGuid]?.hasPrefix("ek:") == true)
+
+        let queue = try await fx.bridge.queuePushRows(since: Date())
+        #expect(queue.first?[SyncCloudCodec.episodeID] == fx.cloudEpisodeID)
+        #expect(queue.first?[SyncCloudCodec.position] == "0")
+        #expect(queue.first?[SyncCloudCodec.podcastItunesID]?.isEmpty == false)
+    }
 }
 
 private extension EpisodeSnapshot {

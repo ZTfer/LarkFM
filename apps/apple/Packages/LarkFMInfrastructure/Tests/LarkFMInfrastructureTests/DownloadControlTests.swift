@@ -352,6 +352,47 @@ struct DownloadControlTests {
         let remaining = Set(try await downloadStore.listAssets().filter(\.isValid).map(\.episodeKey.rawValue))
         #expect(remaining == Set(["unplayed"]))
     }
+
+    @Test @MainActor func reconcileOnLaunchPausesJobsAndInvalidatesMissingFiles() async throws {
+        let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+        let downloadStore = store.makeDownloadRepository()
+        let files = try DownloadFileStore.temporaryRoot()
+        let feed = try FeedKey.fromRawURLString("https://example.com/reconcile.xml")
+        let episode = EpisodeKey(rawValue: "ep-reconcile", source: .guid)
+        try await downloadStore.upsertJob(
+            DownloadJobSnapshot(
+                feedKey: feed,
+                episodeKey: episode,
+                title: "Partial",
+                enclosureURL: "https://cdn.example.com/partial.mp3",
+                status: .downloading,
+                progress: 0.4
+            )
+        )
+        try await downloadStore.upsertAsset(
+            DownloadAssetSnapshot(
+                feedKey: feed,
+                episodeKey: episode,
+                title: "Partial",
+                enclosureURL: "https://cdn.example.com/partial.mp3",
+                relativePath: "missing.audio",
+                byteSize: 12,
+                isValid: true
+            )
+        )
+
+        let coordinator = DownloadCoordinator(
+            store: downloadStore,
+            files: files,
+            transport: ScriptedDownloadTransport(script: .succeed(Data()))
+        )
+        await coordinator.reconcileOnLaunch()
+
+        let job = try await downloadStore.fetchJob(feedKey: feed, episodeKey: episode)
+        #expect(job?.status == .paused)
+        let asset = try #require(try await downloadStore.listAssets().first)
+        #expect(asset.isValid == false)
+    }
 }
 
 @MainActor

@@ -15,8 +15,10 @@ final class FakePlaybackEngine: PlaybackEngine {
     private(set) var isPlaying = false
     private(set) var loadedURLs: [URL] = []
     var loadDelayNanoseconds: UInt64 = 0
+    var loadError: (any Error)?
 
     func load(url: URL, sessionID: PlaybackSessionID) async throws {
+        if let loadError { throw loadError }
         boundSessionID = sessionID
         loadedURLs.append(url)
         onStatus?(.loading, sessionID)
@@ -331,4 +333,75 @@ func playbackRateAndSkipUsePlaybackSettings() async throws {
     controller.skipBackward()
     await controller.waitForPendingCommands()
     #expect(controller.positionMs == 20_000)
+}
+
+@Test @MainActor
+func resumeToggleMarkCompletedAndStopClear() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    var completed: [EpisodeKey] = []
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    controller.attach(
+        queue: InMemoryQueueRepository(),
+        history: InMemoryHistoryRepository(),
+        onEpisodeCompleted: { completed.append($0.episodeKey) }
+    )
+
+    controller.resume()
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .idle)
+
+    let identity = try makeIdentity(key: "controls", title: "Controls")
+    controller.play(identity)
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .playing)
+
+    controller.togglePlayPause()
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .paused)
+    #expect(engine.isPlaying == false)
+
+    controller.togglePlayPause()
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .playing)
+
+    controller.markCompleted()
+    await controller.waitForPendingCommands()
+    #expect(completed.map(\.rawValue) == ["controls"])
+    let marked = try await repo.fetchState(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
+    #expect(marked?.isCompleted == true)
+
+    controller.markUnplayed()
+    await controller.waitForPendingCommands()
+    let reset = try await repo.fetchState(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
+    #expect(reset?.isCompleted == false)
+    #expect(reset?.positionMs == 0)
+    #expect(engine.positionMs == 0)
+    #expect(controller.status == .playing)
+
+    controller.stopAndClear()
+    await controller.waitForPendingCommands()
+    #expect(controller.current == nil)
+    #expect(controller.status == .idle)
+    #expect(controller.positionMs == 0)
+}
+
+@Test @MainActor
+func togglePlayPauseRetriesAfterLoadFailure() async throws {
+    let engine = FakePlaybackEngine()
+    engine.loadError = PlaybackEngineError.loadFailed
+    let controller = PlaybackController(engine: engine, stateRepository: InMemoryEpisodeStateRepository())
+    let identity = try makeIdentity(key: "retry", title: "Retry")
+    controller.play(identity)
+    await controller.waitForPendingCommands()
+    guard case .failed = controller.status else {
+        Issue.record("expected failed status, got \(controller.status)")
+        return
+    }
+
+    engine.loadError = nil
+    controller.togglePlayPause()
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .playing)
+    #expect(engine.loadedURLs.count == 1)
 }
