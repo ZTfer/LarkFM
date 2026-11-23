@@ -126,7 +126,7 @@ struct RootShellView: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 12)
-        .frame(height: 40)
+        .frame(height: MacShellMetrics.headerHeight)
     }
     #endif
 
@@ -179,7 +179,7 @@ struct RootShellView: View {
         VStack(spacing: 0) {
             #if os(macOS)
             Color.clear
-                .frame(height: 40)
+                .frame(height: MacShellMetrics.headerHeight)
                 .accessibilityHidden(true)
             #endif
             VStack(spacing: 4) {

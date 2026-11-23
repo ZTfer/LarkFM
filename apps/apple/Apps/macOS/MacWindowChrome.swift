@@ -1,6 +1,12 @@
 import AppKit
 import SwiftUI
 
+/// Height of the sidebar spacer and the content toolbar. Traffic lights are
+/// centered in this row so they line up with the toolbar title.
+enum MacShellMetrics {
+    static let headerHeight: CGFloat = 40
+}
+
 /// Makes the SwiftUI window a transparent-titlebar shell so custom chrome can
 /// sit under the real traffic lights.
 struct MacWindowChrome: NSViewRepresentable {
@@ -50,6 +56,11 @@ fileprivate final class WindowChromeView: NSView {
         scheduleConfigure()
     }
 
+    override func layout() {
+        super.layout()
+        positionTrafficLights()
+    }
+
     /// Window mutations during SwiftUI update or AppKit layout trap with
     /// EXC_BREAKPOINT. Apply the titlebar on the next turn instead.
     func scheduleConfigure() {
@@ -78,21 +89,49 @@ fileprivate final class WindowChromeView: NSView {
         positionTrafficLights()
     }
 
+    private var isPositioningTrafficLights = false
+
+    /// Centers the real window buttons in the custom header row. The system
+    /// titlebar is shorter than that row, so centering in the button container
+    /// leaves the lights sitting above the toolbar title.
     func positionTrafficLights() {
-        guard let window else { return }
+        guard !isPositioningTrafficLights else { return }
+        guard let window, !window.styleMask.contains(.fullScreen),
+              let contentView = window.contentView, contentView.window === window else { return }
         let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
         let buttons = kinds.compactMap { window.standardWindowButton($0) }
         guard let first = buttons.first, let container = first.superview else { return }
-        let diameter = first.frame.width
-        let gap: CGFloat = 8
+
+        let headerHeight = MacShellMetrics.headerHeight
+        // Window base coordinates stay bottom-left even when the SwiftUI
+        // hosting view is flipped. Converting through contentView.bounds
+        // put the buttons on the bottom edge.
+        let contentInWindow = contentView.convert(contentView.bounds, to: nil)
+        guard contentInWindow.height > headerHeight else { return }
+        let originYInWindow = contentInWindow.maxY - (headerHeight + first.frame.height) / 2
+        let originY = container.convert(NSPoint(x: 0, y: originYInWindow), from: nil).y
+        let gap = trafficLightGap(between: buttons)
         let leading: CGFloat = 18
-        let y = max(0, (container.bounds.height - diameter) / 2)
+
+        isPositioningTrafficLights = true
+        defer { isPositioningTrafficLights = false }
         for (index, button) in buttons.enumerated() {
-            let x = leading + CGFloat(index) * (diameter + gap)
-            let origin = NSPoint(x: x, y: y)
+            let origin = NSPoint(
+                x: leading + CGFloat(index) * (button.frame.width + gap),
+                y: originY
+            )
             if button.frame.origin != origin {
                 button.setFrameOrigin(origin)
             }
         }
+    }
+
+    /// Keep the spacing AppKit already chose. Fall back when the buttons have
+    /// not been laid out yet.
+    private func trafficLightGap(between buttons: [NSButton]) -> CGFloat {
+        guard buttons.count > 1 else { return 8 }
+        let measured = buttons[1].frame.minX - buttons[0].frame.maxX
+        if measured > 1, measured < 24 { return measured }
+        return 8
     }
 }
