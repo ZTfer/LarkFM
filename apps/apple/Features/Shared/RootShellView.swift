@@ -4,16 +4,14 @@ import SwiftUI
 
 struct RootShellView: View {
     @Bindable var services: ApplicationServices
-    @State private var library: LibraryModel
-    @State private var showingAddFeed = false
-    @State private var clearHistoryConfirm = false
-    @State private var showingSearch = false
-    @State private var detailEpisode: EpisodeSnapshot?
+    @State private var model: RootShellViewModel
     @Environment(\.scenePhase) private var scenePhase
+
+    private var library: LibraryModel { model.library }
 
     init(services: ApplicationServices) {
         self.services = services
-        _library = State(initialValue: LibraryModel(services: services))
+        _model = State(initialValue: RootShellViewModel(services: services))
     }
 
     var body: some View {
@@ -49,7 +47,7 @@ struct RootShellView: View {
                 Task { await services.refreshCoordinator?.refreshDueSubscriptions() }
             }
         }
-        .sheet(isPresented: $showingAddFeed) {
+        .sheet(isPresented: $model.showingAddFeed) {
             AddFeedView(services: services)
         }
         .confirmationDialog(
@@ -69,7 +67,7 @@ struct RootShellView: View {
         }
         .confirmationDialog(
             "Clear listening history? Progress and favorites are kept.",
-            isPresented: $clearHistoryConfirm,
+            isPresented: $model.clearHistoryConfirm,
             titleVisibility: .visible
         ) {
             Button("Clear History", role: .destructive) {
@@ -94,10 +92,11 @@ struct RootShellView: View {
     #if os(macOS)
     private var macDesktop: some View {
         HStack(spacing: 0) {
-            sidebar
-                .frame(width: 200)
-                .frame(maxHeight: .infinity)
-                .background(Color.primary.opacity(0.05))
+            SidebarView(
+                selection: model.sidebarSelection,
+                onSelect: model.select,
+                onAddPodcast: model.showAddPodcast
+            )
             VStack(spacing: 0) {
                 macToolbar
                 detailBody
@@ -112,8 +111,8 @@ struct RootShellView: View {
         HStack(spacing: 16) {
             breadcrumb
             Spacer(minLength: 8)
-            if case .history = library.selection, detailEpisode == nil, !showingSearch {
-                Button("Clear") { clearHistoryConfirm = true }
+            if model.showsHistoryActions {
+                Button("Clear") { model.clearHistoryConfirm = true }
                     .buttonStyle(.plain)
                     .font(.system(size: 12))
                     .disabled(library.history.isEmpty)
@@ -159,9 +158,9 @@ struct RootShellView: View {
                     ToolbarItemGroup(placement: .primaryAction) {
                         toolbarActions
                     }
-                    if case .history = library.selection, detailEpisode == nil, !showingSearch {
+                    if model.showsHistoryActions {
                         ToolbarItem(placement: .destructiveAction) {
-                            Button("Clear") { clearHistoryConfirm = true }
+                            Button("Clear") { model.clearHistoryConfirm = true }
                                 .disabled(library.history.isEmpty)
                         }
                     }
@@ -169,21 +168,15 @@ struct RootShellView: View {
         }
         .toolbar(removing: .sidebarToggle)
     }
-    #endif
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            #if os(macOS)
-            Color.clear
-                .frame(height: MacShellMetrics.headerHeight)
-                .accessibilityHidden(true)
-            #endif
             VStack(spacing: 4) {
                 sidebarRow(
                     "Queue",
                     systemImage: "music.note.list",
                     selected: isSelected(.queue)
-                ) { select(.queue) }
+                ) { model.select(.queue) }
 
                 libraryRow
 
@@ -191,13 +184,13 @@ struct RootShellView: View {
                     "Storage",
                     systemImage: "externaldrive",
                     selected: isSelected(.downloads)
-                ) { select(.downloads) }
+                ) { model.select(.downloads) }
 
                 sidebarRow(
                     "Favorite",
                     systemImage: "star",
                     selected: isSelected(.favorites)
-                ) { select(.favorites) }
+                ) { model.select(.favorites) }
             }
             .padding(.horizontal, 8)
             .padding(.top, 4)
@@ -212,7 +205,7 @@ struct RootShellView: View {
 
     private var libraryRow: some View {
         HStack(spacing: 0) {
-            Button { select(.library) } label: {
+            Button { model.select(.library) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "square.grid.2x2")
                         .frame(width: 16)
@@ -224,7 +217,7 @@ struct RootShellView: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(libraryHighlighted ? .isSelected : [])
 
-            Button { showingAddFeed = true } label: {
+            Button(action: model.showAddPodcast) {
                 Image(systemName: "plus")
                     .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
@@ -240,20 +233,9 @@ struct RootShellView: View {
     }
 
     private var settingsRow: some View {
-        #if os(macOS)
-        // Open the dedicated Settings scene (same path as ⌘,).
-        SettingsLink {
-            sidebarLabel("Settings", systemImage: "gearshape")
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        #else
         sidebarRow("Settings", systemImage: "gearshape", selected: isSelected(.settings)) {
-            select(.settings)
+            model.select(.settings)
         }
-        #endif
     }
 
     private func sidebarRow(
@@ -284,18 +266,27 @@ struct RootShellView: View {
         .foregroundStyle(.primary)
     }
 
+    private var libraryHighlighted: Bool {
+        model.sidebarSelection == .library
+    }
+
+    private func isSelected(_ selection: LibrarySidebarSelection) -> Bool {
+        library.selection == selection
+    }
+    #endif
+
     private var breadcrumb: some View {
         BreadcrumbView(segments: breadcrumbSegments)
     }
 
     private var breadcrumbSegments: [BreadcrumbSegment] {
-        if showingSearch, detailEpisode == nil {
+        if model.showingSearch {
             return [BreadcrumbSegment(id: "search", title: String(localized: "Search"))]
         }
-        if detailEpisode != nil {
+        if model.detailEpisode != nil {
             return [
                 BreadcrumbSegment(id: "parent", title: detailParentTitle) {
-                    detailEpisode = nil
+                    model.dismissEpisode()
                 },
                 BreadcrumbSegment(id: "episode", title: String(localized: "Episode Detail")),
             ]
@@ -305,7 +296,7 @@ struct RootShellView: View {
                 ?? String(localized: "Podcast Detail")
             return [
                 BreadcrumbSegment(id: "library", title: String(localized: "Library")) {
-                    select(.library)
+                    model.select(.library)
                 },
                 BreadcrumbSegment(id: "podcast", title: title),
             ]
@@ -332,12 +323,12 @@ struct RootShellView: View {
             sleepMenu(playback)
         }
         RoutePickerButton()
-        Button(action: toggleSearch) {
+        Button(action: model.toggleSearch) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(showingSearch ? Color.accentColor : Color.primary)
+        .foregroundStyle(model.showingSearch ? Color.accentColor : Color.primary)
         .keyboardShortcut("f", modifiers: .command)
         .help("Search")
         .accessibilityLabel(String(localized: "Search"))
@@ -384,17 +375,15 @@ struct RootShellView: View {
     @ViewBuilder
     private var detailBody: some View {
         Group {
-            if showingSearch, detailEpisode == nil {
+            if model.showingSearch {
                 SearchView(services: services)
-            } else if let episode = detailEpisode {
+            } else if let episode = model.detailEpisode {
                 EpisodeDetailView(
                     episode: episode,
                     podcastTitle: podcastTitle(for: episode.feedKey),
                     artworkURL: artworkURL(for: episode.feedKey),
                     onOpenPodcast: {
-                        detailEpisode = nil
-                        showingSearch = false
-                        Task { await library.selectSubscription(feedKey: episode.feedKey) }
+                        Task { await model.openPodcast(episode.feedKey) }
                     }
                 )
             } else {
@@ -478,7 +467,7 @@ struct RootShellView: View {
             summary: item.feed?.summary,
             artworkURL: item.feed?.artworkURL,
             onOpen: {
-                Task { await library.selectSubscription(feedKey: item.feedKey) }
+                Task { await model.openPodcast(item.feedKey) }
             }
         ) {
             podcastActions(item)
@@ -538,16 +527,6 @@ struct RootShellView: View {
         return current.feedKey == feedKey && current.episodeKey == episodeKey
     }
 
-    private var libraryHighlighted: Bool {
-        if case .library = library.selection { return true }
-        if case .subscription = library.selection { return true }
-        return false
-    }
-
-    private func isSelected(_ selection: LibrarySidebarSelection) -> Bool {
-        library.selection == selection
-    }
-
     private var sectionTitle: String {
         switch library.selection {
         case .queue, nil: return String(localized: "Queue")
@@ -574,22 +553,6 @@ struct RootShellView: View {
         case .subscription:
             return library.selectedSubscription?.feed?.title ?? String(localized: "Library")
         }
-    }
-
-    private func select(_ selection: LibrarySidebarSelection) {
-        detailEpisode = nil
-        showingSearch = false
-        library.selection = selection
-    }
-
-    private func toggleSearch() {
-        detailEpisode = nil
-        showingSearch.toggle()
-    }
-
-    private func present(_ episode: EpisodeSnapshot) {
-        showingSearch = false
-        detailEpisode = episode
     }
 
     private func resolvedEpisode(
@@ -644,7 +607,7 @@ struct RootShellView: View {
                                 }
                             }
                         },
-                        onOpen: { present(episode) }
+                        onOpen: { model.presentEpisode(episode) }
                     ) {
                         Button("Play Next") {
                             if let identity = item.playbackIdentity {
@@ -716,7 +679,7 @@ struct RootShellView: View {
                                 playFavorite(item)
                             }
                         },
-                        onOpen: { present(episode) }
+                        onOpen: { model.presentEpisode(episode) }
                     ) {
                         Button("Play") { playFavorite(item) }
                     }
@@ -759,7 +722,7 @@ struct RootShellView: View {
                                 playHistory(item)
                             }
                         },
-                        onOpen: { present(episode) }
+                        onOpen: { model.presentEpisode(episode) }
                     ) {
                         Button("Play") { playHistory(item) }
                     }
@@ -898,9 +861,9 @@ struct RootShellView: View {
                     Task { await services.playEpisode(episode) }
                 }
             },
-            onOpen: { present(episode) }
+            onOpen: { model.presentEpisode(episode) }
         ) {
-            Button("Details") { present(episode) }
+            Button("Details") { model.presentEpisode(episode) }
             Button("Play Next") { Task { await services.playNext(episode) } }
             Button("Add to End") { Task { await services.addToEnd(episode) } }
             Button("Download") { Task { await services.download(episode) } }
