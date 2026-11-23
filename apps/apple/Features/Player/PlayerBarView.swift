@@ -5,77 +5,46 @@ import SwiftUI
 struct PlayerBarView: View {
     @Bindable var playback: PlaybackController
     var artworkURL: String?
+    var publishedAt: Date?
 
     @State private var isSeeking = false
     @State private var seekDraft: Double = 0
 
     var body: some View {
         if playback.current != nil {
-            VStack(spacing: 8) {
-                HStack(spacing: 12) {
-                    PodcastArtworkView(urlString: artworkURL, size: 40, cornerRadius: 6)
+            HStack(spacing: 8) {
+                PodcastArtworkView(urlString: artworkURL, size: 40, cornerRadius: 8)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(titleText)
-                            .font(.headline)
-                            .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    if case .failed = playback.status {
                         Text(statusLabel)
-                            .font(.caption)
+                            .font(.system(size: 8))
+                            .foregroundStyle(.red)
+                            .lineLimit(1)
+                    } else if let publishedAt {
+                        Text(PlaybackFormatting.longDate(publishedAt))
+                            .font(.system(size: 8))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
 
-                    Spacer(minLength: 8)
-                    controlButtons
+                    Text(titleText)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    thinProgress
                 }
 
-                HStack(spacing: 8) {
-                    Text(PlaybackFormatting.clockLabel(displayPositionMs))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, alignment: .leading)
-                    Slider(
-                        value: Binding(
-                            get: { isSeeking ? seekDraft : Double(displayPositionMs) },
-                            set: { seekDraft = $0 }
-                        ),
-                        in: 0...Double(max(sliderMax, 1)),
-                        onEditingChanged: { editing in
-                            if editing {
-                                isSeeking = true
-                                seekDraft = Double(displayPositionMs)
-                            } else {
-                                isSeeking = false
-                                playback.seek(toMs: Int(seekDraft))
-                            }
-                        }
-                    )
-                    .disabled(durationMs == nil)
-                    .accessibilityLabel(String(localized: "Playback position"))
-                    .accessibilityValue(PlaybackFormatting.clockLabel(displayPositionMs))
-                    Text(durationMs.map(PlaybackFormatting.clockLabel) ?? "--:--")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, alignment: .trailing)
-                }
-
-                HStack {
-                    rateMenu
-                    sleepMenu
-                    Spacer()
-                    Toggle("Continuous play", isOn: Binding(
-                        get: { playback.continuousPlay },
-                        set: { playback.continuousPlay = $0 }
-                    ))
-                    .font(.caption)
-                    #if os(macOS)
-                    .toggleStyle(.checkbox)
-                    #endif
-                }
+                controlButtons
+                    .padding(.leading, 8)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.bar)
+            .padding(.leading, 12)
+            .padding(.trailing, 18)
+            .frame(maxWidth: .infinity)
+            .frame(height: 60)
+            .background(.ultraThickMaterial, in: Capsule())
+            .shadow(color: .black.opacity(0.1), radius: 9, y: 6)
             .accessibilityElement(children: .contain)
         }
     }
@@ -87,59 +56,82 @@ struct PlayerBarView: View {
         return String(localized: "Untitled episode")
     }
 
-    private var controlButtons: some View {
-        HStack(spacing: 10) {
-            Button { playback.skipBackward() } label: {
-                Image(systemName: "gobackward.\(PlaybackSettings.skipBackSeconds())")
+    private var thinProgress: some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let span = Double(max(sliderMax, 1))
+            let fraction = min(max(Double(displayPositionMs) / span, 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.12))
+                    .frame(height: 2)
+                Capsule()
+                    .fill(Color.primary)
+                    .frame(width: width * fraction, height: 2)
             }
-            .buttonStyle(.borderless)
+            .frame(maxHeight: .infinity, alignment: .center)
+            .contentShape(Rectangle())
+            .gesture(seekGesture(width: width, span: span))
+        }
+        .frame(height: 12)
+        .accessibilityElement()
+        .accessibilityLabel(String(localized: "Playback position"))
+        .accessibilityValue(PlaybackFormatting.clockLabel(displayPositionMs))
+        .accessibilityAdjustableAction { direction in
+            let delta = direction == .increment ? 15_000 : -15_000
+            playback.seek(toMs: min(max(displayPositionMs + delta, 0), sliderMax))
+        }
+    }
+
+    private func seekGesture(width: CGFloat, span: Double) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                guard durationMs != nil else { return }
+                isSeeking = true
+                let x = min(max(0, value.location.x), width)
+                seekDraft = span * Double(x / width)
+            }
+            .onEnded { _ in
+                guard durationMs != nil else { return }
+                isSeeking = false
+                playback.seek(toMs: Int(seekDraft))
+            }
+    }
+
+    private var controlButtons: some View {
+        HStack(spacing: 14) {
+            Button { playback.skipBackward() } label: {
+                Image(systemName: skipSymbol(seconds: PlaybackSettings.skipBackSeconds(), forward: false))
+                    .font(.system(size: 14))
+            }
+            .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Skip back"))
 
             Button { playback.togglePlayPause() } label: {
                 Image(systemName: playPauseSymbol)
-                    .font(.title2)
+                    .font(.system(size: 22))
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .disabled(!canToggle)
             .accessibilityLabel(playPauseAccessibilityLabel)
 
             Button { playback.skipForward() } label: {
-                Image(systemName: "goforward.\(PlaybackSettings.skipForwardSeconds())")
+                Image(systemName: skipSymbol(seconds: PlaybackSettings.skipForwardSeconds(), forward: true))
+                    .font(.system(size: 14))
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Skip forward"))
         }
+        .foregroundStyle(.primary)
     }
 
-    private var rateMenu: some View {
-        Menu("×\(String(format: "%g", playback.rate))") {
-            ForEach(PlaybackRateOption.allCases, id: \.rawValue) { option in
-                Button("×\(String(format: "%g", option.rawValue))") {
-                    playback.setRate(option.rawValue)
-                }
-            }
+    private func skipSymbol(seconds: Int, forward: Bool) -> String {
+        if #available(macOS 15, iOS 18, *) {
+            return forward
+                ? "\(seconds).arrow.trianglehead.clockwise"
+                : "\(seconds).arrow.trianglehead.counterclockwise"
         }
-        .font(.caption)
-    }
-
-    private var sleepMenu: some View {
-        Menu(sleepLabel) {
-            Button("Off") { playback.sleepTimer.setMode(.off) }
-            Button("15 min") { playback.sleepTimer.setMode(.minutes(15)) }
-            Button("30 min") { playback.sleepTimer.setMode(.minutes(30)) }
-            Button("45 min") { playback.sleepTimer.setMode(.minutes(45)) }
-            Button("60 min") { playback.sleepTimer.setMode(.minutes(60)) }
-            Button("End of Episode") { playback.sleepTimer.setMode(.endOfEpisode) }
-        }
-        .font(.caption)
-    }
-
-    private var sleepLabel: String {
-        switch playback.sleepTimer.state.mode {
-        case .off: return String(localized: "Sleep")
-        case .minutes(let m): return String(localized: "Sleep \(m)m")
-        case .endOfEpisode: return String(localized: "Sleep EOE")
-        }
+        return forward ? "goforward.\(seconds)" : "gobackward.\(seconds)"
     }
 
     private var durationMs: Int? {
@@ -151,7 +143,10 @@ struct PlayerBarView: View {
     }
 
     private var displayPositionMs: Int {
-        min(playback.positionMs, max(sliderMax, playback.positionMs))
+        if isSeeking {
+            return min(max(Int(seekDraft), 0), max(sliderMax, 1))
+        }
+        return min(playback.positionMs, max(sliderMax, playback.positionMs))
     }
 
     private var canToggle: Bool {

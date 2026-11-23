@@ -7,8 +7,19 @@ enum PlaybackFormatting {
         return formatter
     }()
 
-    static func relativeTime(from date: Date, now: Date = Date()) -> String {
-        relativeFormatter.localizedString(for: date, relativeTo: now)
+    private static let fullRelativeFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        return formatter
+    }()
+
+    static func relativeTime(from date: Date, now: Date = Date(), full: Bool = false) -> String {
+        let formatter = full ? fullRelativeFormatter : relativeFormatter
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
+    static func longDate(_ date: Date) -> String {
+        date.formatted(date: .long, time: .omitted)
     }
 
     /// Compact duration for play pills: `32 min`, `1 h`, `1.5 h`.

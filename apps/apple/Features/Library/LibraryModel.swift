@@ -4,6 +4,7 @@ import LarkFMInfrastructure
 import Observation
 
 enum LibrarySidebarSelection: Hashable {
+    case library
     case subscription(String)
     case queue
     case favorites
@@ -23,7 +24,9 @@ final class LibraryModel {
     var queue: [QueueEntrySnapshot] = []
     var favorites: [FavoriteSnapshot] = []
     var history: [ListeningHistorySnapshot] = []
-    var selection: LibrarySidebarSelection?
+    var selection: LibrarySidebarSelection? = .queue
+    /// Episodes resolved for queue, favorites, and the open podcast, keyed by feed|episode.
+    private(set) var episodeCatalog: [String: EpisodeSnapshot] = [:]
     var episodes: [EpisodeSnapshot] = []
     var hasMoreEpisodes = false
     var isLoadingMoreEpisodes = false
@@ -48,11 +51,16 @@ final class LibraryModel {
         return (activeSubscriptions + cancelledSubscriptions).first { $0.feedKey == key }
     }
 
+    func cachedEpisode(feedKey: FeedKey, episodeKey: EpisodeKey) -> EpisodeSnapshot? {
+        episodeCatalog["\(feedKey.rawValue)|\(episodeKey.rawValue)"]
+    }
+
     func reload() async {
         guard let repository = services.subscriptionRepository else {
             activeSubscriptions = []
             cancelledSubscriptions = []
             episodes = []
+            episodeCatalog = [:]
             hasMoreEpisodes = false
             return
         }
@@ -63,6 +71,15 @@ final class LibraryModel {
             queue = (try? await services.queueRepository?.listQueue()) ?? []
             favorites = (try? await services.favoriteRepository?.listFavorites()) ?? []
             history = (try? await services.historyRepository?.listHistory(limit: 100)) ?? []
+            episodeCatalog = [:]
+            let catalogKeys = Set(
+                queue.map(\.feedKey) + favorites.map(\.feedKey) + history.map(\.feedKey)
+            )
+            for key in catalogKeys {
+                if let page = try? await repository.listEpisodes(feedKey: key, limit: 200, offset: 0) {
+                    remember(page)
+                }
+            }
 
             switch selection {
             case .subscription(let raw):
@@ -70,22 +87,17 @@ final class LibraryModel {
                 if all.contains(where: { $0.feedKey == key }) {
                     try await loadEpisodes(for: key, reset: true)
                 } else {
-                    selection = activeSubscriptions.first.map { .subscription($0.feedKey.rawValue) }
-                    if let key = selectedFeedKey {
-                        try await loadEpisodes(for: key, reset: true)
-                    } else {
-                        episodes = []
-                        hasMoreEpisodes = false
-                    }
+                    selection = .library
+                    episodes = []
+                    hasMoreEpisodes = false
                 }
-            case .queue, .favorites, .history, .search, .downloads, .settings:
+            case .library, .queue, .favorites, .history, .search, .downloads, .settings:
                 episodes = []
                 hasMoreEpisodes = false
             case nil:
-                selection = activeSubscriptions.first.map { .subscription($0.feedKey.rawValue) }
-                if let key = selectedFeedKey {
-                    try await loadEpisodes(for: key, reset: true)
-                }
+                selection = .queue
+                episodes = []
+                hasMoreEpisodes = false
             }
             errorMessage = nil
         } catch {
@@ -176,6 +188,13 @@ final class LibraryModel {
             let appended = page.filter { !existing.contains($0.id) }
             episodes.append(contentsOf: appended)
         }
+        remember(page)
         hasMoreEpisodes = page.count == Self.pageSize
+    }
+
+    private func remember(_ list: [EpisodeSnapshot]) {
+        for episode in list {
+            episodeCatalog["\(episode.feedKey.rawValue)|\(episode.episodeKey.rawValue)"] = episode
+        }
     }
 }

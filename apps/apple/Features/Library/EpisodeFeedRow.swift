@@ -82,6 +82,12 @@ struct EpisodeFeedRow<MenuContent: View>: View {
             }
         }
         .padding(.vertical, 4)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 0.5)
+                .padding(.leading, 52)
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             onOpen?()

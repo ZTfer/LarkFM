@@ -116,7 +116,6 @@ struct DownloadsView: View {
                 }
             }
         }
-        .navigationTitle("Downloads")
         .task(id: cleanupConfirm.map(String.init(describing:))) {
             guard let scope = cleanupConfirm, let cleanup = services.cleanupService else { return }
             cleanupEstimate = await cleanup.estimate(scope)
