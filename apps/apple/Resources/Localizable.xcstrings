@@ -2161,6 +2161,9 @@
         }
       }
     },
+    "Opens this podcast" : {
+
+    },
     "OPML exported." : {
       "localizations" : {
         "en" : {
@@ -2422,6 +2425,9 @@
           }
         }
       }
+    },
+    "Podcast Detail" : {
+
     },
     "Project URL" : {
       "localizations" : {
