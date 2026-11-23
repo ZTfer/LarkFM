@@ -4,23 +4,6 @@
     "" : {
 
     },
-    "%lld episodes" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld episodes"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 集"
-          }
-        }
-      }
-    },
     "%lld of %lld episodes selected" : {
       "localizations" : {
         "en" : {
@@ -1448,23 +1431,6 @@
         }
       }
     },
-    "Favorites" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favorites"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "收藏"
-          }
-        }
-      }
-    },
     "Find podcasts via the Apple Podcasts catalog, then subscribe by feed URL." : {
       "localizations" : {
         "en" : {
@@ -1717,23 +1683,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "LarkFM"
-          }
-        }
-      }
-    },
-    "Last refresh %@" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last refresh %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上次刷新 %@"
           }
         }
       }
@@ -2126,23 +2075,6 @@
     "No Podcasts" : {
 
     },
-    "No podcasts yet" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No podcasts yet"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还没有播客"
-          }
-        }
-      }
-    },
     "No Results" : {
       "localizations" : {
         "en" : {
@@ -2212,23 +2144,6 @@
     },
     "Open link" : {
 
-    },
-    "Open Settings from the app menu, or press ⌘," : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Settings from the app menu, or press ⌘,"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从应用菜单打开设置，或按 ⌘,"
-          }
-        }
-      }
     },
     "Opening library…" : {
       "localizations" : {
@@ -3164,57 +3079,6 @@
         }
       }
     },
-    "Sleep" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sleep"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "睡眠定时"
-          }
-        }
-      }
-    },
-    "Sleep %lldm" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sleep %lldm"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "睡眠 %lld 分钟"
-          }
-        }
-      }
-    },
-    "Sleep EOE" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sleep EOE"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本集结束睡眠"
-          }
-        }
-      }
-    },
     "Sleep timer" : {
 
     },
@@ -3297,23 +3161,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已订阅：%lld"
-          }
-        }
-      }
-    },
-    "Subscriptions" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Subscriptions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "订阅"
           }
         }
       }
@@ -3442,23 +3289,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "该订阅已在资料库中。剧集已刷新。"
-          }
-        }
-      }
-    },
-    "Toggle Sidebar" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggle Sidebar"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换侧边栏"
           }
         }
       }
