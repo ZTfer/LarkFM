@@ -63,7 +63,8 @@ public final class PersistenceStore: Sendable {
             throw StoreBootstrapError.injectedFailure
         }
 
-        let schema = Schema(versionedSchema: LarkFMSchemaV8.self)
+        // V7 is the latest unique model set. V8 only added fields on those models.
+        let schema = Schema(versionedSchema: LarkFMSchemaV7.self)
         let modelConfiguration: ModelConfiguration
         if configuration.inMemory {
             modelConfiguration = ModelConfiguration(
