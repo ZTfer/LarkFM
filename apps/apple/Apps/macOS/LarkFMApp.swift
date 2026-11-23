@@ -10,14 +10,14 @@ struct LarkFMApp: App {
     var body: some Scene {
         WindowGroup {
             RootShellView(services: services)
-                .frame(minWidth: 720, minHeight: 480)
+                .frame(minWidth: 600, minHeight: 480)
                 .modifier(MacWindowUltraThickBackground())
                 .background(MacWindowChrome())
                 .onAppear {
                     appDelegate.services = services
                 }
         }
-        .defaultSize(width: 1100, height: 720)
+        .defaultSize(width: 600, height: 700)
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {}
