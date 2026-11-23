@@ -104,7 +104,6 @@ struct RootShellView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(.ultraThickMaterial)
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .bottom) { playerBar }
     }

@@ -81,6 +81,9 @@ fileprivate final class WindowChromeView: NSView {
         if !window.styleMask.contains(.fullSizeContentView) {
             window.styleMask.insert(.fullSizeContentView)
         }
+        // Let `.containerBackground(.ultraThickMaterial, for: .window)` show through.
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.isMovableByWindowBackground = true
         if !didApply {
             didApply = true

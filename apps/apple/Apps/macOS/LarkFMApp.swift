@@ -11,6 +11,7 @@ struct LarkFMApp: App {
         WindowGroup {
             RootShellView(services: services)
                 .frame(minWidth: 720, minHeight: 480)
+                .modifier(MacWindowUltraThickBackground())
                 .background(MacWindowChrome())
                 .onAppear {
                     appDelegate.services = services
@@ -55,6 +56,17 @@ struct LarkFMApp: App {
             SettingsView(services: services)
         }
         .windowResizability(.contentSize)
+    }
+}
+
+/// Full-window UltraThick material. `.window` placement needs macOS 15+.
+private struct MacWindowUltraThickBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.containerBackground(.ultraThickMaterial, for: .window)
+        } else {
+            content.background(.ultraThickMaterial)
+        }
     }
 }
 
