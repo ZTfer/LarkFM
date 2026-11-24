@@ -12,11 +12,16 @@ public actor ArtworkImageLoader {
     }
 
     private let session: URLSession
+    private let diskCache: ArtworkDiskCache?
     private let cache = NSCache<NSString, CGImage>()
     private var inFlight: [String: Task<CGImage, any Error>] = [:]
 
-    public init(session: URLSession = .shared) {
+    public init(
+        session: URLSession = .shared,
+        diskCache: ArtworkDiskCache? = ArtworkDiskCache.defaultCache()
+    ) {
         self.session = session
+        self.diskCache = diskCache
         cache.countLimit = 256
     }
 
@@ -39,11 +44,19 @@ public actor ArtworkImageLoader {
     }
 
     private func load(url: URL, maxPixelSize: Int) async throws -> CGImage {
+        if let diskCache, let data = diskCache.data(for: url) {
+            if let image = try? Self.downsample(data: data, maxPixelSize: maxPixelSize) {
+                return image
+            }
+            diskCache.remove(for: url)
+        }
         let (data, response) = try await session.data(from: url)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw LoaderError.httpStatus(http.statusCode)
         }
-        return try Self.downsample(data: data, maxPixelSize: maxPixelSize)
+        let image = try Self.downsample(data: data, maxPixelSize: maxPixelSize)
+        try? diskCache?.store(data, for: url)
+        return image
     }
 
     private nonisolated static func downsample(data: Data, maxPixelSize: Int) throws -> CGImage {
