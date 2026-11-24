@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "000000000000000100000001"
-               BuildableName = "LarkFM-iOS.app"
+               BuildableName = "LarkFM.app"
                BlueprintName = "LarkFM-iOS"
                ReferencedContainer = "container:LarkFM.xcodeproj">
             </BuildableReference>
@@ -45,7 +45,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "000000000000000100000001"
-            BuildableName = "LarkFM-iOS.app"
+            BuildableName = "LarkFM.app"
             BlueprintName = "LarkFM-iOS"
             ReferencedContainer = "container:LarkFM.xcodeproj">
          </BuildableReference>
@@ -62,7 +62,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "000000000000000100000001"
-            BuildableName = "LarkFM-iOS.app"
+            BuildableName = "LarkFM.app"
             BlueprintName = "LarkFM-iOS"
             ReferencedContainer = "container:LarkFM.xcodeproj">
          </BuildableReference>
