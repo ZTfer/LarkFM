@@ -28,6 +28,7 @@ public final class PlaybackController {
     private var onNowPlayingChange: (@MainActor () -> Void)?
     private var onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)?
     private var onQueueItemRemoved: (@MainActor (FeedKey, EpisodeKey) async -> Void)?
+    private var localFileURLLookup: (@MainActor (FeedKey, EpisodeKey) async -> URL?)?
 
     public init(engine: any PlaybackEngine, stateRepository: any EpisodeStateRepository) {
         self.engine = engine
@@ -43,13 +44,15 @@ public final class PlaybackController {
         history: any ListeningHistoryRepository,
         onNowPlayingChange: (@MainActor () -> Void)? = nil,
         onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)? = nil,
-        onQueueItemRemoved: (@MainActor (FeedKey, EpisodeKey) async -> Void)? = nil
+        onQueueItemRemoved: (@MainActor (FeedKey, EpisodeKey) async -> Void)? = nil,
+        localFileURL: (@MainActor (FeedKey, EpisodeKey) async -> URL?)? = nil
     ) {
         queueRepository = queue
         historyRepository = history
         self.onNowPlayingChange = onNowPlayingChange
         self.onEpisodeCompleted = onEpisodeCompleted
         self.onQueueItemRemoved = onQueueItemRemoved
+        self.localFileURLLookup = localFileURL
     }
 
     public func play(_ identity: EpisodePlaybackIdentity) {
@@ -365,12 +368,14 @@ public final class PlaybackController {
             return
         }
 
+        let localFileURL = await localFileURLLookup?(saved.feedKey, saved.episodeKey)
         let identity = EpisodePlaybackIdentity(
             feedKey: saved.feedKey,
             episodeKey: saved.episodeKey,
             title: saved.title,
             enclosureURL: url,
-            durationMs: saved.durationMs
+            durationMs: saved.durationMs,
+            localFileURL: localFileURL
         )
         let session = PlaybackSessionID()
         sessionID = session

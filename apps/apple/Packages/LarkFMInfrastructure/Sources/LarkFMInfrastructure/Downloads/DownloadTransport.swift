@@ -44,12 +44,13 @@ public final class URLSessionDownloadTransport: NSObject, DownloadTransporting, 
             let completion: @Sendable (URL?, URLResponse?, Error?) -> Void = { tempURL, _, error in
                 if let error {
                     let ns = error as NSError
-                    if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled {
-                        continuation.resume(throwing: DownloadTransportError.cancelled)
+                    // Pause-cancellation also carries resume data; extract it before the cancel branch.
+                    if let resume = ns.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+                        continuation.resume(throwing: DownloadResumeCarryError(resumeData: resume, underlying: error))
                         return
                     }
-                    if let resume = ns.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
-                        continuation.resume(throwing: ResumeCarryError(resumeData: resume, underlying: error))
+                    if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled {
+                        continuation.resume(throwing: DownloadTransportError.cancelled)
                         return
                     }
                     if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCannotParseResponse {
@@ -91,9 +92,15 @@ public final class URLSessionDownloadTransport: NSObject, DownloadTransporting, 
     }
 }
 
-private struct ResumeCarryError: Error {
-    let resumeData: Data
-    let underlying: Error
+/// Carries URLSession resume data alongside the failure that produced it (e.g. pause cancellation).
+public struct DownloadResumeCarryError: Error, Sendable {
+    public let resumeData: Data
+    public let underlying: any Error
+
+    public init(resumeData: Data, underlying: any Error) {
+        self.resumeData = resumeData
+        self.underlying = underlying
+    }
 }
 
 /// Test double that writes bytes or injects failures.

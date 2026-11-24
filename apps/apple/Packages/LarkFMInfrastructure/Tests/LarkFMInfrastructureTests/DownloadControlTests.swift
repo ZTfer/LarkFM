@@ -7,6 +7,7 @@ import LarkFMCore
 final class SwitchableDownloadTransport: DownloadTransporting, @unchecked Sendable {
     enum Mode: Sendable {
         case hang
+        case hangCarryingResume(Data)
         case script(ScriptedDownloadTransport.Script)
     }
 
@@ -77,6 +78,21 @@ final class SwitchableDownloadTransport: DownloadTransporting, @unchecked Sendab
                 }
             }
             throw DownloadTransportError.cancelled
+        case .hangCarryingResume(let resume):
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                } catch is CancellationError {
+                    throw DownloadResumeCarryError(
+                        resumeData: resume,
+                        underlying: DownloadTransportError.cancelled
+                    )
+                }
+            }
+            throw DownloadResumeCarryError(
+                resumeData: resume,
+                underlying: DownloadTransportError.cancelled
+            )
         case .script(let script):
             return try await ScriptedDownloadTransport(script: script).download(
                 from: url,
@@ -151,6 +167,47 @@ struct DownloadControlTests {
             (try? await downloadStore.fetchAsset(feedKey: feed, episodeKey: episode)?.isValid) == true
         }
         #expect((try await downloadStore.listJobs()).isEmpty)
+    }
+
+    @Test @MainActor func pausePreservesResumeDataAndResumeUsesIt() async throws {
+        let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+        let downloadStore = store.makeDownloadRepository()
+        let files = try DownloadFileStore.temporaryRoot()
+        let resumeBlob = Data("resume-blob".utf8)
+        let transport = SwitchableDownloadTransport(mode: .hangCarryingResume(resumeBlob))
+        let coordinator = DownloadCoordinator(
+            store: downloadStore,
+            files: files,
+            transport: transport
+        )
+
+        let feed = FeedKey(rawValue: "feed-resume-\(UUID().uuidString)")
+        let episode = EpisodeKey(rawValue: "ep-resume", source: .guid)
+        transport.resetStartedFlag()
+        #expect(await coordinator.enqueue(
+            feedKey: feed,
+            episodeKey: episode,
+            title: "Resume Me",
+            enclosureURL: "https://cdn.example.com/resume.mp3"
+        ))
+
+        await transport.waitUntilStarted()
+        try await waitUntilThrowing(timeout: 2) {
+            (try? await downloadStore.fetchJob(feedKey: feed, episodeKey: episode)?.status) == .downloading
+        }
+
+        coordinator.pause(feedKey: feed, episodeKey: episode)
+        try await waitUntilThrowing(timeout: 2) {
+            (try? await downloadStore.fetchJob(feedKey: feed, episodeKey: episode)?.status) == .paused
+        }
+        #expect(try await downloadStore.fetchResumeData(feedKey: feed, episodeKey: episode) == resumeBlob)
+
+        // resumeThenSucceed throws resumeInvalid unless resumeData is actually passed through.
+        transport.setMode(.script(.resumeThenSucceed(Data("complete-audio".utf8))))
+        await coordinator.resume(feedKey: feed, episodeKey: episode)
+        try await waitUntilThrowing(timeout: 2) {
+            (try? await downloadStore.fetchAsset(feedKey: feed, episodeKey: episode)?.isValid) == true
+        }
     }
 
     @Test @MainActor func cancelRemovesJobWhileDownloading() async throws {

@@ -193,6 +193,69 @@ func playbackRestoreStartsPausedAtSavedPosition() async throws {
 }
 
 @Test @MainActor
+func playbackRestorePrefersVerifiedLocalFile() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let identity = try makeIdentity(key: "ep-local", title: "Local")
+    try await repo.upsertProgress(
+        EpisodeStateSnapshot(
+            feedKey: identity.feedKey,
+            episodeKey: identity.episodeKey,
+            positionMs: 10_000,
+            durationMs: 60_000,
+            lastPlayedAt: Date(),
+            title: identity.title,
+            enclosureURL: identity.enclosureURL.absoluteString
+        )
+    )
+    let localURL = URL(fileURLWithPath: "/tmp/larkfm-local-\(UUID().uuidString).audio")
+
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    controller.attach(
+        queue: InMemoryQueueRepository(),
+        history: InMemoryHistoryRepository(),
+        localFileURL: { feed, episode in
+            feed == identity.feedKey && episode == identity.episodeKey ? localURL : nil
+        }
+    )
+    controller.restoreLastSessionPaused()
+    await controller.waitForPendingCommands()
+
+    #expect(controller.current?.playbackURL == localURL)
+    #expect(engine.loadedURLs.last == localURL)
+}
+
+@Test @MainActor
+func playbackRestoreFallsBackToEnclosureWhenNoLocalFile() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let identity = try makeIdentity(key: "ep-no-local", title: "Remote")
+    try await repo.upsertProgress(
+        EpisodeStateSnapshot(
+            feedKey: identity.feedKey,
+            episodeKey: identity.episodeKey,
+            positionMs: 10_000,
+            durationMs: 60_000,
+            lastPlayedAt: Date(),
+            title: identity.title,
+            enclosureURL: identity.enclosureURL.absoluteString
+        )
+    )
+
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    controller.attach(
+        queue: InMemoryQueueRepository(),
+        history: InMemoryHistoryRepository(),
+        localFileURL: { _, _ in nil }
+    )
+    controller.restoreLastSessionPaused()
+    await controller.waitForPendingCommands()
+
+    #expect(controller.current?.playbackURL == identity.enclosureURL)
+    #expect(engine.loadedURLs.last == identity.enclosureURL)
+}
+
+@Test @MainActor
 func staleSessionCallbacksAreIgnored() async throws {
     let engine = FakePlaybackEngine()
     let repo = InMemoryEpisodeStateRepository()

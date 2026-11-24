@@ -361,6 +361,22 @@ public final class DownloadCoordinator {
                 )
             }
             await reloadSnapshots()
+        } catch let carry as DownloadResumeCarryError {
+            if pauseRequested.contains(key) {
+                pauseRequested.remove(key)
+                try? await store.upsertJob(
+                    DownloadJobSnapshot(
+                        feedKey: job.feedKey,
+                        episodeKey: job.episodeKey,
+                        title: job.title,
+                        enclosureURL: job.enclosureURL,
+                        status: .paused,
+                        progress: job.progress
+                    ),
+                    resumeData: carry.resumeData
+                )
+            }
+            await reloadSnapshots()
         } catch DownloadTransportError.resumeInvalid {
             lastErrorMessage = "Resume data expired; retrying from scratch."
             files.removeTemporary(feedKey: job.feedKey, episodeKey: job.episodeKey)

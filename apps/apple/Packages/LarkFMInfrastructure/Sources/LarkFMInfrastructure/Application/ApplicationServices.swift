@@ -132,6 +132,9 @@ public final class ApplicationServices {
                 },
                 onQueueItemRemoved: { [weak self] feedKey, episodeKey in
                     await self?.recordQueueRemovalForSync(feedKey: feedKey, episodeKey: episodeKey)
+                },
+                localFileURL: { [weak self] feedKey, episodeKey in
+                    await self?.downloadCoordinator?.localFileURL(feedKey: feedKey, episodeKey: episodeKey)
                 }
             )
             playback = controller
