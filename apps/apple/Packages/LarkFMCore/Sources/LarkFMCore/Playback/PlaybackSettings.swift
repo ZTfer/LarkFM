@@ -47,6 +47,16 @@ public enum PlaybackSettings {
         defaults.set(value, forKey: continuousPlayKey)
     }
 
+    private static let autoPlayUnplayedKey = "larkfm.autoPlayUnplayed"
+
+    public static func autoPlayUnplayed(defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: autoPlayUnplayedKey)
+    }
+
+    public static func setAutoPlayUnplayed(_ value: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(value, forKey: autoPlayUnplayedKey)
+    }
+
     public static func skipBackSeconds(defaults: UserDefaults = .standard) -> Int {
         let raw = defaults.integer(forKey: skipBackKey)
         return SkipIntervalOption(rawValue: raw)?.rawValue ?? 15

@@ -14,6 +14,10 @@ public final class AVPlayerEngine: PlaybackEngine {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var itemStatusObservation: NSKeyValueObservation?
+    private var timeControlObservation: NSKeyValueObservation?
+    private var failureObserver: NSObjectProtocol?
+    private var wantsToPlay = false
+    private var hasFailed = false
     private var desiredRate: Float = 1
 
     public init() {
@@ -21,88 +25,113 @@ public final class AVPlayerEngine: PlaybackEngine {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
+    }
+
+    public func load(url: URL, sessionID: PlaybackSessionID) async throws {
+        stop()
+        boundSessionID = sessionID
+        hasFailed = false
+        onStatus?(.loading, sessionID)
+
+        let item = AVPlayerItem(url: url)
+        player.replaceCurrentItem(with: item)
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
             Task { @MainActor in
-                guard let self, let session = self.boundSessionID else { return }
-                let ms = Int(time.seconds * 1000)
-                self.onPositionMs?(max(0, ms), session)
+                guard let self, self.boundSessionID == sessionID, self.player.currentItem === item,
+                      time.seconds.isFinite else { return }
+                self.onPositionMs?(max(0, Int(time.seconds * 1000)), sessionID)
             }
         }
-    }
-
-    public func load(url: URL, sessionID: PlaybackSessionID) async throws {
-        boundSessionID = sessionID
-        onStatus?(.loading, sessionID)
-
-        clearItemObservers()
-        let item = AVPlayerItem(url: url)
-        player.replaceCurrentItem(with: item)
-
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.boundSessionID == sessionID else { return }
+                guard let self, self.boundSessionID == sessionID, self.player.currentItem === item else { return }
                 self.onEnded?(sessionID)
             }
         }
-
+        failureObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] notification in
+            let message = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?
+                .localizedDescription ?? "Playback failed"
+            Task { @MainActor in
+                guard let self, self.boundSessionID == sessionID, self.player.currentItem === item else { return }
+                self.fail(message, sessionID: sessionID)
+            }
+        }
         itemStatusObservation = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
             Task { @MainActor in
-                guard let self, self.boundSessionID == sessionID else { return }
-                let session = sessionID
-                switch observedItem.status {
-                case .readyToPlay:
-                    self.onStatus?(.paused, session)
-                case .failed:
-                    let message = observedItem.error?.localizedDescription ?? "Playback failed"
-                    self.onStatus?(.failed(message: message), session)
-                default:
-                    break
-                }
+                guard let self, self.boundSessionID == sessionID, self.player.currentItem === observedItem,
+                      observedItem.status == .failed else { return }
+                self.fail(observedItem.error?.localizedDescription ?? "Playback failed", sessionID: sessionID)
+            }
+        }
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.boundSessionID == sessionID, self.player.currentItem === item else { return }
+                self.publishTransportStatus()
             }
         }
 
-        for _ in 0..<50 {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while true {
+            try Task.checkCancellation()
             if item.status == .readyToPlay { return }
-            if item.status == .failed {
-                throw item.error ?? PlaybackEngineError.loadFailed
-            }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            if item.status == .failed { throw item.error ?? PlaybackEngineError.loadFailed }
+            guard clock.now < deadline else { throw PlaybackEngineError.loadTimedOut }
+            try await Task.sleep(for: .milliseconds(100))
         }
     }
 
     public func play() {
+        guard player.currentItem?.status == .readyToPlay, !hasFailed else { return }
+        wantsToPlay = true
         player.play()
         player.rate = desiredRate
-        if let session = boundSessionID {
-            onStatus?(.playing, session)
-        }
+        publishTransportStatus()
     }
 
     public func pause() {
+        wantsToPlay = false
         player.pause()
-        if let session = boundSessionID {
-            onStatus?(.paused, session)
-        }
+        publishTransportStatus()
     }
 
-    public func seek(toMs positionMs: Int) async {
-        let seconds = Double(positionMs) / 1000.0
-        let time = CMTime(seconds: seconds, preferredTimescale: 600)
-        await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+    public func seek(toMs positionMs: Int) async -> Bool {
+        guard player.currentItem?.status == .readyToPlay else { return false }
+        let time = CMTime(seconds: Double(positionMs) / 1000, preferredTimescale: 600)
+        return await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     public func stop() {
+        boundSessionID = nil
+        wantsToPlay = false
+        clearItemObservers()
         player.pause()
         player.replaceCurrentItem(with: nil)
-        clearItemObservers()
-        boundSessionID = nil
+    }
+
+    private func publishTransportStatus() {
+        guard let session = boundSessionID, player.currentItem?.status == .readyToPlay, !hasFailed else { return }
+        let status: PlaybackStatus = wantsToPlay
+            ? (player.timeControlStatus == .playing ? .playing : .buffering)
+            : .paused
+        onStatus?(status, session)
+    }
+
+    private func fail(_ message: String, sessionID: PlaybackSessionID) {
+        hasFailed = true
+        player.pause()
+        onStatus?(.failed(message: message), sessionID)
     }
 
     public func setRate(_ rate: Float) {
@@ -136,11 +165,33 @@ public final class AVPlayerEngine: PlaybackEngine {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil
         }
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
+        }
+        if let failureObserver {
+            NotificationCenter.default.removeObserver(failureObserver)
+            self.failureObserver = nil
+        }
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
     }
 }
 
-public enum PlaybackEngineError: Error, Sendable {
+public enum PlaybackEngineError: LocalizedError, Sendable {
     case loadFailed
+    case loadTimedOut
+    case seekFailed
+    case downloadMissing
+
+    public var errorDescription: String? {
+        switch self {
+        case .loadFailed: "Playback failed"
+        case .loadTimedOut: "Audio took too long to load."
+        case .seekFailed: "Could not restore the playback position."
+        case .downloadMissing: "The downloaded audio is missing."
+        }
+    }
 }

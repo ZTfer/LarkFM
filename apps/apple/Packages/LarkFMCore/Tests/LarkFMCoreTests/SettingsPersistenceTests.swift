@@ -7,7 +7,9 @@ import Testing
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
 
+    #expect(PlaybackSettings.autoPlayUnplayed(defaults: defaults) == false)
     PlaybackSettings.setContinuousPlay(false, defaults: defaults)
+    PlaybackSettings.setAutoPlayUnplayed(true, defaults: defaults)
     PlaybackSettings.setSkipBackSeconds(30, defaults: defaults)
     PlaybackSettings.setSkipForwardSeconds(45, defaults: defaults)
     PlaybackSettings.setPreferredRate(1.5, defaults: defaults)
@@ -18,6 +20,7 @@ import Testing
     DownloadPreferenceSettings.setRemovePlayedDownloads(true, defaults: defaults)
 
     #expect(PlaybackSettings.continuousPlay(defaults: defaults) == false)
+    #expect(PlaybackSettings.autoPlayUnplayed(defaults: defaults))
     #expect(PlaybackSettings.skipBackSeconds(defaults: defaults) == 30)
     #expect(PlaybackSettings.skipForwardSeconds(defaults: defaults) == 45)
     #expect(PlaybackSettings.preferredRate(defaults: defaults) == 1.5)

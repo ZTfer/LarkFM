@@ -90,6 +90,54 @@ struct ApplicationServicesBehaviorTests {
         await services.stopCurrentLibrary()
     }
 
+    @Test func unsubscribeKeepsPersonalLibraryAndOfflinePlaybackUsesTheDownload() async throws {
+        let engine = FakePlaybackEngine()
+        let (services, _, files) = try makeServices(playbackEngine: engine)
+        let episode = try await seedSubscribedEpisode(services, host: "unsubscribe.test", guid: "keep")
+        let remote = try #require(episode.enclosureURL)
+        let states = try #require(services.episodeStateRepository)
+        let history = try #require(services.historyRepository)
+        let repo = try #require(services.subscriptionRepository)
+        try await states.upsertProgress(EpisodeStateSnapshot(
+            feedKey: episode.feedKey, episodeKey: episode.episodeKey,
+            positionMs: 42_000, durationMs: 60_000, title: episode.title, enclosureURL: remote
+        ))
+        try await history.upsertHistory(ListeningHistorySnapshot(
+            feedKey: episode.feedKey, episodeKey: episode.episodeKey,
+            title: episode.title, enclosureURL: remote, lastListenedAt: Date()
+        ))
+        await services.addToEnd(episode)
+        try await services.favoriteRepository?.addFavorite(FavoriteSnapshot(
+            feedKey: episode.feedKey, episodeKey: episode.episodeKey,
+            title: episode.title, enclosureURL: remote
+        ))
+        let filename = DownloadFileNaming.relativePath(feedKey: episode.feedKey, episodeKey: episode.episodeKey)
+        let file = files.absoluteURL(relativePath: filename)
+        let data = Data("local audio".utf8)
+        try data.write(to: file)
+        let asset = DownloadAssetSnapshot(
+            feedKey: episode.feedKey, episodeKey: episode.episodeKey, title: episode.title,
+            enclosureURL: remote, relativePath: filename, byteSize: Int64(data.count), isValid: true
+        )
+        let downloadStore = try #require(services.store?.makeDownloadRepository())
+        try await downloadStore.upsertAsset(asset)
+
+        #expect(try await services.latestEpisodes(limit: 10, offset: 0).map(\.id) == [episode.id])
+        try await services.cancelSubscription(feedKey: episode.feedKey)
+        #expect(try await repo.fetchSubscription(feedKey: episode.feedKey)?.status == .cancelled)
+        #expect(try await services.latestEpisodes(limit: 10, offset: 0).isEmpty)
+        #expect(try await states.listResumableStates(limit: 10, offset: 0).map(\.id) == [episode.compositeKey])
+        #expect(try await history.listHistory(limit: 10).map(\.id) == [episode.compositeKey])
+        #expect(try await services.queueRepository?.listQueue().map(\.id) == [episode.compositeKey])
+        #expect(try await services.favoriteRepository?.listFavorites().map(\.id) == [episode.compositeKey])
+
+        #expect(await services.playDownloaded(asset))
+        await services.playback?.waitForPendingCommands()
+        #expect(engine.loadedURLs == [file])
+        #expect(engine.positionMs == 42_000)
+        #expect(try await states.fetchState(feedKey: episode.feedKey, episodeKey: episode.episodeKey)?.enclosureURL == remote)
+    }
+
     @Test func movingQueuedEpisodeToFrontKeepsActivePlayback() async throws {
         let engine = FakePlaybackEngine()
         let (services, _, _) = try makeServices(playbackEngine: engine)
@@ -521,7 +569,7 @@ struct ApplicationServicesBehaviorTests {
         #expect(try await services.historyRepository?.listHistory(limit: 10).isEmpty == true)
 
         let revision = services.downloadRevision
-        let batch = await services.downloadAllVisible(episodes)
+        let batch = await services.downloadEpisodes(episodes)
         #expect(batch.added == 2)
         #expect(services.downloadRevision > revision)
         let downloads = try #require(services.store?.makeDownloadRepository())

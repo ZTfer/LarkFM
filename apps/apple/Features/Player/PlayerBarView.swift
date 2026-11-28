@@ -23,6 +23,11 @@ struct PlayerBarView: View {
                             .font(.system(size: 8))
                             .foregroundStyle(.red)
                             .lineLimit(1)
+                    } else if playback.status == .loading || playback.status == .buffering {
+                        Text(statusLabel)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     } else if let publishedAt {
                         Text(PlaybackFormatting.longDate(publishedAt))
                             .font(.system(size: 8))
@@ -143,6 +148,7 @@ struct PlayerBarView: View {
             .buttonStyle(.plain)
             .disabled(!canToggle)
             .accessibilityLabel(playPauseAccessibilityLabel)
+            .help(playPauseAccessibilityLabel)
 
             Button { playback.skipForward() } label: {
                 Image(systemName: skipSymbol(seconds: PlaybackSettings.skipForwardSeconds(), forward: true))
@@ -180,21 +186,25 @@ struct PlayerBarView: View {
 
     private var canToggle: Bool {
         switch playback.status {
-        case .playing, .paused, .ended, .failed:
+        case .playing, .buffering, .loading, .paused, .ended, .failed:
             return true
         default:
             return false
         }
     }
 
+    private var playbackIsActive: Bool {
+        playback.status == .playing || playback.status == .buffering || playback.status == .loading
+    }
+
     private var playPauseSymbol: String {
-        if case .playing = playback.status { return "pause.fill" }
-        return "play.fill"
+        if case .failed = playback.status { return "arrow.clockwise" }
+        return playbackIsActive ? "pause.fill" : "play.fill"
     }
 
     private var playPauseAccessibilityLabel: String {
-        if case .playing = playback.status { return String(localized: "Pause") }
-        return String(localized: "Play")
+        if case .failed = playback.status { return String(localized: "Retry Playback") }
+        return playbackIsActive ? String(localized: "Pause") : String(localized: "Play")
     }
 
     private var statusLabel: String {

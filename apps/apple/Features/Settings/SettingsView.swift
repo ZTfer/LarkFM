@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var backgroundRefresh = RefreshSettings.backgroundEnabled()
     @State private var refreshInterval: RefreshInterval = RefreshSettings.load()
     @State private var continuousPlay = PlaybackSettings.continuousPlay()
+    @State private var autoPlayUnplayed = PlaybackSettings.autoPlayUnplayed()
     @State private var skipBack = PlaybackSettings.skipBackSeconds()
     @State private var skipForward = PlaybackSettings.skipForwardSeconds()
     @State private var rate = PlaybackSettings.preferredRate()
@@ -177,10 +178,16 @@ struct SettingsView: View {
     @ViewBuilder
     private var playbackSection: some View {
         Section("Playback") {
-            Toggle("Continuous play", isOn: $continuousPlay)
+            Toggle("Play the queue continuously", isOn: $continuousPlay)
                 .onChange(of: continuousPlay) { _, value in
                     services.playback?.continuousPlay = value
                     PlaybackSettings.setContinuousPlay(value)
+                }
+            Toggle("Play latest unplayed episodes after the queue", isOn: $autoPlayUnplayed)
+                .disabled(!continuousPlay)
+                .onChange(of: autoPlayUnplayed) { _, value in
+                    PlaybackSettings.setAutoPlayUnplayed(value)
+                    services.playback?.autoPlayUnplayed = value
                 }
             Picker("Skip back", selection: $skipBack) {
                 ForEach(SkipIntervalOption.allCases, id: \.rawValue) { option in

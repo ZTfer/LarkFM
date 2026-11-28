@@ -16,11 +16,13 @@ final class FakePlaybackEngine: PlaybackEngine {
     private(set) var loadedURLs: [URL] = []
     var loadDelayNanoseconds: UInt64 = 0
     var loadError: (any Error)?
+    var statusOnPlay: PlaybackStatus = .playing
 
     func load(url: URL, sessionID: PlaybackSessionID) async throws {
         if let loadError { throw loadError }
         boundSessionID = sessionID
         loadedURLs.append(url)
+        positionMs = 0
         onStatus?(.loading, sessionID)
         if loadDelayNanoseconds > 0 {
             try await Task.sleep(nanoseconds: loadDelayNanoseconds)
@@ -31,7 +33,7 @@ final class FakePlaybackEngine: PlaybackEngine {
     func play() {
         isPlaying = true
         if let session = boundSessionID {
-            onStatus?(.playing, session)
+            onStatus?(statusOnPlay, session)
         }
     }
 
@@ -42,8 +44,9 @@ final class FakePlaybackEngine: PlaybackEngine {
         }
     }
 
-    func seek(toMs positionMs: Int) async {
+    func seek(toMs positionMs: Int) async -> Bool {
         self.positionMs = max(0, positionMs)
+        return true
     }
 
     func stop() {
@@ -507,17 +510,21 @@ func togglePlayPauseRetriesAfterLoadFailure() async throws {
     #expect(engine.loadedURLs.count == 1)
 }
 
-@Test @MainActor
-func exhaustedQueueFallsBackToUnplayedAndSeekMarksCompletion() async throws {
+@Test(arguments: [false, true]) @MainActor
+func exhaustedQueueRespectsFallbackPreferenceAndSeekMarksCompletion(fallbackEnabled: Bool) async throws {
     let engine = FakePlaybackEngine()
     let repo = InMemoryEpisodeStateRepository()
-    let controller = PlaybackController(engine: engine, stateRepository: repo)
-    controller.continuousPlay = true
+    let suite = "larkfm.playback.tests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let controller = PlaybackController(engine: engine, stateRepository: repo, playbackDefaults: defaults)
+    if fallbackEnabled { controller.autoPlayUnplayed = true }
     let a = try makeIdentity(key: "a", title: "A", url: "https://cdn.example.com/a.mp3")
     let b = try makeIdentity(key: "b", title: "B", url: "https://cdn.example.com/b.mp3")
     controller.attach(
         queue: InMemoryQueueRepository(), history: InMemoryHistoryRepository(),
         nextUnplayed: { excluded in
+            #expect(fallbackEnabled)
             #expect(excluded.contains(a.id))
             return excluded.contains(b.id) ? nil : b
         }
@@ -532,5 +539,89 @@ func exhaustedQueueFallsBackToUnplayedAndSeekMarksCompletion() async throws {
     #expect(try await repo.fetchState(feedKey: a.feedKey, episodeKey: a.episodeKey)?.isCompleted == true)
     engine.emitEnded()
     await controller.waitForPendingCommands()
-    #expect(controller.current?.id == b.id)
+    #expect(controller.current?.id == (fallbackEnabled ? b.id : a.id))
+    #expect(controller.status == (fallbackEnabled ? .playing : .ended))
+}
+
+
+@Test @MainActor
+func failedRestoreKeepsSavedProgressAcrossTerminationAndRetry() async throws {
+    let engine = FakePlaybackEngine()
+    engine.loadError = URLError(.notConnectedToInternet)
+    let repo = InMemoryEpisodeStateRepository()
+    let episode = try makeIdentity(key: "restore-offline", title: "Offline Restore")
+    let saved = EpisodeStateSnapshot(
+        feedKey: episode.feedKey, episodeKey: episode.episodeKey,
+        positionMs: 180_000, durationMs: 600_000, title: episode.title,
+        enclosureURL: episode.enclosureURL.absoluteString
+    )
+    engine.durationMs = saved.durationMs
+    try await repo.upsertProgress(saved)
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    controller.restoreLastSessionPaused()
+    await controller.waitForPendingCommands()
+
+    guard case .failed = controller.status else {
+        Issue.record("Expected restore to fail with a disconnected network.")
+        return
+    }
+    #expect(controller.positionMs == 180_000)
+    await controller.persistForTermination()
+    let afterTermination = try await repo.fetchState(feedKey: episode.feedKey, episodeKey: episode.episodeKey)
+    #expect(afterTermination == saved)
+
+    engine.loadError = nil
+    controller.retry()
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .playing)
+    #expect(engine.positionMs == 180_000)
+}
+
+@Test @MainActor
+func rapidSkipsAccumulateAndEndedEpisodeReloadsAfterMarkingUnplayed() async throws {
+    let engine = FakePlaybackEngine()
+    engine.durationMs = 600_000
+    let suite = "larkfm.playback.tests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let controller = PlaybackController(
+        engine: engine, stateRepository: InMemoryEpisodeStateRepository(), playbackDefaults: defaults
+    )
+    controller.play(try makeIdentity(key: "skip-replay", title: "Skip and Replay"))
+    await controller.waitForPendingCommands()
+
+    controller.skipForward()
+    controller.skipForward()
+    controller.skipForward()
+    await controller.waitForPendingCommands()
+    #expect(controller.positionMs == 90_000)
+
+    engine.emitEnded()
+    await controller.waitForPendingCommands()
+    #expect(engine.boundSessionID == nil)
+    controller.markUnplayed()
+    await controller.waitForPendingCommands()
+    controller.togglePlayPause()
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .playing)
+    #expect(engine.loadedURLs.count == 2)
+    #expect(engine.positionMs == 0)
+}
+
+@Test @MainActor
+func bufferingRemainsPausableAndDoesNotReplaceListeningProgress() async throws {
+    let engine = FakePlaybackEngine()
+    engine.statusOnPlay = .buffering
+    let repo = InMemoryEpisodeStateRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    let episode = try makeIdentity(key: "buffering", title: "Buffering")
+    controller.play(episode)
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .buffering)
+    #expect(try await repo.fetchState(feedKey: episode.feedKey, episodeKey: episode.episodeKey) == nil)
+
+    controller.togglePlayPause()
+    await controller.waitForPendingCommands()
+    #expect(controller.status == .paused)
+    #expect(engine.isPlaying == false)
 }

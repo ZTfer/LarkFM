@@ -48,6 +48,12 @@ enum UserFacingText {
             return String(localized: "Not enough disk space.")
         case "Playback failed":
             return String(localized: "Playback failed")
+        case "Audio took too long to load.":
+            return String(localized: "Audio took too long to load.")
+        case "Could not restore the playback position.":
+            return String(localized: "Could not restore the playback position.")
+        case "The downloaded audio is missing.":
+            return String(localized: "The downloaded audio is missing.")
         case "Store unavailable":
             return String(localized: "Store unavailable")
         case "Library is not ready.":

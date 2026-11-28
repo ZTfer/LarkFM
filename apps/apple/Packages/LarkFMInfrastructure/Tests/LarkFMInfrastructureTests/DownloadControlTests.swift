@@ -129,6 +129,31 @@ struct DownloadControlTests {
         }
     }
 
+    @Test @MainActor func concurrentSelectionsReportOneQueuedEpisodeAndRejectInvalidAudio() async throws {
+        let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+        let files = try DownloadFileStore.temporaryRoot()
+        let transport = SwitchableDownloadTransport(mode: .hang)
+        let coordinator = DownloadCoordinator(store: store.makeDownloadRepository(), files: files, transport: transport)
+        let feed = FeedKey(rawValue: "download-selection")
+        let episode = EpisodeSnapshot(
+            feedKey: feed, episodeKey: EpisodeKey(rawValue: "valid", source: .guid),
+            title: "Valid", enclosureURL: "https://example.test/valid.mp3"
+        )
+        let invalid = EpisodeSnapshot(
+            feedKey: feed, episodeKey: EpisodeKey(rawValue: "invalid", source: .guid),
+            title: "Invalid", enclosureURL: "no-host-or-scheme"
+        )
+
+        async let first = coordinator.enqueueBatch([episode, invalid])
+        async let second = coordinator.enqueueBatch([episode])
+        let (a, b) = await (first, second)
+        #expect(a.added + b.added == 1)
+        #expect(a.alreadyPresent + b.alreadyPresent == 1)
+        #expect(a.failed == 1)
+        #expect(b.failed == 0)
+        await coordinator.cancel(feedKey: feed, episodeKey: episode.episodeKey)
+    }
+
     @Test @MainActor func pauseThenResumeCompletesDownload() async throws {
         let configuration = PersistenceStoreConfiguration(inMemory: true)
         let store = try PersistenceStore.open(configuration)

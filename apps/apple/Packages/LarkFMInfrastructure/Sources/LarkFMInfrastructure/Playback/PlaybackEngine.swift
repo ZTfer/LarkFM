@@ -11,7 +11,7 @@ public protocol PlaybackEngine: AnyObject {
     func load(url: URL, sessionID: PlaybackSessionID) async throws
     func play()
     func pause()
-    func seek(toMs positionMs: Int) async
+    func seek(toMs positionMs: Int) async -> Bool
     func stop()
     func setRate(_ rate: Float)
     func setVolume(_ volume: Float)

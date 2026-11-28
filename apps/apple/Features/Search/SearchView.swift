@@ -4,16 +4,17 @@ import SwiftUI
 
 struct SearchView: View {
     @Bindable var services: ApplicationServices
+    let searchService: LocalSearchService
     let onOpen: (SearchHit) async -> Void
     let onClose: () -> Void
     let focusRevision: Int
-    @State private var query = ""
+    @Binding var query: String
     @State private var history: [String] = []
     @State private var selectedIndex: Int?
-    @State private var selectedHitID: String?
+    @Binding var selectedHitID: String?
     @FocusState private var searchFocused: Bool
 
-    private var hits: [SearchHit] { services.searchService?.hits ?? [] }
+    private var hits: [SearchHit] { searchService.hits }
     private var isShowingHistory: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
@@ -33,18 +34,18 @@ struct SearchView: View {
                     .onChange(of: query) { _, value in
                         selectedIndex = nil
                         selectedHitID = nil
-                        services.searchService?.updateQuery(value)
+                        searchService.updateQuery(value)
                     }
                     .onSubmit { activateSelection() }
                 if !query.isEmpty {
                     Button {
                         query = ""
-                        services.searchService?.updateQuery("")
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.borderless)
+                    .accessibilityLabel(Text("Clear"))
                 }
             }
             .padding(12)
@@ -53,13 +54,13 @@ struct SearchView: View {
 
             if isShowingHistory {
                 historyList
-            } else if services.searchService?.isSearching == true && hits.isEmpty {
+            } else if searchService.isSearching && hits.isEmpty {
                 ProgressView("Searching…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if hits.isEmpty, let error = services.searchService?.errorMessage {
+            } else if hits.isEmpty, let error = searchService.errorMessage {
                 VStack(spacing: 8) {
                     Text(error).foregroundStyle(.secondary)
-                    Button("Retry") { services.searchService?.updateQuery(query) }
+                    Button("Retry") { searchService.updateQuery(query) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if hits.isEmpty {
@@ -71,39 +72,43 @@ struct SearchView: View {
             } else {
                 ScrollViewReader { scroll in
                     List {
-                        if let error = services.searchService?.errorMessage {
+                        if let error = searchService.errorMessage {
                             Text(error).foregroundStyle(.secondary)
                         }
                         ForEach(SearchHit.Kind.allCases, id: \.self) { kind in
-                            let group = services.searchService?.results(for: kind) ?? []
+                            let group = searchService.results(for: kind)
                             if !group.isEmpty {
                                 Section(kind == .podcast ? "Podcasts" : "Episodes") {
                                     ForEach(group) { hit in searchResult(hit) }
-                                    if services.searchService?.hasMore(kind) == true {
+                                    if searchService.hasMore(kind) {
                                         Button(kind == .podcast ? "Load More Podcasts" : "Load More Episodes") {
-                                            services.searchService?.loadMore(kind)
+                                            searchService.loadMore(kind)
                                         }
-                                        .disabled(services.searchService?.loadingPages.contains(kind) == true)
+                                        .disabled(searchService.loadingPages.contains(kind))
                                     }
                                 }
                             }
                         }
                     }
-                    .onChange(of: selectedHitID) { _, id in
+                    .onChange(of: selectedHitID, initial: true) { _, id in
                         if let id { scroll.scrollTo(id) }
+                    }
+                    .onChange(of: hits.map(\.id)) { _, ids in
+                        if let selectedHitID, ids.contains(selectedHitID) { scroll.scrollTo(selectedHitID) }
                     }
                 }
             }
         }
         .onAppear {
-            services.searchService?.updateQuery(query)
+            if searchService.query != query {
+                searchService.updateQuery(query)
+            }
             history = SearchHistoryStore.list(defaults: services.searchHistoryDefaults)
             searchFocused = true
         }
         .onChange(of: focusRevision) { searchFocused = true }
         .onChange(of: services.libraryRevision) {
-            selectedHitID = nil
-            if !isShowingHistory { services.searchService?.updateQuery(query) }
+            if !isShowingHistory { searchService.updateQuery(query) }
         }
         #if os(macOS)
         .onExitCommand(perform: onClose)
@@ -179,6 +184,7 @@ struct SearchView: View {
     }
 
     private func activate(_ hit: SearchHit) {
+        selectedHitID = hit.id
         commitHistory()
         Task { await onOpen(hit) }
     }
@@ -197,7 +203,6 @@ struct SearchView: View {
                     ForEach(Array(history.enumerated()), id: \.element) { index, item in
                         Button {
                             query = item
-                            services.searchService?.updateQuery(item)
                         } label: {
                             Label(item, systemImage: "clock")
                         }

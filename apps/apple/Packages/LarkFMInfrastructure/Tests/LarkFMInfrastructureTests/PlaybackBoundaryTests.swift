@@ -35,7 +35,10 @@ final class ThrowingPlaybackEngine: PlaybackEngine {
         if let session = boundSessionID { onStatus?(.paused, session) }
     }
 
-    func seek(toMs positionMs: Int) async { self.positionMs = max(0, positionMs) }
+    func seek(toMs positionMs: Int) async -> Bool {
+        self.positionMs = max(0, positionMs)
+        return true
+    }
     func stop() {
         isPlaying = false
         boundSessionID = nil

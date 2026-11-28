@@ -10,7 +10,7 @@ struct DownloadsView: View {
     @State private var cleanupConfirm: CleanupScope?
     @State private var cleanupEstimate: CleanupEstimate?
     @State private var lastReport: CleanupReport?
-    @State private var keepCount = 3
+    @State private var missingDownload = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -100,6 +100,12 @@ struct DownloadsView: View {
                                     }
                                 }
                                 Spacer()
+                                Button("Play Offline") {
+                                    Task {
+                                        missingDownload = !(await services.playDownloaded(asset))
+                                    }
+                                }
+                                .buttonStyle(.borderless)
                                 Button("Delete") {
                                     prepareCleanup(.episode(feedKey: asset.feedKey, episodeKey: asset.episodeKey))
                                 }
@@ -129,6 +135,11 @@ struct DownloadsView: View {
                     }
                 }
             }
+        }
+        .alert("Download Unavailable", isPresented: $missingDownload) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The downloaded audio is missing. Download the episode again to play it offline.")
         }
         .task(id: services.downloadCoordinator?.revision) {
             await reloadUsage()
@@ -194,5 +205,133 @@ struct DownloadsView: View {
 
     private func byteLabel(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+
+struct EpisodeBatchDownloadView: View {
+    let services: ApplicationServices
+    let podcast: SubscriptionSnapshot
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var episodes: [EpisodeSnapshot] = []
+    @State private var selected: Set<String> = []
+    @State private var nextOffset: Int? = 0
+    @State private var isLoading = false
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+    @State private var result: BatchDownloadResult?
+
+    private let pageSize = 50
+
+    private var unavailableIDs: Set<String> {
+        guard let downloads = services.downloadCoordinator else { return [] }
+        let assets = downloads.assets.filter { $0.feedKey == podcast.feedKey && $0.isValid }.map(\.id)
+        let jobs = downloads.jobs.filter { $0.feedKey == podcast.feedKey && $0.status != .failed }.map(\.id)
+        return Set(assets + jobs)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Select Episodes to Download")
+                .font(.headline)
+            Text(podcast.feed?.title ?? podcast.feedKey.rawValue)
+                .foregroundStyle(.secondary)
+            if let result {
+                Text("\(result.added) queued, \(result.alreadyPresent) already added, \(result.failed) failed")
+                    .accessibilityAddTraits(.updatesFrequently)
+            } else {
+                episodeList
+                    .disabled(isSubmitting)
+            }
+            HStack {
+                if result == nil {
+                    Text("\(selected.subtracting(unavailableIDs).count) selected")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if result == nil {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                        .disabled(isSubmitting)
+                    if isSubmitting { ProgressView().controlSize(.small) }
+                    Button("Download Selected") { Task { await submit() } }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(selected.subtracting(unavailableIDs).isEmpty || isSubmitting)
+                } else {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 440, minHeight: 360)
+        .interactiveDismissDisabled(isSubmitting)
+        .task { await loadMore() }
+    }
+
+    private var episodeList: some View {
+        let unavailable = unavailableIDs
+        return List {
+            ForEach(episodes) { episode in
+                let id = episode.compositeKey
+                let canDownload = episode.enclosureURL != nil && !unavailable.contains(id)
+                Toggle(isOn: Binding(
+                    get: { canDownload && selected.contains(id) },
+                    set: { enabled in
+                        if enabled { selected.insert(id) }
+                        else { selected.remove(id) }
+                    }
+                )) {
+                    VStack(alignment: .leading) {
+                        Text(episode.title.isEmpty ? String(localized: "Untitled") : episode.title)
+                        if unavailable.contains(id) {
+                            Text("Already downloaded or in queue").font(.caption).foregroundStyle(.secondary)
+                        } else if episode.enclosureURL == nil {
+                            Text("Audio unavailable").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                #if os(macOS)
+                .toggleStyle(.checkbox)
+                #endif
+                .disabled(!canDownload)
+            }
+            if let errorMessage {
+                Text(errorMessage).foregroundStyle(.secondary)
+            }
+            if isLoading {
+                ProgressView().controlSize(.small)
+            } else if nextOffset != nil {
+                Button(errorMessage == nil ? "Load More" : "Retry") { Task { await loadMore() } }
+            } else if episodes.isEmpty {
+                Text("No episodes available")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .listStyle(.plain)
+    }
+
+    private func loadMore() async {
+        guard !isLoading, let nextOffset, let repository = services.subscriptionRepository else { return }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            let page = try await repository.listEpisodes(feedKey: podcast.feedKey, limit: pageSize, offset: nextOffset)
+            guard !Task.isCancelled else { return }
+            let known = Set(episodes.map(\.compositeKey))
+            episodes.append(contentsOf: page.filter { !known.contains($0.compositeKey) })
+            self.nextOffset = page.count == pageSize ? nextOffset + page.count : nil
+        } catch {
+            if !Task.isCancelled { errorMessage = UserFacingText.error(error) }
+        }
+    }
+
+    private func submit() async {
+        let targets = selected.subtracting(unavailableIDs)
+        guard !isSubmitting, !targets.isEmpty else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+        result = await services.downloadEpisodes(episodes.filter { targets.contains($0.compositeKey) })
     }
 }

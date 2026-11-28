@@ -11,6 +11,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
     let artworkURL: String?
     let isPlaying: Bool
     let playEnabled: Bool
+    let progressLabel: String?
     let download: EpisodeDownloadIndicator?
     let onPlay: () -> Void
     let onOpen: (() -> Void)?
@@ -24,6 +25,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         artworkURL: String? = nil,
         isPlaying: Bool = false,
         playEnabled: Bool = true,
+        progressLabel: String? = nil,
         download: EpisodeDownloadIndicator? = nil,
         onPlay: @escaping () -> Void,
         onOpen: (() -> Void)? = nil,
@@ -36,6 +38,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         self.artworkURL = artworkURL
         self.isPlaying = isPlaying
         self.playEnabled = playEnabled
+        self.progressLabel = progressLabel
         self.download = download
         self.onPlay = onPlay
         self.onOpen = onOpen
@@ -69,6 +72,11 @@ struct EpisodeFeedRow<MenuContent: View>: View {
 
                 HStack {
                     playPill
+                    if let progressLabel {
+                        Text(progressLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer(minLength: 8)
                     if let download { download }
                     Menu {

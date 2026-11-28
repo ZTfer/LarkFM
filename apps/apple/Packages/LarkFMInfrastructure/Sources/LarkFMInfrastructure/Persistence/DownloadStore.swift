@@ -36,10 +36,28 @@ public actor DownloadStore: DownloadRepository {
     }
 
     public func upsertJob(_ job: DownloadJobSnapshot) async throws {
-        try await upsertJob(job, resumeData: nil)
+        try saveJob(job, resumeData: nil)
     }
 
     public func upsertJob(_ job: DownloadJobSnapshot, resumeData: Data?) async throws {
+        try saveJob(job, resumeData: resumeData)
+    }
+
+    func enqueueIfNeeded(_ job: DownloadJobSnapshot, files: DownloadFileStore) throws -> Bool {
+        if let asset = try fetchAssetRecord(compositeKey: job.compositeKey),
+           asset.isValid, let path = asset.relativePath, files.fileExists(relativePath: path) {
+            return false
+        }
+        if let existing = try fetchJobRecord(compositeKey: job.compositeKey),
+           let status = DownloadJobStatus(rawValue: existing.statusRaw),
+           status == .pending || status == .downloading || status == .paused {
+            return false
+        }
+        try saveJob(job, resumeData: nil)
+        return true
+    }
+
+    private func saveJob(_ job: DownloadJobSnapshot, resumeData: Data?) throws {
         let key = job.compositeKey
         if let record = try fetchJobRecord(compositeKey: key) {
             record.title = job.title

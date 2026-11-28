@@ -1,11 +1,12 @@
 import LarkFMCore
 import SwiftUI
 
-struct EpisodeDetailView: View {
+struct EpisodeDetailView<Actions: View>: View {
     let episode: EpisodeSnapshot
     let podcastTitle: String?
     let artworkURL: String?
     let onOpenPodcast: () -> Void
+    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         ScrollView {
@@ -39,6 +40,7 @@ struct EpisodeDetailView: View {
                     .accessibilityLabel(String(localized: "Open \(podcastTitle)"))
                 }
 
+                actions()
                 showNotes
 
                 if let url = episodeLink {

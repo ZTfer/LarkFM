@@ -25,7 +25,6 @@ public final class ApplicationServices {
     public private(set) var episodeStateRepository: (any EpisodeStateRepository)?
     public private(set) var downloadCoordinator: DownloadCoordinator?
     public private(set) var cleanupService: CleanupService?
-    public private(set) var searchService: LocalSearchService?
     public private(set) var downloadFileStore: DownloadFileStore?
     public private(set) var authClient: (any AuthClient)?
     public private(set) var syncEngine: SyncEngine?
@@ -134,7 +133,6 @@ public final class ApplicationServices {
         refreshCoordinator = nil
         downloadCoordinator = nil
         cleanupService = nil
-        searchService = nil
         downloadFileStore = nil
         syncScheduler?.stopPeriodic()
         syncScheduler = nil
@@ -233,10 +231,6 @@ public final class ApplicationServices {
                 }
             )
 
-            searchService = LocalSearchService { [weak self] in
-                self?.subscriptionRepository
-            }
-
             let refresh = FeedRefreshCoordinator(
                 fetcher: fetcherFactory(),
                 repository: repository,
@@ -249,8 +243,11 @@ public final class ApplicationServices {
                 onRefreshSucceeded: { [weak self] subscription, inserted in
                     Task { @MainActor in
                         guard let self, self.store === opened,
+                              !self.removingFeeds.contains(subscription.feedKey),
+                              let current = try? await repository.fetchSubscription(feedKey: subscription.feedKey),
+                              current.status == .active, self.store === opened,
                               !self.removingFeeds.contains(subscription.feedKey) else { return }
-                        await coordinator.applyAutoDownload(subscription: subscription, newlyInserted: inserted)
+                        await coordinator.applyAutoDownload(subscription: current, newlyInserted: inserted)
                         if self.store === opened { self.downloadRevision &+= 1 }
                     }
                 }
@@ -370,15 +367,17 @@ public final class ApplicationServices {
     }
 
     public func cancelSubscription(feedKey: FeedKey) async throws {
-        guard beginLibraryWrite() else { return }
+        guard beginLibraryWrite() else { throw PersistenceError.notFound }
         defer { endLibraryWrite() }
-        guard let repository = subscriptionRepository else { return }
-        if let map = try? await store?.makeSyncStore().fetchPodcastMap(feedKey: feedKey) {
-            try? await syncEngine?.recordSubscriptionTombstone(cloudPodcastID: map.cloudPodcastID)
+        guard let repository = subscriptionRepository, !removingFeeds.contains(feedKey) else {
+            throw PersistenceError.notFound
         }
         _ = try await repository.cancelSubscription(feedKey: feedKey)
         await refreshCoordinator?.cancelAndWait(feedKey: feedKey)
         refreshCoordinator?.clearMetadata(for: feedKey)
+        if let map = try? await store?.makeSyncStore().fetchPodcastMap(feedKey: feedKey) {
+            try? await syncEngine?.recordSubscriptionTombstone(cloudPodcastID: map.cloudPodcastID)
+        }
         libraryRevision &+= 1
         syncScheduler?.requestSync()
     }
@@ -723,7 +722,7 @@ public final class ApplicationServices {
         downloadRevision &+= 1
     }
 
-    public func downloadAllVisible(_ episodes: [EpisodeSnapshot]) async -> BatchDownloadResult {
+    public func downloadEpisodes(_ episodes: [EpisodeSnapshot]) async -> BatchDownloadResult {
         guard beginLibraryWrite() else {
             return BatchDownloadResult(added: 0, alreadyPresent: 0, failed: episodes.count)
         }
@@ -739,10 +738,8 @@ public final class ApplicationServices {
         return result
     }
 
-    public func unplayedEpisodes(excluding: Set<String>, limit: Int, offset: Int = 0) async throws -> [EpisodeSnapshot] {
-        try await store?.makeSubscriptionRepository().unplayedEpisodes(
-            excluding: excluding, limit: limit, offset: offset
-        ) ?? []
+    public func latestEpisodes(limit: Int, offset: Int) async throws -> [EpisodeSnapshot] {
+        try await store?.makeSubscriptionRepository().latestEpisodes(limit: limit, offset: offset) ?? []
     }
 
     public func episode(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeSnapshot? {
@@ -770,6 +767,24 @@ public final class ApplicationServices {
               let identity = await playbackIdentity(for: episode, downloads: downloadCoordinator),
               self.playback === playback else { return }
         playback.play(identity)
+    }
+
+    public func playDownloaded(_ asset: DownloadAssetSnapshot) async -> Bool {
+        guard beginLibraryWrite() else { return false }
+        defer { endLibraryWrite() }
+        guard !removingFeeds.contains(asset.feedKey), let playback,
+              let file = await downloadCoordinator?.localFileURL(feedKey: asset.feedKey, episodeKey: asset.episodeKey),
+              self.playback === playback, !removingFeeds.contains(asset.feedKey) else { return false }
+        let episode = try? await episode(feedKey: asset.feedKey, episodeKey: asset.episodeKey)
+        guard self.playback === playback, !removingFeeds.contains(asset.feedKey) else { return false }
+        let remote = URL(string: episode?.enclosureURL ?? asset.enclosureURL).flatMap { url in
+            url.host != nil && (url.scheme == "http" || url.scheme == "https") ? url : nil
+        }
+        playback.play(EpisodePlaybackIdentity(
+            feedKey: asset.feedKey, episodeKey: asset.episodeKey, title: episode?.title ?? asset.title,
+            enclosureURL: remote ?? file, durationMs: episode?.durationMs, localFileURL: file
+        ), requiresLocalFile: true)
+        return true
     }
 
     private func playbackIdentity(
@@ -1063,7 +1078,6 @@ public final class ApplicationServices {
         episodeStateRepository = nil
         downloadCoordinator = nil
         cleanupService = nil
-        searchService = nil
         downloadFileStore = nil
         refreshCoordinator?.stop()
         refreshCoordinator = nil

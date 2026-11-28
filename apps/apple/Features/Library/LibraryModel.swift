@@ -5,6 +5,8 @@ import Observation
 
 enum LibrarySidebarSelection: Hashable {
     case library
+    case continueListening
+    case latestEpisodes
     case subscription(String)
     case queue
     case favorites
@@ -12,6 +14,18 @@ enum LibrarySidebarSelection: Hashable {
     case search
     case downloads
     case settings
+}
+
+enum PodcastLibraryAction {
+    case unsubscribe(FeedKey)
+    case delete(FeedKey)
+}
+
+struct ListeningLibraryItem: Identifiable {
+    let episode: EpisodeSnapshot
+    var progress: EpisodeStateSnapshot? = nil
+
+    var id: String { episode.compositeKey }
 }
 
 @MainActor
@@ -22,27 +36,47 @@ final class LibraryModel {
     var activeSubscriptions: [SubscriptionSnapshot] = []
     var cancelledSubscriptions: [SubscriptionSnapshot] = []
     var queue: [QueueEntrySnapshot] = []
-    var unplayed: [EpisodeSnapshot] = []
-    var hasMoreUnplayed = false
-    private(set) var isLoadingUnplayed = false
-    private var unplayedGeneration = 0
+    private(set) var activity: [ListeningLibraryItem] = []
+    private(set) var hasMoreActivity = false
+    private(set) var isLoadingActivity = false
+    private(set) var activityError: String?
+    private var activityOffset = 0
+    private var activityGeneration = 0
     var completedIDs: Set<String> = []
-    var showsAllHistory = false
+    var showsAllHistory = true
     private(set) var historyNextOffset: Int?
     private(set) var isLoadingHistory = false
     private(set) var historyError: String?
     private var historyGeneration = 0
     var favorites: [FavoriteSnapshot] = []
     var history: [ListeningHistorySnapshot] = []
-    var selection: LibrarySidebarSelection? = .queue
+    var selection: LibrarySidebarSelection? = .queue {
+        didSet {
+            guard selection != oldValue else { return }
+            episodeGeneration &+= 1
+            episodes = []
+            hasMoreEpisodes = false
+            isLoadingMoreEpisodes = false
+            errorMessage = nil
+            activityGeneration &+= 1
+            activity = []
+            activityOffset = 0
+            hasMoreActivity = false
+            isLoadingActivity = false
+            activityError = nil
+        }
+    }
     /// Episodes resolved for queue, favorites, and the open podcast, keyed by feed|episode.
     private(set) var episodeCatalog: [String: EpisodeSnapshot] = [:]
-    var episodes: [EpisodeSnapshot] = []
-    var hasMoreEpisodes = false
-    var isLoadingMoreEpisodes = false
+    private(set) var episodes: [EpisodeSnapshot] = []
+    private(set) var hasMoreEpisodes = false
+    private(set) var isLoadingMoreEpisodes = false
     var errorMessage: String?
-    var deleteConfirmFeedKey: FeedKey?
-    var deleteError: String?
+    var podcastConfirmation: PodcastLibraryAction?
+    var podcastActionError: String?
+    private var episodeGeneration = 0
+    private var episodeOffset = 0
+    private var reloadGeneration = 0
 
     private let services: ApplicationServices
 
@@ -67,76 +101,51 @@ final class LibraryModel {
     }
 
     func reload() async {
-        guard let repository = services.subscriptionRepository else {
-            activeSubscriptions = []
-            cancelledSubscriptions = []
-            unplayed = []
-            history = []
-            historyNextOffset = nil
-            completedIDs = []
-            episodes = []
-            episodeCatalog = [:]
-            hasMoreEpisodes = false
-            return
-        }
+        guard let repository = services.subscriptionRepository else { return }
+        reloadGeneration &+= 1
+        let generation = reloadGeneration
         do {
             let all = try await repository.listSubscriptions(includingCancelled: true)
-            activeSubscriptions = all.filter { $0.status == .active }
-            cancelledSubscriptions = all.filter { $0.status == .cancelled }
-            queue = (try? await services.queueRepository?.listQueue()) ?? []
-            favorites = (try? await services.favoriteRepository?.listFavorites()) ?? []
+            let queue = try await services.queueRepository?.listQueue() ?? []
+            let favorites = try await services.favoriteRepository?.listFavorites() ?? []
             let rowIDs = Set(queue.map(\.id) + favorites.map(\.id))
             let snapshots = try await services.episodes(withIDs: rowIDs)
             let completed = try await services.completedEpisodeIDs(in: Array(rowIDs))
-            guard !Task.isCancelled else { return }
-            episodeCatalog = [:]
+            guard generation == reloadGeneration, !Task.isCancelled else { return }
+            activeSubscriptions = all.filter { $0.status == .active }
+            cancelledSubscriptions = all.filter { $0.status == .cancelled }
+            self.queue = queue
+            self.favorites = favorites
             remember(snapshots)
-            completedIDs = completed
-            await loadHistory(reset: true)
-            guard !Task.isCancelled else { return }
-            await loadUnplayed(reset: true)
-            guard !Task.isCancelled else { return }
-
-            switch selection {
-            case .subscription(let raw):
-                let key = FeedKey(rawValue: raw)
+            completedIDs.subtract(rowIDs)
+            completedIDs.formUnion(completed)
+            if let key = selectedFeedKey {
                 if all.contains(where: { $0.feedKey == key }) {
-                    try await loadEpisodes(for: key, reset: true)
+                    await loadEpisodes(for: key, reset: true)
                 } else {
                     selection = .library
-                    episodes = []
-                    hasMoreEpisodes = false
                 }
-            case .library, .queue, .favorites, .history, .search, .downloads, .settings:
-                episodes = []
-                hasMoreEpisodes = false
-            case nil:
-                selection = .queue
-                episodes = []
-                hasMoreEpisodes = false
             }
-            errorMessage = nil
         } catch {
-            errorMessage = UserFacingText.error(error)
+            if generation == reloadGeneration, !Task.isCancelled {
+                errorMessage = UserFacingText.error(error)
+            }
         }
     }
 
     func selectSubscription(feedKey: FeedKey) async {
         selection = .subscription(feedKey.rawValue)
-        do {
-            try await loadEpisodes(for: feedKey, reset: true)
-        } catch {
-            errorMessage = UserFacingText.error(error)
-        }
+        await loadEpisodes(for: feedKey, reset: true)
     }
 
     func loadMoreEpisodes() async {
         guard let key = selectedFeedKey, hasMoreEpisodes, !isLoadingMoreEpisodes else { return }
-        do {
-            try await loadEpisodes(for: key, reset: false)
-        } catch {
-            errorMessage = UserFacingText.error(error)
-        }
+        await loadEpisodes(for: key, reset: false)
+    }
+
+    func retryEpisodes() async {
+        guard let key = selectedFeedKey else { return }
+        await loadEpisodes(for: key, reset: true)
     }
 
     func setShowsAllHistory(_ value: Bool) async {
@@ -180,93 +189,118 @@ final class LibraryModel {
         }
     }
 
-    func loadUnplayed(reset: Bool) async {
-        guard reset || !isLoadingUnplayed else { return }
-        unplayedGeneration += 1
-        let generation = unplayedGeneration
-        isLoadingUnplayed = true
+    func loadActivity(for destination: LibrarySidebarSelection, reset: Bool) async {
+        guard selection == destination, destination == .continueListening || destination == .latestEpisodes,
+              reset || (hasMoreActivity && !isLoadingActivity) else { return }
+        activityGeneration &+= 1
+        let generation = activityGeneration
+        let offset = reset ? 0 : activityOffset
+        let limit = reset ? max(Self.pageSize, activityOffset) : Self.pageSize
+        isLoadingActivity = true
+        activityError = nil
         defer {
-            if unplayedGeneration == generation { isLoadingUnplayed = false }
+            if activityGeneration == generation { isLoadingActivity = false }
         }
-        let offset = reset ? 0 : unplayed.count
         do {
-            let page = try await services.unplayedEpisodes(
-                excluding: Set(queue.map(\.id)), limit: Self.pageSize, offset: offset
-            )
-            guard unplayedGeneration == generation, !Task.isCancelled else { return }
-            if reset {
-                unplayed = page
+            let page: [ListeningLibraryItem]
+            let completed: Set<String>
+            if destination == .continueListening {
+                let states = try await services.episodeStateRepository?.listResumableStates(limit: limit, offset: offset) ?? []
+                let episodes = try await services.episodes(withIDs: Set(states.map(\.id)))
+                let byID = Dictionary(uniqueKeysWithValues: episodes.map { ($0.compositeKey, $0) })
+                page = states.map { state in
+                    let episode = byID[state.id] ?? EpisodeSnapshot(
+                        feedKey: state.feedKey, episodeKey: state.episodeKey, title: state.title,
+                        durationMs: state.durationMs, enclosureURL: state.enclosureURL
+                    )
+                    return ListeningLibraryItem(episode: episode, progress: state)
+                }
+                completed = []
             } else {
-                let existing = Set(unplayed.map(\.compositeKey))
-                unplayed.append(contentsOf: page.filter { !existing.contains($0.compositeKey) })
+                let episodes = try await services.latestEpisodes(limit: limit, offset: offset)
+                page = episodes.map { ListeningLibraryItem(episode: $0) }
+                completed = try await services.completedEpisodeIDs(in: page.map(\.id))
             }
-            hasMoreUnplayed = page.count == Self.pageSize
+            guard activityGeneration == generation, selection == destination, !Task.isCancelled else { return }
+            if reset {
+                activity = page
+            } else {
+                let known = Set(activity.map(\.id))
+                activity.append(contentsOf: page.filter { !known.contains($0.id) })
+            }
+            activityOffset = offset + page.count
+            hasMoreActivity = page.count == limit
+            completedIDs.subtract(page.map(\.id))
+            completedIDs.formUnion(completed)
+            remember(page.map(\.episode))
         } catch {
-            if unplayedGeneration == generation {
-                errorMessage = UserFacingText.error(error)
+            if activityGeneration == generation, !Task.isCancelled {
+                activityError = UserFacingText.error(error)
             }
         }
     }
 
-    func resubscribeSelected() async {
-        guard let key = selectedFeedKey else { return }
+    func resubscribe(feedKey key: FeedKey) async {
         do {
             try await services.resubscribe(feedKey: key)
             await reload()
         } catch {
-            errorMessage = UserFacingText.error(error)
+            podcastActionError = UserFacingText.error(error)
         }
     }
 
-    func confirmDeleteSelected() {
-        deleteConfirmFeedKey = selectedFeedKey
-    }
-
-    func performDelete(feedKey key: FeedKey) async {
-        deleteConfirmFeedKey = nil
+    func performPodcastAction(_ action: PodcastLibraryAction) async {
+        podcastConfirmation = nil
         do {
-            let result = try await services.deletePodcast(feedKey: key)
-            if let incomplete = result.incompleteMessage {
-                deleteError = UserFacingText.message(incomplete)
-            } else if selectedFeedKey == key {
-                selection = .library
+            switch action {
+            case .unsubscribe(let key):
+                try await services.cancelSubscription(feedKey: key)
+            case .delete(let key):
+                let result = try await services.deletePodcast(feedKey: key)
+                if let incomplete = result.incompleteMessage {
+                    podcastActionError = UserFacingText.message(incomplete)
+                } else if selectedFeedKey == key {
+                    selection = .library
+                }
             }
             await reload()
         } catch {
-            deleteError = UserFacingText.error(error)
+            podcastActionError = UserFacingText.error(error)
         }
     }
 
-    private func loadEpisodes(for feedKey: FeedKey, reset: Bool) async throws {
-        guard let repository = services.subscriptionRepository else {
-            episodes = []
-            hasMoreEpisodes = false
-            return
-        }
-        if reset {
-            episodes = []
-            hasMoreEpisodes = false
-        }
+    private func loadEpisodes(for feedKey: FeedKey, reset: Bool) async {
+        guard selectedFeedKey == feedKey, let repository = services.subscriptionRepository else { return }
+        episodeGeneration &+= 1
+        let generation = episodeGeneration
+        let offset = reset ? 0 : episodeOffset
+        let limit = reset ? max(Self.pageSize, episodes.count) : Self.pageSize
         isLoadingMoreEpisodes = true
-        defer { isLoadingMoreEpisodes = false }
-        let offset = reset ? 0 : episodes.count
-        let page = try await repository.listEpisodes(
-            feedKey: feedKey,
-            limit: Self.pageSize,
-            offset: offset
-        )
-        if reset {
-            episodes = page
-        } else {
-            let existing = Set(episodes.map(\.id))
-            let appended = page.filter { !existing.contains($0.id) }
-            episodes.append(contentsOf: appended)
+        errorMessage = nil
+        defer {
+            if episodeGeneration == generation { isLoadingMoreEpisodes = false }
         }
-        remember(page)
-        completedIDs.formUnion((try? await services.completedEpisodeIDs(
-            in: page.map(\.compositeKey)
-        )) ?? [])
-        hasMoreEpisodes = page.count == Self.pageSize
+        do {
+            let page = try await repository.listEpisodes(feedKey: feedKey, limit: limit, offset: offset)
+            let ids = page.map(\.compositeKey)
+            let completed = try await services.completedEpisodeIDs(in: ids)
+            guard episodeGeneration == generation, selectedFeedKey == feedKey, !Task.isCancelled else { return }
+            if reset {
+                episodes = page
+            } else {
+                let existing = Set(episodes.map(\.id))
+                episodes.append(contentsOf: page.filter { !existing.contains($0.id) })
+            }
+            remember(page)
+            completedIDs.subtract(ids)
+            completedIDs.formUnion(completed)
+            episodeOffset = offset + page.count
+            hasMoreEpisodes = page.count == limit
+        } catch {
+            if episodeGeneration == generation, selectedFeedKey == feedKey, !Task.isCancelled {
+                errorMessage = UserFacingText.error(error)
+            }
+        }
     }
 
     private func remember(_ list: [EpisodeSnapshot]) {

@@ -434,18 +434,17 @@ public actor SubscriptionStore: SubscriptionRepository {
         return Set(try modelContext.fetch(descriptor).map(\.compositeKey))
     }
 
+    public func latestEpisodes(limit: Int, offset: Int) throws -> [EpisodeSnapshot] {
+        guard limit > 0 else { return [] }
+        var descriptor = try activeEpisodeDescriptor()
+        descriptor.fetchLimit = limit
+        descriptor.fetchOffset = offset
+        return try modelContext.fetch(descriptor).map(makeEpisodeSnapshot(from:))
+    }
+
     public func unplayedEpisodes(excluding excluded: Set<String>, limit: Int, offset: Int = 0) throws -> [EpisodeSnapshot] {
         guard limit > 0 else { return [] }
-        let activeStatus = SubscriptionStatus.active.rawValue
-        let activeKeys = try modelContext.fetch(FetchDescriptor<SubscriptionRecord>(
-            predicate: #Predicate { $0.statusRaw == activeStatus }
-        )).map(\.feedKey)
-        guard !activeKeys.isEmpty else { return [] }
-
-        var descriptor = FetchDescriptor<EpisodeRecord>(
-            predicate: #Predicate { activeKeys.contains($0.feedKey) },
-            sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
-        )
+        var descriptor = try activeEpisodeDescriptor()
         let pageSize = 128
         descriptor.fetchLimit = pageSize
         var skipped = 0
@@ -465,6 +464,17 @@ public actor SubscriptionStore: SubscriptionRepository {
             descriptor.fetchOffset = (descriptor.fetchOffset ?? 0) + page.count
         }
         return result
+    }
+
+    private func activeEpisodeDescriptor() throws -> FetchDescriptor<EpisodeRecord> {
+        let activeStatus = SubscriptionStatus.active.rawValue
+        let activeKeys = try modelContext.fetch(FetchDescriptor<SubscriptionRecord>(
+            predicate: #Predicate { $0.statusRaw == activeStatus }
+        )).map(\.feedKey)
+        return FetchDescriptor<EpisodeRecord>(
+            predicate: #Predicate { activeKeys.contains($0.feedKey) },
+            sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
+        )
     }
 
     public func searchTitles(query: String, limit: Int) async throws -> [SearchHit] {

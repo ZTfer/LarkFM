@@ -1,6 +1,316 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ left" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩余 %@"
+          }
+        }
+      }
+    },
+    "%@ listened" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已听 %@"
+          }
+        }
+      }
+    },
+    "%lld queued, %lld already added, %lld failed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入 %lld 集，已有 %lld 集，失败 %lld 集"
+          }
+        }
+      }
+    },
+    "%lld selected" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选择 %lld 集"
+          }
+        }
+      }
+    },
+    "Already downloaded or in queue" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载或已加入下载队列"
+          }
+        }
+      }
+    },
+    "Audio took too long to load." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音频加载超时。"
+          }
+        }
+      }
+    },
+    "Audio unavailable" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无可用音频"
+          }
+        }
+      }
+    },
+    "Browse Library" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浏览资料库"
+          }
+        }
+      }
+    },
+    "Could Not Update Podcast" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新播客"
+          }
+        }
+      }
+    },
+    "Could not restore the playback position." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法恢复播放位置。"
+          }
+        }
+      }
+    },
+    "Delete Podcast and Data" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除播客及数据"
+          }
+        }
+      }
+    },
+    "Delete Podcast and Data…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除播客及数据…"
+          }
+        }
+      }
+    },
+    "Delete this podcast and its data?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除此播客及其数据吗？"
+          }
+        }
+      }
+    },
+    "Download Selected" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载所选剧集"
+          }
+        }
+      }
+    },
+    "Download Unavailable" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载文件不可用"
+          }
+        }
+      }
+    },
+    "Latest Episodes" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新剧集"
+          }
+        }
+      }
+    },
+    "New episodes will no longer refresh or download automatically. Your downloads, queue, favorites and listening progress are kept." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此播客将停止自动更新和下载。已下载内容、待播队列、收藏和收听进度都会保留。"
+          }
+        }
+      }
+    },
+    "No episodes available" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可用的剧集"
+          }
+        }
+      }
+    },
+    "No episodes in progress" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有正在收听的剧集"
+          }
+        }
+      }
+    },
+    "No new episodes" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无新剧集"
+          }
+        }
+      }
+    },
+    "Play Offline" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线播放"
+          }
+        }
+      }
+    },
+    "Play latest unplayed episodes after the queue" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "队列播完后播放最新未听剧集"
+          }
+        }
+      }
+    },
+    "Play the queue continuously" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连续播放队列"
+          }
+        }
+      }
+    },
+    "Retry Playback" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试播放"
+          }
+        }
+      }
+    },
+    "Select Episodes to Download" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择要下载的剧集"
+          }
+        }
+      }
+    },
+    "Select Episodes to Download…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择要下载的剧集…"
+          }
+        }
+      }
+    },
+    "The downloaded audio is missing." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载的音频文件已丢失。"
+          }
+        }
+      }
+    },
+    "The downloaded audio is missing. Download the episode again to play it offline." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载的音频文件已丢失。重新下载后即可离线播放。"
+          }
+        }
+      }
+    },
+    "This removes the podcast’s downloads, queue entries, favorites, listening history and progress from this Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会从此 Mac 移除该播客的下载、待播队列条目、收藏、收听历史和进度。"
+          }
+        }
+      }
+    },
+    "Unsubscribe" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消订阅"
+          }
+        }
+      }
+    },
+    "Unsubscribe from this podcast?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要取消订阅此播客吗？"
+          }
+        }
+      }
+    },
     "%lld waiting. Next retry after %@." : {
       "localizations" : {
         "zh-Hans" : {

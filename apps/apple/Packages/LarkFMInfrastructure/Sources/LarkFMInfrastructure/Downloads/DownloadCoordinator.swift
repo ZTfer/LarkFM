@@ -111,29 +111,35 @@ public final class DownloadCoordinator {
         title: String,
         enclosureURL: String
     ) async -> Bool {
-        guard !isSuspended, !stoppingFeeds.contains(feedKey) else { return false }
-        if let asset = try? await store.fetchAsset(feedKey: feedKey, episodeKey: episodeKey),
-           asset.isValid,
-           let path = asset.relativePath,
-           files.fileExists(relativePath: path) {
-            return false
+        await enqueueRequest(feedKey: feedKey, episodeKey: episodeKey, title: title, enclosureURL: enclosureURL) == .added
+    }
+
+    private enum EnqueueResult {
+        case added, alreadyPresent, failed
+    }
+
+    private func enqueueRequest(
+        feedKey: FeedKey,
+        episodeKey: EpisodeKey,
+        title: String,
+        enclosureURL: String
+    ) async -> EnqueueResult {
+        guard !isSuspended, !stoppingFeeds.contains(feedKey),
+              let url = URL(string: enclosureURL),
+              url.host != nil, url.scheme == "http" || url.scheme == "https" else { return .failed }
+        do {
+            let job = DownloadJobSnapshot(
+                feedKey: feedKey, episodeKey: episodeKey, title: title,
+                enclosureURL: enclosureURL, status: .pending, progress: 0
+            )
+            guard try await store.enqueueIfNeeded(job, files: files) else { return .alreadyPresent }
+        } catch {
+            lastErrorMessage = error.localizedDescription
+            return .failed
         }
-        if let existing = try? await store.fetchJob(feedKey: feedKey, episodeKey: episodeKey),
-           existing.status == .pending || existing.status == .downloading || existing.status == .paused {
-            return false
-        }
-        let job = DownloadJobSnapshot(
-            feedKey: feedKey,
-            episodeKey: episodeKey,
-            title: title,
-            enclosureURL: enclosureURL,
-            status: .pending,
-            progress: 0
-        )
-        try? await store.upsertJob(job)
         await reloadSnapshots()
         pumpQueue()
-        return true
+        return .added
     }
 
     public func enqueueBatch(_ episodes: [EpisodeSnapshot]) async -> BatchDownloadResult {
@@ -141,17 +147,17 @@ public final class DownloadCoordinator {
         var already = 0
         var failed = 0
         for episode in episodes {
-            guard let enclosure = episode.enclosureURL, !enclosure.isEmpty else {
-                failed += 1
-                continue
-            }
-            let ok = await enqueue(
+            let result = await enqueueRequest(
                 feedKey: episode.feedKey,
                 episodeKey: episode.episodeKey,
                 title: episode.title,
-                enclosureURL: enclosure
+                enclosureURL: episode.enclosureURL ?? ""
             )
-            if ok { added += 1 } else { already += 1 }
+            switch result {
+            case .added: added += 1
+            case .alreadyPresent: already += 1
+            case .failed: failed += 1
+            }
         }
         return BatchDownloadResult(added: added, alreadyPresent: already, failed: failed)
     }

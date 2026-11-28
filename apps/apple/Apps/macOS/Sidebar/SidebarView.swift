@@ -12,6 +12,7 @@ struct SidebarView: View {
                 .accessibilityHidden(true)
 
             VStack(spacing: 4) {
+                item("Continue Listening", systemImage: "play.circle", destination: .continueListening)
                 item("Queue", systemImage: "music.note.list", destination: .queue)
                 SidebarItem(
                     title: "Library",
@@ -21,8 +22,9 @@ struct SidebarView: View {
                 ) {
                     onSelect(.library)
                 }
-                item("Storage", systemImage: "externaldrive", destination: .downloads)
+                item("Downloads", systemImage: "arrow.down.circle", destination: .downloads)
                 item("Favorite", systemImage: "star", destination: .favorites)
+                item("History", systemImage: "clock", destination: .history)
             }
 
             Spacer(minLength: 0)
