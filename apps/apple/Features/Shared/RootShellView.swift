@@ -122,7 +122,9 @@ struct RootShellView: View {
             Spacer(minLength: 8)
             if model.showsHistoryActions {
                 Picker("History", selection: Binding(
-                    get: { library.showsAllHistory }, set: { library.showsAllHistory = $0 }
+                    get: { library.showsAllHistory }, set: { value in
+                        Task { await library.setShowsAllHistory(value) }
+                    }
                 )) {
                     Text("Played").tag(false)
                     Text("All").tag(true)
@@ -132,7 +134,7 @@ struct RootShellView: View {
                 Button("Clear") { model.clearHistoryConfirm = true }
                     .buttonStyle(.plain)
                     .font(.system(size: 12))
-                    .disabled(library.history.isEmpty)
+                    .disabled(library.showsAllHistory && library.history.isEmpty)
             }
             toolbarActions
         }
@@ -178,7 +180,7 @@ struct RootShellView: View {
                     if model.showsHistoryActions {
                         ToolbarItem(placement: .destructiveAction) {
                             Button("Clear") { model.clearHistoryConfirm = true }
-                                .disabled(library.history.isEmpty)
+                                .disabled(library.showsAllHistory && library.history.isEmpty)
                         }
                     }
                 }
@@ -651,42 +653,7 @@ struct RootShellView: View {
                         enclosureURL: item.enclosureURL,
                         durationMs: item.durationMs
                     )
-                    EpisodeFeedRow(
-                        title: episode.title,
-                        summary: episode.summary,
-                        pubDate: episode.pubDate,
-                        durationMs: episode.durationMs,
-                        artworkURL: artworkURL(for: item.feedKey),
-                        isPlaying: isPlaying(item.feedKey, episodeKey: item.episodeKey),
-                        playEnabled: item.playbackIdentity != nil,
-                        onPlay: {
-                            if let identity = item.playbackIdentity {
-                                if isPlaying(item.feedKey, episodeKey: item.episodeKey) {
-                                    services.playback?.togglePlayPause()
-                                } else {
-                                    services.playback?.play(identity)
-                                }
-                            }
-                        },
-                        onOpen: { model.presentEpisode(episode) }
-                    ) {
-                        Button("Play Next") {
-                            if let identity = item.playbackIdentity {
-                                services.playback?.play(identity)
-                            }
-                        }
-                        Button("Remove from Queue", role: .destructive) {
-                            Task {
-                                await services.removeFromQueue(
-                                    feedKey: item.feedKey,
-                                    episodeKey: item.episodeKey
-                                )
-                            }
-                        }
-                    }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    episodeRow(episode, fallbackDate: nil, queuedItem: true)
                 }
                 .onMove { indices, offset in
                     Task {
@@ -738,28 +705,7 @@ struct RootShellView: View {
                         enclosureURL: item.enclosureURL,
                         durationMs: item.durationMs
                     )
-                    EpisodeFeedRow(
-                        title: episode.title,
-                        summary: episode.summary,
-                        pubDate: episode.pubDate ?? item.favoritedAt,
-                        durationMs: episode.durationMs,
-                        artworkURL: artworkURL(for: item.feedKey),
-                        isPlaying: isPlaying(item.feedKey, episodeKey: item.episodeKey),
-                        playEnabled: item.enclosureURL != nil,
-                        onPlay: {
-                            if isPlaying(item.feedKey, episodeKey: item.episodeKey) {
-                                services.playback?.togglePlayPause()
-                            } else {
-                                playFavorite(item)
-                            }
-                        },
-                        onOpen: { model.presentEpisode(episode) }
-                    ) {
-                        Button("Play") { playFavorite(item) }
-                    }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    episodeRow(episode, fallbackDate: item.favoritedAt)
                 }
             }
         }
@@ -768,15 +714,16 @@ struct RootShellView: View {
     }
 
     private var historyDetail: some View {
-        let visibleHistory = library.showsAllHistory
-            ? library.history
-            : library.history.filter { library.completedIDs.contains($0.id) }
-        return List {
-            if visibleHistory.isEmpty {
+        List {
+            if let error = library.historyError {
+                Text(error).foregroundStyle(.secondary)
+                Button("Retry") { Task { await library.loadHistory(reset: true) } }
+            }
+            if library.history.isEmpty && !library.isLoadingHistory && library.historyError == nil {
                 Text("No listening history")
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(visibleHistory) { item in
+                ForEach(library.history) { item in
                     let episode = resolvedEpisode(
                         feedKey: item.feedKey,
                         episodeKey: item.episodeKey,
@@ -784,29 +731,13 @@ struct RootShellView: View {
                         enclosureURL: item.enclosureURL,
                         durationMs: item.durationMs
                     )
-                    EpisodeFeedRow(
-                        title: episode.title,
-                        summary: episode.summary,
-                        pubDate: episode.pubDate ?? item.lastListenedAt,
-                        durationMs: episode.durationMs,
-                        artworkURL: artworkURL(for: item.feedKey),
-                        isPlaying: isPlaying(item.feedKey, episodeKey: item.episodeKey),
-                        playEnabled: item.enclosureURL != nil,
-                        onPlay: {
-                            if isPlaying(item.feedKey, episodeKey: item.episodeKey) {
-                                services.playback?.togglePlayPause()
-                            } else {
-                                playHistory(item)
-                            }
-                        },
-                        onOpen: { model.presentEpisode(episode) }
-                    ) {
-                        Button("Play") { playHistory(item) }
-                    }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    episodeRow(episode, fallbackDate: item.lastListenedAt)
                 }
+            }
+            if library.isLoadingHistory {
+                ProgressView().controlSize(.small)
+            } else if library.historyNextOffset != nil {
+                Button("Load More") { Task { await library.loadHistory(reset: false) } }
             }
         }
         .listStyle(.plain)
@@ -927,7 +858,9 @@ struct RootShellView: View {
     }
 
     @ViewBuilder
-    private func episodeRow(_ episode: EpisodeSnapshot) -> some View {
+    private func episodeRow(
+        _ episode: EpisodeSnapshot, fallbackDate: Date? = nil, queuedItem: Bool = false
+    ) -> some View {
         let episodeID = episode.compositeKey
         let isFavorite = library.favorites.contains { $0.id == episodeID }
         let isCompleted = library.completedIDs.contains(episodeID)
@@ -935,11 +868,12 @@ struct RootShellView: View {
         EpisodeFeedRow(
             title: episode.title,
             summary: episode.summary,
-            pubDate: episode.pubDate,
+            pubDate: episode.pubDate ?? fallbackDate,
             durationMs: episode.durationMs,
             artworkURL: artworkURL(for: episode.feedKey),
             isPlaying: isPlaying(episode.feedKey, episodeKey: episode.episodeKey),
             playEnabled: episode.enclosureURL != nil || isDownloaded,
+            download: EpisodeDownloadIndicator(coordinator: services.downloadCoordinator, id: episodeID),
             onPlay: {
                 if isPlaying(episode.feedKey, episodeKey: episode.episodeKey) {
                     services.playback?.togglePlayPause()
@@ -950,8 +884,19 @@ struct RootShellView: View {
             onOpen: { model.presentEpisode(episode) }
         ) {
             Button("Details") { model.presentEpisode(episode) }
-            Button("Play Next") { Task { await services.playNext(episode) } }
-            Button("Add to End") { Task { await services.addToEnd(episode) } }
+            CopyEpisodeLinkButton(link: episode.link)
+            if episode.enclosureURL != nil || isDownloaded {
+                Button("Play Now") { Task { await services.playEpisode(episode) } }
+                Button("Play Next") { Task { await services.playNext(episode) } }
+                if !queuedItem {
+                    Button("Add to End") { Task { await services.addToEnd(episode) } }
+                }
+            }
+            if queuedItem {
+                Button("Remove from Queue", role: .destructive) {
+                    Task { await services.removeFromQueue(feedKey: episode.feedKey, episodeKey: episode.episodeKey) }
+                }
+            }
             if isDownloaded {
                 Button("Remove Download", role: .destructive) {
                     Task { await services.removeEpisodeDownload(episode) }
@@ -970,32 +915,6 @@ struct RootShellView: View {
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
         .accessibilityHint("Double tap to open episode details")
-    }
-
-    private func playFavorite(_ item: FavoriteSnapshot) {
-        guard let raw = item.enclosureURL, let url = URL(string: raw) else { return }
-        services.playback?.play(
-            EpisodePlaybackIdentity(
-                feedKey: item.feedKey,
-                episodeKey: item.episodeKey,
-                title: item.title,
-                enclosureURL: url,
-                durationMs: item.durationMs
-            )
-        )
-    }
-
-    private func playHistory(_ item: ListeningHistorySnapshot) {
-        guard let raw = item.enclosureURL, let url = URL(string: raw) else { return }
-        services.playback?.play(
-            EpisodePlaybackIdentity(
-                feedKey: item.feedKey,
-                episodeKey: item.episodeKey,
-                title: item.title,
-                enclosureURL: url,
-                durationMs: item.durationMs
-            )
-        )
     }
 }
 

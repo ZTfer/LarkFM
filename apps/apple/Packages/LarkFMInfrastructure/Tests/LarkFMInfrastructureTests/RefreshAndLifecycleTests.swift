@@ -340,3 +340,36 @@ func refreshMergeAndPartialFailure() async throws {
             + "searchMs=\(String(format: "%.1f", metrics.searchTitlesMs))"
     )
 }
+
+
+@Test @MainActor
+func scheduledRefreshSkipsRestrictedPathsWithoutBlockingManualRefresh() async throws {
+    let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+    let repository = store.makeSubscriptionRepository()
+    let url = try #require(URL(string: "https://example.test/network.rss"))
+    let data = try fixtureData("packages/contracts/feeds/native-v1/fixtures/feed-basic-rss20/input.xml")
+    _ = try await repository.confirmSubscribe(feedURL: url, parsed: RSSFeedParser.parse(data: data))
+    let fetcher = ScriptedFeedFetcher()
+    await fetcher.enqueue(url: url, data: data)
+    await fetcher.enqueue(url: url, data: data)
+
+    let coordinator = FeedRefreshCoordinator(
+        fetcher: fetcher, repository: repository, interval: .minutes30,
+        pauseOnRestrictedNetwork: true
+    )
+    for path in [
+        RefreshNetworkPath(available: false),
+        RefreshNetworkPath(available: true, expensive: true),
+        RefreshNetworkPath(available: true, constrained: true),
+    ] {
+        await coordinator.updateNetworkPath(path)
+        await coordinator.refreshDueSubscriptions()
+    }
+    #expect(await fetcher.fetchCount(for: url) == 0)
+
+    await coordinator.updateNetworkPath(RefreshNetworkPath(available: true))
+    #expect(await fetcher.fetchCount(for: url) == 1)
+    await coordinator.updateNetworkPath(RefreshNetworkPath(available: true, expensive: true))
+    await coordinator.refreshAll()
+    #expect(await fetcher.fetchCount(for: url) == 2)
+}

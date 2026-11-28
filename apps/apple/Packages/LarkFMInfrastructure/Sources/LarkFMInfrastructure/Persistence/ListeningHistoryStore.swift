@@ -12,6 +12,44 @@ public actor ListeningHistoryStore: ListeningHistoryRepository {
         return try modelContext.fetch(descriptor).map(makeSnapshot(from:))
     }
 
+    public func historyPage(playedOnly: Bool, limit: Int, offset: Int) throws -> ListeningHistoryPage {
+        guard limit > 0 else { return ListeningHistoryPage(items: [], nextOffset: nil) }
+        let batchSize = 128
+        var cursor = offset
+        var items: [ListeningHistorySnapshot] = []
+        var descriptor = FetchDescriptor<ListeningHistoryRecord>(
+            sortBy: [SortDescriptor(\.lastListenedAt, order: .reverse), SortDescriptor(\.compositeKey)]
+        )
+        descriptor.fetchLimit = batchSize
+        while true {
+            try Task.checkCancellation()
+            descriptor.fetchOffset = cursor
+            let records = try modelContext.fetch(descriptor)
+            let completed: Set<String>
+            if playedOnly {
+                let ids = records.map(\.compositeKey)
+                completed = Set(try modelContext.fetch(FetchDescriptor<EpisodeStateRecord>(
+                    predicate: #Predicate { $0.isCompleted && ids.contains($0.compositeKey) }
+                )).map(\.compositeKey))
+            } else {
+                completed = []
+            }
+            for record in records {
+                if !playedOnly || completed.contains(record.compositeKey) {
+                    // Look ahead one matching record, leaving it for the next page.
+                    if items.count == limit {
+                        return ListeningHistoryPage(items: items, nextOffset: cursor)
+                    }
+                    items.append(makeSnapshot(from: record))
+                }
+                cursor += 1
+            }
+            if records.count < batchSize {
+                return ListeningHistoryPage(items: items, nextOffset: nil)
+            }
+        }
+    }
+
     public func upsertHistory(_ item: ListeningHistorySnapshot) async throws {
         if let existing = try fetch(compositeKey: item.compositeKey) {
             existing.title = item.title

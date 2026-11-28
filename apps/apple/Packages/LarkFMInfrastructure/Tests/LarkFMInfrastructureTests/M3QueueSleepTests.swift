@@ -45,6 +45,9 @@ import LarkFMCore
     #expect(try await queue.addToEnd(entry("a")) == .inserted)
     #expect(try await queue.playNext(entry("b")) == .inserted)
     #expect(try await queue.playNext(entry("b")) == .alreadyQueued)
+    #expect(try await queue.playNext(entry("a")) == .movedToFront)
+    #expect(try await queue.listQueue().map(\.title) == ["a", "b"])
+    #expect(try await queue.playNext(entry("b")) == .movedToFront)
     #expect(try await queue.listQueue().map(\.title) == ["b", "a"])
 
     try await queue.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)
@@ -272,4 +275,36 @@ actor InMemoryHistoryRepository: ListeningHistoryRepository {
     func removeAll(forFeedKey feedKey: FeedKey) async throws {
         items.removeAll { $0.feedKey == feedKey }
     }
+}
+
+
+@Test func playedHistoryFiltersBeforePagingPastRecentIncompleteEntries() async throws {
+    let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+    let history = store.makeListeningHistoryRepository()
+    let state = store.makeEpisodeStateRepository()
+    let feed = FeedKey(rawValue: "history-feed")
+    for index in 0..<170 {
+        let key = EpisodeKey(rawValue: "episode-\(index)", source: .guid)
+        let date = Date(timeIntervalSince1970: Double(index))
+        try await history.upsertHistory(ListeningHistorySnapshot(
+            feedKey: feed, episodeKey: key, title: "Episode \(index)", lastListenedAt: date
+        ))
+        if index < 60 {
+            try await state.upsertProgress(EpisodeStateSnapshot(
+                feedKey: feed, episodeKey: key, positionMs: 1_000, isCompleted: true, lastPlayedAt: date
+            ))
+        }
+    }
+
+    let played = try await history.historyPage(playedOnly: true, limit: 50, offset: 0)
+    #expect(played.items.count == 50)
+    #expect(played.items.first?.title == "Episode 59")
+    let next = try #require(played.nextOffset)
+    let older = try await history.historyPage(playedOnly: true, limit: 50, offset: next)
+    #expect(older.items.count == 10)
+    #expect(older.items.last?.title == "Episode 0")
+    #expect(older.nextOffset == nil)
+    #expect(Set(played.items.map(\.id)).isDisjoint(with: older.items.map(\.id)))
+    let all = try await history.historyPage(playedOnly: false, limit: 50, offset: 0)
+    #expect(all.items.first?.title == "Episode 169")
 }

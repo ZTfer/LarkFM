@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Bindable var services: ApplicationServices
     var onGoogleSignIn: (() async throws -> Void)? = nil
+    @State private var pauseOnRestrictedNetwork = RefreshSettings.pauseOnRestrictedNetwork()
     @State private var backgroundRefresh = RefreshSettings.backgroundEnabled()
     @State private var refreshInterval: RefreshInterval = RefreshSettings.load()
     @State private var continuousPlay = PlaybackSettings.continuousPlay()
@@ -75,6 +76,7 @@ struct SettingsView: View {
                 librarySection
                 refreshSection
                 appearanceSection
+                if !services.cloudAccountsEnabled { diagnosticsSection }
             }
             .formStyle(.grouped)
             .tabItem {
@@ -97,13 +99,15 @@ struct SettingsView: View {
                 Label("Downloads", systemImage: "arrow.down.circle")
             }
 
-            Form {
-                accountSection
-                diagnosticsSection
-            }
-            .formStyle(.grouped)
-            .tabItem {
-                Label("Account", systemImage: "person.crop.circle")
+            if services.cloudAccountsEnabled {
+                Form {
+                    accountSection
+                    diagnosticsSection
+                }
+                .formStyle(.grouped)
+                .tabItem {
+                    Label("Account", systemImage: "person.crop.circle")
+                }
             }
         }
         .scenePadding()
@@ -161,6 +165,12 @@ struct SettingsView: View {
                     RefreshSettings.setBackgroundEnabled(enabled)
                     services.refreshCoordinator?.setBackgroundEnabled(enabled)
                 }
+            Toggle("Pause Background Refresh on Metered or Low Data Networks", isOn: $pauseOnRestrictedNetwork)
+                .onChange(of: pauseOnRestrictedNetwork) { _, enabled in
+                    RefreshSettings.setPauseOnRestrictedNetwork(enabled)
+                    services.refreshCoordinator?.setPauseOnRestrictedNetwork(enabled)
+                }
+                .disabled(!backgroundRefresh)
         }
     }
 

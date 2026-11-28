@@ -41,6 +41,7 @@ public struct QueueEntrySnapshot: Hashable, Sendable, Identifiable {
 
 public enum QueueInsertResult: Hashable, Sendable {
     case inserted
+    case movedToFront
     case alreadyQueued
 }
 

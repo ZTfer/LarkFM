@@ -28,6 +28,10 @@ final class LibraryModel {
     private var unplayedGeneration = 0
     var completedIDs: Set<String> = []
     var showsAllHistory = false
+    private(set) var historyNextOffset: Int?
+    private(set) var isLoadingHistory = false
+    private(set) var historyError: String?
+    private var historyGeneration = 0
     var favorites: [FavoriteSnapshot] = []
     var history: [ListeningHistorySnapshot] = []
     var selection: LibrarySidebarSelection? = .queue
@@ -67,6 +71,8 @@ final class LibraryModel {
             activeSubscriptions = []
             cancelledSubscriptions = []
             unplayed = []
+            history = []
+            historyNextOffset = nil
             completedIDs = []
             episodes = []
             episodeCatalog = [:]
@@ -79,19 +85,17 @@ final class LibraryModel {
             cancelledSubscriptions = all.filter { $0.status == .cancelled }
             queue = (try? await services.queueRepository?.listQueue()) ?? []
             favorites = (try? await services.favoriteRepository?.listFavorites()) ?? []
-            history = (try? await services.historyRepository?.listHistory(limit: 100)) ?? []
-            completedIDs = (try? await services.completedEpisodeIDs(in: history.map(\.id))) ?? []
-            await loadUnplayed(reset: true)
+            let rowIDs = Set(queue.map(\.id) + favorites.map(\.id))
+            let snapshots = try await services.episodes(withIDs: rowIDs)
+            let completed = try await services.completedEpisodeIDs(in: Array(rowIDs))
             guard !Task.isCancelled else { return }
             episodeCatalog = [:]
-            let catalogKeys = Set(
-                queue.map(\.feedKey) + favorites.map(\.feedKey) + history.map(\.feedKey)
-            )
-            for key in catalogKeys {
-                if let page = try? await repository.listEpisodes(feedKey: key, limit: 200, offset: 0) {
-                    remember(page)
-                }
-            }
+            remember(snapshots)
+            completedIDs = completed
+            await loadHistory(reset: true)
+            guard !Task.isCancelled else { return }
+            await loadUnplayed(reset: true)
+            guard !Task.isCancelled else { return }
 
             switch selection {
             case .subscription(let raw):
@@ -132,6 +136,47 @@ final class LibraryModel {
             try await loadEpisodes(for: key, reset: false)
         } catch {
             errorMessage = UserFacingText.error(error)
+        }
+    }
+
+    func setShowsAllHistory(_ value: Bool) async {
+        guard showsAllHistory != value else { return }
+        showsAllHistory = value
+        history = []
+        await loadHistory(reset: true)
+    }
+
+    func loadHistory(reset: Bool) async {
+        guard reset || !isLoadingHistory, let offset = reset ? 0 : historyNextOffset else { return }
+        historyGeneration &+= 1
+        let generation = historyGeneration
+        let playedOnly = !showsAllHistory
+        isLoadingHistory = true
+        historyError = nil
+        if reset { historyNextOffset = nil }
+        defer {
+            if generation == historyGeneration { isLoadingHistory = false }
+        }
+        do {
+            let page = try await services.historyPage(playedOnly: playedOnly, limit: Self.pageSize, offset: offset)
+            let ids = Set(page.items.map(\.id))
+            let snapshots = try await services.episodes(withIDs: ids)
+            let completed = playedOnly ? ids : try await services.completedEpisodeIDs(in: Array(ids))
+            guard generation == historyGeneration, playedOnly != showsAllHistory, !Task.isCancelled else { return }
+            if reset {
+                history = page.items
+            } else {
+                let known = Set(history.map(\.id))
+                history.append(contentsOf: page.items.filter { !known.contains($0.id) })
+            }
+            historyNextOffset = page.nextOffset
+            completedIDs.subtract(ids)
+            completedIDs.formUnion(completed)
+            remember(snapshots)
+        } catch {
+            if generation == historyGeneration, !Task.isCancelled {
+                historyError = UserFacingText.error(error)
+            }
         }
     }
 
@@ -226,7 +271,7 @@ final class LibraryModel {
 
     private func remember(_ list: [EpisodeSnapshot]) {
         for episode in list {
-            episodeCatalog["\(episode.feedKey.rawValue)|\(episode.episodeKey.rawValue)"] = episode
+            episodeCatalog[episode.compositeKey] = episode
         }
     }
 }

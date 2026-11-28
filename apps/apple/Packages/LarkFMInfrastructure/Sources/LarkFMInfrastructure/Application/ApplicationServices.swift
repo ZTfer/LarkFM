@@ -53,6 +53,7 @@ public final class ApplicationServices {
     private let fetcherFactory: @Sendable () -> any FeedFetching
     private let downloadTransportFactory: @Sendable () -> any DownloadTransporting
     private let fileStoreFactory: @Sendable () throws -> DownloadFileStore
+    public let cloudAccountsEnabled: Bool
     private let isolatesCloudLibraries: Bool
     private let playbackEngineFactory: @MainActor () -> any PlaybackEngine
     private static let legacyOwnerKey = "larkfm.legacyLibraryOwner"
@@ -60,6 +61,7 @@ public final class ApplicationServices {
 
     public init(
         isolatesCloudLibraries: Bool = false,
+        cloudAccountsEnabled: Bool = true,
         configurationFactory: @escaping @Sendable () throws -> PersistenceStoreConfiguration = {
             try PersistenceStoreConfiguration.applicationLibrary()
         },
@@ -81,6 +83,7 @@ public final class ApplicationServices {
         }
     ) {
         self.isolatesCloudLibraries = isolatesCloudLibraries
+        self.cloudAccountsEnabled = cloudAccountsEnabled
         self.playbackEngineFactory = playbackEngineFactory
         self.configurationFactory = configurationFactory
         self.fetcherFactory = fetcherFactory
@@ -91,7 +94,20 @@ public final class ApplicationServices {
 
     public func bootstrap() {
         guard !isChangingAccount else { return }
-        if isolatesCloudLibraries {
+        if !cloudAccountsEnabled {
+            libraryProfileID = "local"
+            if isolatesCloudLibraries {
+                phase = .loading
+                isChangingAccount = true
+                Task {
+                    defer { self.isChangingAccount = false }
+                    await self.assignLegacyLibraryIfPossible(config: SupabaseConfig(), keychain: nil)
+                    self.openLibrary(auth: nil, config: SupabaseConfig())
+                }
+            } else {
+                openLibrary(auth: nil, config: SupabaseConfig())
+            }
+        } else if isolatesCloudLibraries {
             phase = .loading
             isChangingAccount = true
             Task {
@@ -108,13 +124,14 @@ public final class ApplicationServices {
         }
     }
 
-    private func openLibrary(auth: any AuthClient, config: SupabaseConfig) {
+    private func openLibrary(auth: (any AuthClient)?, config: SupabaseConfig) {
         phase = .loading
         pendingPlayedCleanup.removeAll()
         removingFeeds.removeAll()
         lastErrorMessage = nil
         playback = nil
         refreshCoordinator?.stopTimer()
+        refreshCoordinator?.stopNetworkMonitoring()
         refreshCoordinator = nil
         downloadCoordinator = nil
         cleanupService = nil
@@ -224,6 +241,7 @@ public final class ApplicationServices {
             let refresh = FeedRefreshCoordinator(
                 fetcher: fetcherFactory(),
                 repository: repository,
+                observeNetwork: true,
                 onLibraryChanged: { [weak self] in
                     self?.libraryRevision &+= 1
                 },
@@ -239,7 +257,7 @@ public final class ApplicationServices {
             refreshCoordinator = refresh
 
             authClient = auth
-            if !isolatesCloudLibraries || auth.session != nil {
+            if let auth, cloudAccountsEnabled, !isolatesCloudLibraries || auth.session != nil {
                 let remote: any SyncRemote
                 if config.isConfigured {
                     remote = HTTPSyncRemote(
@@ -528,6 +546,7 @@ public final class ApplicationServices {
     }
 
     public func reconfigureAuth(config: SupabaseConfig) {
+        guard cloudAccountsEnabled else { return }
         if isolatesCloudLibraries {
             guard !isChangingAccount else { return }
             isChangingAccount = true
@@ -726,6 +745,16 @@ public final class ApplicationServices {
         try await store?.makeSubscriptionRepository().episode(feedKey: feedKey, episodeKey: episodeKey)
     }
 
+    public func episodes(withIDs ids: Set<String>) async throws -> [EpisodeSnapshot] {
+        try await store?.makeSubscriptionRepository().episodes(withIDs: ids) ?? []
+    }
+
+    public func historyPage(playedOnly: Bool, limit: Int, offset: Int) async throws -> ListeningHistoryPage {
+        try await store?.makeListeningHistoryRepository().historyPage(
+            playedOnly: playedOnly, limit: limit, offset: offset
+        ) ?? ListeningHistoryPage(items: [], nextOffset: nil)
+    }
+
     public func completedEpisodeIDs(in ids: [String]) async throws -> Set<String> {
         try await store?.makeSubscriptionRepository().completedEpisodeIDs(in: ids) ?? []
     }
@@ -793,7 +822,7 @@ public final class ApplicationServices {
     }
 
     private func authenticate(_ login: @MainActor (any AuthClient) async throws -> AuthSession) async throws {
-        guard !isChangingAccount, let authClient, !isolatesCloudLibraries || authClient.session == nil else {
+        guard cloudAccountsEnabled, !isChangingAccount, let authClient, !isolatesCloudLibraries || authClient.session == nil else {
             throw SyncAuthError.notConfigured
         }
         isChangingAccount = true
@@ -815,7 +844,7 @@ public final class ApplicationServices {
     }
 
     public func signOut() async throws {
-        guard !isChangingAccount, let authClient else { return }
+        guard cloudAccountsEnabled, !isChangingAccount, let authClient else { return }
         isChangingAccount = true
         defer { isChangingAccount = false }
         if isolatesCloudLibraries {
@@ -850,6 +879,7 @@ public final class ApplicationServices {
     }
 
     func openProfile(auth: any AuthClient, config: SupabaseConfig, session: AuthSession?) {
+        guard cloudAccountsEnabled else { return }
         activeCloudConfig = config
         libraryProfileID = session.map { profileID(config: config, userID: $0.userID) } ?? "local"
         openLibrary(auth: auth, config: config)
@@ -881,7 +911,7 @@ public final class ApplicationServices {
         )
     }
 
-    private func assignLegacyLibraryIfPossible(config: SupabaseConfig, keychain: KeychainSessionStore) async {
+    private func assignLegacyLibraryIfPossible(config: SupabaseConfig, keychain: KeychainSessionStore?) async {
         let defaults = UserDefaults.standard
         if let owner = defaults.string(forKey: Self.legacyOwnerKey) {
             hasUnassignedLibrary = owner == "unassigned"
@@ -905,13 +935,15 @@ public final class ApplicationServices {
                 let stored = try oldStore.load()
                 if owners.isEmpty && stored == nil {
                     owner = "local"
-                } else if let stored, owners == [stored.userID], config.recognizesIssuer(of: stored.accessToken) {
+                } else if let keychain, let stored, owners == [stored.userID], config.recognizesIssuer(of: stored.accessToken) {
                     if try keychain.load() == nil { try keychain.save(stored) }
                     owner = profileID(config: config, userID: stored.userID)
                 }
             } catch {}
         }
-        defaults.set(owner, forKey: Self.legacyOwnerKey)
+        if keychain != nil || owner == "local" {
+            defaults.set(owner, forKey: Self.legacyOwnerKey)
+        }
         hasUnassignedLibrary = owner == "unassigned"
     }
 
@@ -956,7 +988,7 @@ public final class ApplicationServices {
 
     @discardableResult
     public func syncNow() async -> SyncResult {
-        guard !isChangingAccount else { return SyncResult(status: .skipped) }
+        guard cloudAccountsEnabled, !isChangingAccount else { return SyncResult(status: .skipped) }
         if let syncScheduler {
             return await syncScheduler.syncNow()
         }
@@ -1030,6 +1062,7 @@ public final class ApplicationServices {
         searchService = nil
         downloadFileStore = nil
         refreshCoordinator?.stopTimer()
+        refreshCoordinator?.stopNetworkMonitoring()
         refreshCoordinator = nil
         syncScheduler?.stopPeriodic()
         syncScheduler = nil

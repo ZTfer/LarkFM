@@ -62,6 +62,7 @@ public protocol SubscriptionRepository: Sendable {
     func listEpisodes(feedKey: FeedKey, limit: Int, offset: Int) async throws -> [EpisodeSnapshot]
     /// Search podcast titles and episode titles (local only).
     func searchTitles(query: String, limit: Int) async throws -> [SearchHit]
+    func searchPage(query: String, kind: SearchHit.Kind, limit: Int, offset: Int) async throws -> SearchPage
 
     /// Resolve stable feed key for a URL, honoring FeedAlias.
     func resolveFeedKey(for url: URL) async throws -> FeedKey

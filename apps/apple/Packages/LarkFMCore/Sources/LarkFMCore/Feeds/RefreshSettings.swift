@@ -19,6 +19,16 @@ public enum RefreshInterval: String, Hashable, Sendable, Codable, CaseIterable {
 }
 
 public enum RefreshSettings {
+    private static let restrictedNetworkKey = "larkfm.pauseRefreshOnRestrictedNetwork"
+
+    public static func pauseOnRestrictedNetwork(defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: restrictedNetworkKey)
+    }
+
+    public static func setPauseOnRestrictedNetwork(_ enabled: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(enabled, forKey: restrictedNetworkKey)
+    }
+
     private static let backgroundKey = "larkfm.backgroundRefresh"
 
     public static func backgroundEnabled(defaults: UserDefaults = .standard) -> Bool {

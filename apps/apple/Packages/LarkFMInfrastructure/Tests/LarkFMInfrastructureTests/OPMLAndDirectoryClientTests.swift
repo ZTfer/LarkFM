@@ -101,3 +101,24 @@ private struct StubFeedFetcher: FeedFetching {
         "https://example.org/one.xml?x=1&y=2", "https://elsewhere.example/two.xml"
     ])
 }
+
+
+@Test func webpageRSSFallbackPrefersDeclaredFeedsAndIgnoresHiddenMarkup() throws {
+    let page = try #require(URL(string: "https://example.org/show/index.html"))
+    let fallback = """
+    <html><head><script>const sample = '<a href="/script.xml">sample</a>';</script></head>
+    <body><!-- <a href="/hidden.xml">ignore</a> -->
+    <a href="../feed.XML?view=raw"> feed </a><a href="/feed.XML?view=raw#intro"> duplicate </a>
+    <a href="/second.rss"> second </a><a href="/page?next=sample.xml"> unrelated </a>
+    </body></html>
+    """
+    #expect(FeedPreviewService.discoveredFeeds(in: Data(fallback.utf8), pageURL: page).map(\.absoluteString) == [
+        "https://example.org/feed.XML?view=raw", "https://example.org/second.rss"
+    ])
+    let declared = fallback.replacingOccurrences(of: "</head>", with: """
+        <link type="application/rss+xml" href="/explicit-feed"></head>
+        """)
+    #expect(FeedPreviewService.discoveredFeeds(in: Data(declared.utf8), pageURL: page).map(\.absoluteString) == [
+        "https://example.org/explicit-feed"
+    ])
+}

@@ -6,7 +6,7 @@ import SwiftUI
 @main
 struct LarkFMApp: App {
     @NSApplicationDelegateAdaptor(LarkFMAppDelegate.self) private var appDelegate
-    @State private var services = ApplicationServices(isolatesCloudLibraries: true)
+    @State private var services = ApplicationServices(isolatesCloudLibraries: true, cloudAccountsEnabled: false)
     @State private var googleAuthentication = GoogleAuthenticationSession()
 
     var body: some Scene {

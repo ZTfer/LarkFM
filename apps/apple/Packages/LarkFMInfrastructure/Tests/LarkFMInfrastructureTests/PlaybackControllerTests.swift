@@ -85,6 +85,12 @@ actor InMemoryEpisodeStateRepository: EpisodeStateRepository {
         states.values.max(by: { $0.lastPlayedAt < $1.lastPlayedAt })
     }
 
+    func listResumableStates(limit: Int, offset: Int) async throws -> [EpisodeStateSnapshot] {
+        Array(states.values.filter { !$0.isCompleted && $0.positionMs > 0 }
+            .sorted { $0.lastPlayedAt > $1.lastPlayedAt }
+            .dropFirst(offset).prefix(limit))
+    }
+
     func markCompleted(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
         let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
         if let existing = states[key] {
@@ -190,6 +196,35 @@ func playbackRestoreStartsPausedAtSavedPosition() async throws {
     #expect(controller.positionMs == 45_000)
     #expect(engine.isPlaying == false)
     #expect(controller.current?.episodeKey == identity.episodeKey)
+}
+
+@Test @MainActor
+func playbackRestoreSkipsCompletedAndUsesLocalOnlyCandidate() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let inProgress = try makeIdentity(key: "unfinished", title: "Unfinished")
+    let completed = try makeIdentity(key: "completed", title: "Completed")
+    try await repo.upsertProgress(EpisodeStateSnapshot(
+        feedKey: inProgress.feedKey, episodeKey: inProgress.episodeKey,
+        positionMs: 14_000, lastPlayedAt: Date(timeIntervalSince1970: 100), title: inProgress.title
+    ))
+    try await repo.upsertProgress(EpisodeStateSnapshot(
+        feedKey: completed.feedKey, episodeKey: completed.episodeKey,
+        positionMs: 60_000, isCompleted: true, lastPlayedAt: Date(timeIntervalSince1970: 200),
+        title: completed.title, enclosureURL: completed.enclosureURL.absoluteString
+    ))
+    let local = URL(fileURLWithPath: "/tmp/offline-fixture.audio")
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    controller.attach(
+        queue: InMemoryQueueRepository(), history: InMemoryHistoryRepository(),
+        localFileURL: { _, key in key == inProgress.episodeKey ? local : nil }
+    )
+    controller.restoreLastSessionPaused()
+    await controller.waitForPendingCommands()
+    #expect(controller.current?.id == inProgress.id)
+    #expect(engine.loadedURLs == [local])
+    #expect(controller.positionMs == 14_000)
+    #expect(controller.status == .paused)
 }
 
 @Test @MainActor

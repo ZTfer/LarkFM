@@ -52,6 +52,17 @@ public actor EpisodeStateStore: EpisodeStateRepository {
         return makeSnapshot(from: record)
     }
 
+    public func listResumableStates(limit: Int, offset: Int) async throws -> [EpisodeStateSnapshot] {
+        guard limit > 0 else { return [] }
+        var descriptor = FetchDescriptor<EpisodeStateRecord>(
+            predicate: #Predicate { !$0.isCompleted && $0.positionMs > 0 },
+            sortBy: [SortDescriptor(\.lastPlayedAt, order: .reverse), SortDescriptor(\.compositeKey)]
+        )
+        descriptor.fetchLimit = limit
+        descriptor.fetchOffset = offset
+        return try modelContext.fetch(descriptor).map(makeSnapshot(from:))
+    }
+
     public func markCompleted(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
         let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
         if let existing = try fetchRecord(compositeKey: key) {

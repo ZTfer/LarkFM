@@ -1,7 +1,7 @@
 import Foundation
 
 public struct SearchHit: Hashable, Sendable, Identifiable {
-    public enum Kind: String, Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable, CaseIterable {
         case podcast
         case episode
     }
@@ -15,6 +15,7 @@ public struct SearchHit: Hashable, Sendable, Identifiable {
     public let subtitle: String?
     public let enclosureURL: String?
     public let durationMs: Int?
+    public let episodeLink: String?
 
     public init(
         kind: Kind,
@@ -23,7 +24,8 @@ public struct SearchHit: Hashable, Sendable, Identifiable {
         title: String,
         subtitle: String? = nil,
         enclosureURL: String? = nil,
-        durationMs: Int? = nil
+        durationMs: Int? = nil,
+        episodeLink: String? = nil
     ) {
         self.kind = kind
         self.feedKey = feedKey
@@ -32,6 +34,17 @@ public struct SearchHit: Hashable, Sendable, Identifiable {
         self.subtitle = subtitle
         self.enclosureURL = enclosureURL
         self.durationMs = durationMs
+        self.episodeLink = episodeLink
+    }
+}
+
+public struct SearchPage: Sendable {
+    public let hits: [SearchHit]
+    public let nextOffset: Int?
+
+    public init(hits: [SearchHit] = [], nextOffset: Int? = nil) {
+        self.hits = hits
+        self.nextOffset = nextOffset
     }
 }
 

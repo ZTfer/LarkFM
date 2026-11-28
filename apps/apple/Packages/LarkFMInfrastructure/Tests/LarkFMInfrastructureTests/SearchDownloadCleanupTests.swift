@@ -391,3 +391,40 @@ private func waitUntil(timeout: TimeInterval, condition: @escaping @MainActor ()
     }
     Issue.record("Timed out waiting for condition")
 }
+
+
+@Test func searchPagesSeparateKindsAndPrioritizeTitleMatches() async throws {
+    let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+    let repository = store.makeSubscriptionRepository()
+    for index in 0..<55 {
+        let url = try #require(URL(string: "https://imported.example.test/\(index).rss"))
+        _ = try await repository.upsertFeedAndSubscribe(url: url, title: "Common Podcast \(index)", author: nil)
+    }
+    let feed = try #require(URL(string: "https://other.example.test/feed.rss"))
+    let episodes = [
+        ParsedEpisode(
+            episodeKey: EpisodeKey(rawValue: "summary", source: .guid), title: "Summary Hit",
+            guid: "summary", pubDate: Date(timeIntervalSince1970: 200), summary: "<p>Common</p>"
+        ),
+        ParsedEpisode(
+            episodeKey: EpisodeKey(rawValue: "title", source: .guid), title: "Common Episode",
+            guid: "title", link: "https://other.example.test/episode", pubDate: Date(timeIntervalSince1970: 100)
+        ),
+    ]
+    let saved = try await repository.confirmSubscribe(feedURL: feed, parsed: ParsedFeed(
+        title: "Different Name", link: nil, summary: "", author: nil, artworkURL: nil,
+        episodes: episodes, skippedCount: 0
+    ))
+
+    let podcasts = try await repository.searchPage(query: "common", kind: .podcast, limit: 50, offset: 0)
+    #expect(podcasts.hits.count == 50)
+    let next = try #require(podcasts.nextOffset)
+    let remaining = try await repository.searchPage(query: "common", kind: .podcast, limit: 50, offset: next)
+    #expect(remaining.hits.count == 5)
+    #expect(remaining.nextOffset == nil)
+    let results = try await repository.searchPage(query: "common", kind: .episode, limit: 50, offset: 0)
+    #expect(results.hits.map(\.title) == ["Common Episode", "Summary Hit"])
+    #expect(results.hits.first?.episodeLink == "https://other.example.test/episode")
+    let lookup = try await repository.episodes(withIDs: ["\(saved.feedKey.rawValue)|title"])
+    #expect(lookup.first?.link == results.hits.first?.episodeLink)
+}

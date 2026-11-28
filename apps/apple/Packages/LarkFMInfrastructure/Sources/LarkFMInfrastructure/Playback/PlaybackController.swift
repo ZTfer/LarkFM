@@ -432,34 +432,48 @@ public final class PlaybackController {
         await flushProgress(force: true)
     }
 
-    private func performRestorePaused() async {
-        guard let saved = try? await stateRepository.fetchMostRecentlyPlayed() else {
-            status = .idle
-            return
+    private func resumableEpisode() async throws -> (EpisodeStateSnapshot, EpisodePlaybackIdentity)? {
+        let limit = 50
+        var offset = 0
+        while !Task.isCancelled {
+            let states = try await stateRepository.listResumableStates(limit: limit, offset: offset)
+            for saved in states {
+                let local = await localFileURLLookup?(saved.feedKey, saved.episodeKey)
+                let remote = saved.enclosureURL.flatMap(URL.init(string:)).flatMap { url in
+                    url.host != nil && (url.scheme == "http" || url.scheme == "https") ? url : nil
+                }
+                guard let enclosure = remote ?? local else { continue }
+                return (saved, EpisodePlaybackIdentity(
+                    feedKey: saved.feedKey, episodeKey: saved.episodeKey, title: saved.title,
+                    enclosureURL: enclosure, durationMs: saved.durationMs, localFileURL: local
+                ))
+            }
+            if states.count < limit { break }
+            offset += states.count
         }
-        guard let urlString = saved.enclosureURL, let url = URL(string: urlString) else {
+        return nil
+    }
+
+    private func performRestorePaused() async {
+        guard let (saved, identity) = try? await resumableEpisode() else {
             status = .idle
             return
         }
 
-        let localFileURL = await localFileURLLookup?(saved.feedKey, saved.episodeKey)
-        let identity = EpisodePlaybackIdentity(
-            feedKey: saved.feedKey,
-            episodeKey: saved.episodeKey,
-            title: saved.title,
-            enclosureURL: url,
-            durationMs: saved.durationMs,
-            localFileURL: localFileURL
-        )
         let session = PlaybackSessionID()
         sessionID = session
         current = identity
         status = .loading
         lastPersistedAt = nil
-        isCompletedOverride = saved.isCompleted ? true : nil
+        isCompletedOverride = nil
 
         do {
-            try await engine.load(url: identity.playbackURL, sessionID: session)
+            do {
+                try await engine.load(url: identity.playbackURL, sessionID: session)
+            } catch {
+                guard identity.localFileURL != nil, !identity.enclosureURL.isFileURL else { throw error }
+                try await engine.load(url: identity.enclosureURL, sessionID: session)
+            }
             guard sessionID == session else { return }
             await engine.seek(toMs: saved.positionMs)
             guard sessionID == session else { return }

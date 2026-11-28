@@ -64,6 +64,16 @@ public protocol FavoriteRepository: Sendable {
     func removeAll(forFeedKey feedKey: FeedKey) async throws
 }
 
+public struct ListeningHistoryPage: Sendable {
+    public let items: [ListeningHistorySnapshot]
+    public let nextOffset: Int?
+
+    public init(items: [ListeningHistorySnapshot], nextOffset: Int?) {
+        self.items = items
+        self.nextOffset = nextOffset
+    }
+}
+
 public protocol ListeningHistoryRepository: Sendable {
     func listHistory(limit: Int) async throws -> [ListeningHistorySnapshot]
     func upsertHistory(_ item: ListeningHistorySnapshot) async throws

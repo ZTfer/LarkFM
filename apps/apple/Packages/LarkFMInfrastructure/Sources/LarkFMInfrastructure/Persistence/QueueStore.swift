@@ -12,18 +12,24 @@ public actor QueueStore: QueueRepository {
     }
 
     public func playNext(_ entry: QueueEntrySnapshot) async throws -> QueueInsertResult {
-        if try fetch(compositeKey: entry.compositeKey) != nil {
-            return .alreadyQueued
+        var records = try modelContext.fetch(FetchDescriptor<QueueEntryRecord>(
+            sortBy: [SortDescriptor(\.sortIndex), SortDescriptor(\.compositeKey)]
+        ))
+        let result: QueueInsertResult
+        if let index = records.firstIndex(where: { $0.compositeKey == entry.compositeKey }) {
+            guard index > 0 else { return .alreadyQueued }
+            let existing = records.remove(at: index)
+            records.insert(existing, at: 0)
+            result = .movedToFront
+        } else {
+            let record = makeRecord(from: entry, sortIndex: 0)
+            modelContext.insert(record)
+            records.insert(record, at: 0)
+            result = .inserted
         }
-        let existing = try await listQueue()
-        let insertIndex = 0
-        for item in existing {
-            guard let record = try fetch(compositeKey: item.compositeKey) else { continue }
-            record.sortIndex += 1
-        }
-        modelContext.insert(makeRecord(from: entry, sortIndex: insertIndex))
+        for (index, record) in records.enumerated() { record.sortIndex = index }
         try saveOrRollback()
-        return .inserted
+        return result
     }
 
     public func addToEnd(_ entry: QueueEntrySnapshot) async throws -> QueueInsertResult {

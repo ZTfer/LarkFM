@@ -60,14 +60,22 @@ public struct FeedPreviewService: Sendable {
 
     static func discoveredFeeds(in data: Data, pageURL: URL) -> [URL] {
         let html = String(decoding: data, as: UTF8.self)
-        let pattern = #"(?is)<link\b(?:[^>"']|"[^"]*"|'[^']*')*>"#
+            .replacingOccurrences(
+                of: #"(?is)<!--.*?(?:-->|$)|<(script|style)\b[^>]*>.*?(?:</\1\s*>|$)"#,
+                with: "", options: .regularExpression
+            )
+        let pattern = #"(?is)<(link|a)\b(?:[^>"']|"[^"]*"|'[^']*')*>"#
         let attributePattern = #"(?i)\b([a-z][a-z0-9:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#
         guard let linkPattern = try? NSRegularExpression(pattern: pattern),
               let attributes = try? NSRegularExpression(pattern: attributePattern) else { return [] }
-        var urls: [URL] = []
-        var seen = Set<URL>()
+        var declared: [URL] = []
+        var fallback: [URL] = []
+        var declaredSeen = Set<URL>()
+        var fallbackSeen = Set<URL>()
         for match in linkPattern.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
-            guard let range = Range(match.range, in: html) else { continue }
+            guard let range = Range(match.range, in: html),
+                  let tagName = Range(match.range(at: 1), in: html) else { continue }
+            let name = html[tagName].lowercased()
             let tag = String(html[range])
             var attrs: [String: String] = [:]
             for attr in attributes.matches(in: tag, range: NSRange(tag.startIndex..., in: tag)) {
@@ -75,16 +83,22 @@ public struct FeedPreviewService: Sendable {
                       let value = (2...4).compactMap({ Range(attr.range(at: $0), in: tag) }).first else { continue }
                 attrs[String(tag[key]).lowercased()] = String(tag[value])
             }
-            guard attrs["rel"]?.lowercased().split(whereSeparator: \.isWhitespace).contains("alternate") == true,
-                  attrs["type"]?.lowercased().split(separator: ";").first == "application/rss+xml",
-                  let href = attrs["href"],
+            guard let href = attrs["href"],
                   let resolved = URL(string: href.replacingOccurrences(of: "&amp;", with: "&"), relativeTo: pageURL),
                   let scheme = resolved.scheme?.lowercased(), scheme == "http" || scheme == "https",
                   resolved.host != nil, resolved.user == nil, resolved.password == nil,
-                  let normalized = try? FeedURLNormalizer.normalize(resolved.absoluteURL.absoluteString),
-                  seen.insert(normalized).inserted else { continue }
-            urls.append(normalized)
+                  let normalized = try? FeedURLNormalizer.normalize(resolved.absoluteURL.absoluteString)
+            else { continue }
+
+            let mimeType = attrs["type"]?.split(separator: ";").first?
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if name == "link", mimeType == "application/rss+xml", declaredSeen.insert(normalized).inserted {
+                declared.append(normalized)
+            } else if name == "a", ["rss", "xml"].contains(normalized.pathExtension.lowercased()),
+                      fallbackSeen.insert(normalized).inserted {
+                fallback.append(normalized)
+            }
         }
-        return urls
+        return declared.isEmpty ? fallback : declared
     }
 }

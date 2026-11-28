@@ -1,6 +1,17 @@
 import Foundation
 import LarkFMCore
+import Network
 import Observation
+
+struct RefreshNetworkPath: Equatable, Sendable {
+    var available: Bool
+    var expensive = false
+    var constrained = false
+
+    func allowsScheduledRefresh(pauseOnRestrictedNetwork: Bool) -> Bool {
+        available && (!pauseOnRestrictedNetwork || (!expensive && !constrained))
+    }
+}
 
 @MainActor
 @Observable
@@ -10,6 +21,11 @@ public final class FeedRefreshCoordinator {
     public private(set) var lastManualOutcomes: [FeedRefreshOutcome]?
     private var backgroundEnabled = RefreshSettings.backgroundEnabled()
     private var isSuspended = false
+    private var pauseOnRestrictedNetwork: Bool
+    private var networkPath: RefreshNetworkPath?
+    private var pathMonitor: NWPathMonitor?
+    private var pathMonitorGeneration = 0
+    private let observeNetwork: Bool
     public private(set) var perFeedPhase: [String: FeedRefreshPhase] = [:]
 
     private let fetcher: any FeedFetching
@@ -27,6 +43,8 @@ public final class FeedRefreshCoordinator {
         repository: any SubscriptionRepository,
         interval: RefreshInterval = RefreshSettings.load(),
         maxConcurrent: Int = 2,
+        observeNetwork: Bool = false,
+        pauseOnRestrictedNetwork: Bool = RefreshSettings.pauseOnRestrictedNetwork(),
         onLibraryChanged: @escaping @MainActor () -> Void = {},
         onRefreshSucceeded: @escaping @MainActor (SubscriptionSnapshot, [EpisodeSnapshot]) -> Void = { _, _ in }
     ) {
@@ -34,6 +52,9 @@ public final class FeedRefreshCoordinator {
         self.repository = repository
         self.interval = interval
         self.maxConcurrent = max(1, maxConcurrent)
+        self.observeNetwork = observeNetwork
+        self.pauseOnRestrictedNetwork = pauseOnRestrictedNetwork
+        networkPath = observeNetwork ? nil : RefreshNetworkPath(available: true)
         self.onLibraryChanged = onLibraryChanged
         self.onRefreshSucceeded = onRefreshSucceeded
     }
@@ -50,8 +71,14 @@ public final class FeedRefreshCoordinator {
         restartTimer()
     }
 
+    public func setPauseOnRestrictedNetwork(_ enabled: Bool) {
+        pauseOnRestrictedNetwork = enabled
+        RefreshSettings.setPauseOnRestrictedNetwork(enabled)
+    }
+
     public func suspend() async {
         isSuspended = true
+        stopNetworkMonitoring()
         stopTimer()
         let running = inFlight
         for (key, task) in running {
@@ -68,8 +95,45 @@ public final class FeedRefreshCoordinator {
     }
 
     public func start() {
+        startNetworkMonitoring()
         restartTimer()
         Task { await refreshDueSubscriptions() }
+    }
+
+    private func startNetworkMonitoring() {
+        guard observeNetwork, pathMonitor == nil, !isSuspended else { return }
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        pathMonitorGeneration &+= 1
+        let generation = pathMonitorGeneration
+        monitor.pathUpdateHandler = { [weak self] path in
+            let snapshot = RefreshNetworkPath(
+                available: path.status == .satisfied,
+                expensive: path.isExpensive,
+                constrained: path.isConstrained
+            )
+            Task { @MainActor [weak self] in
+                guard let self, self.pathMonitorGeneration == generation else { return }
+                await self.updateNetworkPath(snapshot)
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "studio.mellowbit.larkfm.feed-network"))
+    }
+
+    public func stopNetworkMonitoring() {
+        pathMonitorGeneration &+= 1
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
+    func updateNetworkPath(_ path: RefreshNetworkPath) async {
+        let wasAllowed = allowsScheduledRefresh
+        networkPath = path
+        if !wasAllowed && allowsScheduledRefresh { await refreshDueSubscriptions() }
+    }
+
+    private var allowsScheduledRefresh: Bool {
+        networkPath?.allowsScheduledRefresh(pauseOnRestrictedNetwork: pauseOnRestrictedNetwork) == true
     }
 
     public func stopTimer() {
@@ -127,7 +191,8 @@ public final class FeedRefreshCoordinator {
     }
 
     public func refreshDueSubscriptions(now: Date = Date()) async {
-        guard !isSuspended, backgroundEnabled, let period = interval.timeInterval else { return }
+        guard !isSuspended, backgroundEnabled, allowsScheduledRefresh,
+              let period = interval.timeInterval else { return }
         do {
             let active = try await repository.listSubscriptions(includingCancelled: false)
                 .filter { $0.status == .active }
@@ -135,7 +200,7 @@ public final class FeedRefreshCoordinator {
                 guard let last = sub.lastRefreshedAt else { return true }
                 return now.timeIntervalSince(last) >= period
             }
-            _ = await runBounded(due.map(\.feedKey))
+            _ = await runBounded(due.map(\.feedKey), scheduled: true)
         } catch {
             lastGlobalError = String(describing: error)
         }
@@ -155,10 +220,11 @@ public final class FeedRefreshCoordinator {
         }
     }
 
-    private func runBounded(_ keys: [FeedKey]) async -> [FeedRefreshOutcome] {
+    private func runBounded(_ keys: [FeedKey], scheduled: Bool = false) async -> [FeedRefreshOutcome] {
         var outcomes: [FeedRefreshOutcome] = []
         var index = 0
         while !isSuspended, !Task.isCancelled, index < keys.count {
+            if scheduled && !allowsScheduledRefresh { break }
             let slice = Array(keys[index..<min(index + maxConcurrent, keys.count)])
             let tasks = slice.map { key in refresh(feedKey: key) }
             for task in tasks {

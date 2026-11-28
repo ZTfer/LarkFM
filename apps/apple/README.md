@@ -62,9 +62,11 @@ macOS MVP 使用系统默认外观，不启用主题功能。
 - [验收清单](../../docs/superpowers/specs/2026-10-29_mvp_acceptance.md)
 - [M1 验证记录](../../docs/superpowers/records/2026-11-15_m1_verification.md)
 
-## macOS Google 登录和跨端验证
+## macOS 账号与跨端验证
 
-在测试 Supabase 项目启用 Google 登录，并将 `studio.mellowbit.larkfm.auth://login/callback` 加入 Auth 的 Redirect URLs。Flutter 仍使用自己的重定向地址。macOS 的账号资料库按 Supabase 项目与用户 ID 存储，退出会切回本地资料库，重登同一账号恢复原资料库。
+当前 macOS 版本暂停账号入口和同步，启动后使用独立本地库。之前创建的账号库、离线文件和凭据原地保留。
+
+重新开启账号功能后，在测试 Supabase 项目启用 Google 登录，并将 `studio.mellowbit.larkfm.auth://login/callback` 加入 Auth 的 Redirect URLs。Flutter 仍使用自己的重定向地址。macOS 的账号资料库按 Supabase 项目与用户 ID 存储，退出会切回本地资料库，重登同一账号恢复原资料库。
 
 双端验收使用测试项目和两个测试账号。用 Flutter 创建订阅、收藏、队列和收听记录，在空白 macOS 账号资料库验证首次同步。分别在两端修改进度和队列、操作退订，再验证另一端收到结果。退出并切换到第二个账号确认资料隔离，再重新登录第一个账号验证恢复。
 

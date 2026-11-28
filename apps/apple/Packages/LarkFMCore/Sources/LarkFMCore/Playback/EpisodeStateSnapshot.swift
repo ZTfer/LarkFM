@@ -40,6 +40,7 @@ public protocol EpisodeStateRepository: Sendable {
     func upsertProgress(_ snapshot: EpisodeStateSnapshot) async throws
     func fetchState(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeStateSnapshot?
     func fetchMostRecentlyPlayed() async throws -> EpisodeStateSnapshot?
+    func listResumableStates(limit: Int, offset: Int) async throws -> [EpisodeStateSnapshot]
     func markCompleted(feedKey: FeedKey, episodeKey: EpisodeKey) async throws
     func markUnplayed(feedKey: FeedKey, episodeKey: EpisodeKey) async throws
 }

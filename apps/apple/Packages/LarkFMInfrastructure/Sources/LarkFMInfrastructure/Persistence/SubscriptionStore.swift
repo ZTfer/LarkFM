@@ -389,6 +389,20 @@ public actor SubscriptionStore: SubscriptionRepository {
             .map(makeEpisodeSnapshot(from:))
     }
 
+    public func episodes(withIDs ids: Set<String>) throws -> [EpisodeSnapshot] {
+        var snapshots: [EpisodeSnapshot] = []
+        var remaining = Array(ids)[...]
+        while !remaining.isEmpty {
+            let batch = Array(remaining.prefix(128))
+            remaining = remaining.dropFirst(batch.count)
+            let descriptor = FetchDescriptor<EpisodeRecord>(
+                predicate: #Predicate { batch.contains($0.compositeKey) }
+            )
+            snapshots.append(contentsOf: try modelContext.fetch(descriptor).map(makeEpisodeSnapshot(from:)))
+        }
+        return snapshots
+    }
+
     public func completedEpisodeIDs(in ids: [String]) throws -> Set<String> {
         guard !ids.isEmpty else { return [] }
         let descriptor = FetchDescriptor<EpisodeStateRecord>(
@@ -431,50 +445,78 @@ public actor SubscriptionStore: SubscriptionRepository {
     }
 
     public func searchTitles(query: String, limit: Int) async throws -> [SearchHit] {
+        let podcasts = try await searchPage(query: query, kind: .podcast, limit: limit, offset: 0).hits
+        let episodes = try await searchPage(query: query, kind: .episode, limit: limit - podcasts.count, offset: 0).hits
+        return podcasts + episodes
+    }
+
+    public func searchPage(query: String, kind: SearchHit.Kind, limit: Int, offset: Int) async throws -> SearchPage {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, limit > 0 else { return [] }
+        guard !trimmed.isEmpty, limit > 0, offset >= 0 else { return SearchPage() }
+        let needed = offset + limit + 1
+        var titleHits: [SearchHit] = []
+        var summaryHits: [SearchHit] = []
 
-        func matches(_ title: String, _ summary: String?) -> Bool {
-            SearchMatching.matches(title: title, query: trimmed) ||
-                SearchMatching.matches(title: PlainTextHTML.strip(summary ?? ""), query: trimmed)
-        }
-
-        var hits: [SearchHit] = []
-        let activeStatus = SubscriptionStatus.active.rawValue
-        let subscriptions = try modelContext.fetch(FetchDescriptor<SubscriptionRecord>(
-            predicate: #Predicate { $0.statusRaw == activeStatus },
-            sortBy: [SortDescriptor(\.feedKey)]
-        ))
-        for subscription in subscriptions {
-            guard let feed = subscription.feed, matches(feed.title, feed.summary) else { continue }
-            hits.append(SearchHit(
-                kind: .podcast, feedKey: FeedKey(rawValue: feed.feedKey),
-                title: feed.title, subtitle: feed.author
-            ))
-            if hits.count >= limit { return hits }
-        }
-
-        var descriptor = FetchDescriptor<EpisodeRecord>(
-            sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
-        )
-        let pageSize = 128
-        descriptor.fetchLimit = pageSize
-        while hits.count < limit {
-            let page = try modelContext.fetch(descriptor)
-            for episode in page where matches(episode.title, episode.summary) {
-                let snapshot = makeEpisodeSnapshot(from: episode)
-                hits.append(SearchHit(
-                    kind: .episode, feedKey: snapshot.feedKey, episodeKey: snapshot.episodeKey,
-                    title: snapshot.title, enclosureURL: snapshot.enclosureURL, durationMs: snapshot.durationMs
-                ))
-                if hits.count >= limit { return hits }
+        func add(title: String, summary: String?, makeHit: () -> SearchHit) {
+            if SearchMatching.matches(title: title, query: trimmed) {
+                titleHits.append(makeHit())
+            } else if summaryHits.count < needed, let summary, !summary.isEmpty,
+                      SearchMatching.matches(title: PlainTextHTML.strip(summary), query: trimmed) {
+                summaryHits.append(makeHit())
             }
-            if page.count < pageSize { break }
-            descriptor.fetchOffset = (descriptor.fetchOffset ?? 0) + page.count
-            try Task.checkCancellation()
         }
 
-        return hits
+        let batchSize = 128
+        switch kind {
+        case .podcast:
+            let activeStatus = SubscriptionStatus.active.rawValue
+            var descriptor = FetchDescriptor<SubscriptionRecord>(
+                predicate: #Predicate { $0.statusRaw == activeStatus },
+                sortBy: [SortDescriptor(\.feedKey)]
+            )
+            descriptor.fetchLimit = batchSize
+            while titleHits.count < needed {
+                try Task.checkCancellation()
+                let page = try modelContext.fetch(descriptor)
+                for subscription in page {
+                    guard let feed = subscription.feed else { continue }
+                    add(title: feed.title, summary: feed.summary) {
+                        SearchHit(kind: .podcast, feedKey: FeedKey(rawValue: feed.feedKey),
+                                  title: feed.title, subtitle: feed.author)
+                    }
+                    if titleHits.count == needed { break }
+                }
+                if page.count < batchSize { break }
+                descriptor.fetchOffset = (descriptor.fetchOffset ?? 0) + page.count
+            }
+        case .episode:
+            var descriptor = FetchDescriptor<EpisodeRecord>(
+                sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
+            )
+            descriptor.fetchLimit = batchSize
+            while titleHits.count < needed {
+                try Task.checkCancellation()
+                let page = try modelContext.fetch(descriptor)
+                for episode in page {
+                    add(title: episode.title, summary: episode.summary) {
+                        let snapshot = makeEpisodeSnapshot(from: episode)
+                        return SearchHit(
+                            kind: .episode, feedKey: snapshot.feedKey, episodeKey: snapshot.episodeKey,
+                            title: snapshot.title, enclosureURL: snapshot.enclosureURL,
+                            durationMs: snapshot.durationMs, episodeLink: snapshot.link
+                        )
+                    }
+                    if titleHits.count == needed { break }
+                }
+                if page.count < batchSize { break }
+                descriptor.fetchOffset = (descriptor.fetchOffset ?? 0) + page.count
+            }
+        }
+        let matches = titleHits + summaryHits
+        return SearchPage(
+            hits: Array(matches.dropFirst(offset).prefix(limit)),
+            nextOffset: matches.count >= needed ? offset + limit : nil
+        )
     }
 
     // MARK: - Episode upsert + identity upgrade

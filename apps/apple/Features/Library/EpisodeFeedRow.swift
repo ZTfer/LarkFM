@@ -1,4 +1,5 @@
 import LarkFMCore
+import LarkFMInfrastructure
 import SwiftUI
 
 /// Feed-style episode row matching the macOS home design (artwork, relative time, summary, play pill).
@@ -10,6 +11,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
     let artworkURL: String?
     let isPlaying: Bool
     let playEnabled: Bool
+    let download: EpisodeDownloadIndicator?
     let onPlay: () -> Void
     let onOpen: (() -> Void)?
     @ViewBuilder let menu: () -> MenuContent
@@ -22,6 +24,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         artworkURL: String? = nil,
         isPlaying: Bool = false,
         playEnabled: Bool = true,
+        download: EpisodeDownloadIndicator? = nil,
         onPlay: @escaping () -> Void,
         onOpen: (() -> Void)? = nil,
         @ViewBuilder menu: @escaping () -> MenuContent
@@ -33,6 +36,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         self.artworkURL = artworkURL
         self.isPlaying = isPlaying
         self.playEnabled = playEnabled
+        self.download = download
         self.onPlay = onPlay
         self.onOpen = onOpen
         self.menu = menu
@@ -66,6 +70,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
                 HStack {
                     playPill
                     Spacer(minLength: 8)
+                    if let download { download }
                     Menu {
                         menu()
                     } label: {
@@ -122,5 +127,53 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         .buttonStyle(.plain)
         .disabled(!playEnabled)
         .accessibilityLabel(isPlaying ? String(localized: "Pause") : String(localized: "Play"))
+    }
+}
+
+
+struct EpisodeDownloadIndicator: View {
+    let coordinator: DownloadCoordinator?
+    let id: String
+
+    var body: some View {
+        if coordinator?.assets.contains(where: { $0.id == id && $0.isValid }) == true {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text("Downloaded"))
+                .help("Downloaded")
+        } else if let job = coordinator?.jobs.first(where: { $0.id == id }) {
+            switch job.status {
+            case .pending:
+                Image(systemName: "clock.arrow.circlepath")
+                    .accessibilityLabel(Text("Download Queued"))
+            case .downloading:
+                ProgressView(value: job.progress)
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Downloading"))
+                    .accessibilityValue(Text(job.progress, format: .percent.precision(.fractionLength(0))))
+            case .paused:
+                Image(systemName: "pause.circle")
+                    .accessibilityLabel(Text("Download Paused"))
+            case .failed:
+                Image(systemName: "exclamationmark.circle")
+                    .accessibilityLabel(Text("Download Failed"))
+            case .completed:
+                EmptyView()
+            }
+        }
+    }
+}
+
+struct CopyEpisodeLinkButton: View {
+    let link: String?
+
+    var body: some View {
+        #if os(macOS)
+        if let link, let url = URL(string: link), url.host != nil,
+           url.scheme == "http" || url.scheme == "https" {
+            Button("Copy Episode Link") { MacClipboard.copy(url.absoluteString) }
+        }
+        #endif
     }
 }

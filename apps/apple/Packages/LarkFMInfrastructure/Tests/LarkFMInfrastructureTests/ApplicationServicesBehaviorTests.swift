@@ -90,6 +90,84 @@ struct ApplicationServicesBehaviorTests {
         await services.stopCurrentLibrary()
     }
 
+    @Test func movingQueuedEpisodeToFrontKeepsActivePlayback() async throws {
+        let engine = FakePlaybackEngine()
+        let (services, _, _) = try makeServices(playbackEngine: engine)
+        let current = try await seedSubscribedEpisode(services, host: "current.test", guid: "current")
+        let next = try await seedSubscribedEpisode(services, host: "next.test", guid: "next")
+        let later = try await seedSubscribedEpisode(services, host: "later.test", guid: "later")
+        await services.playEpisode(current)
+        await services.playback?.waitForPendingCommands()
+        let session = try #require(services.playback?.sessionID)
+        await services.addToEnd(next)
+        await services.addToEnd(later)
+        await services.playNext(later)
+
+        #expect(services.playback?.sessionID == session)
+        #expect(services.playback?.current?.id == current.compositeKey)
+        #expect(engine.isPlaying)
+        #expect(try await services.queueRepository?.listQueue().map(\.id) == [
+            later.compositeKey, next.compositeKey
+        ])
+        services.playback?.continuousPlay = true
+        engine.emitEnded()
+        await services.playback?.waitForPendingCommands()
+        #expect(services.playback?.current?.id == later.compositeKey)
+    }
+
+    @Test func cloudDisabledOpensGuestAndPreservesAccountOfflineFiles() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LarkFM-LocalOnly-" + UUID().uuidString, isDirectory: true)
+        let config = SupabaseConfig(url: "https://local-only.example.test", anonKey: "")
+        let configuration: @Sendable () throws -> PersistenceStoreConfiguration = {
+            PersistenceStoreConfiguration(storeURL: root.appendingPathComponent("library.store"))
+        }
+        let files: @Sendable () throws -> DownloadFileStore = {
+            try DownloadFileStore(rootURL: root.appendingPathComponent("audio", isDirectory: true))
+        }
+        let enabled = ApplicationServices(
+            isolatesCloudLibraries: true, configurationFactory: configuration,
+            playbackEngineFactory: { FakePlaybackEngine() }, fileStoreFactory: files
+        )
+        let auth = FakeAuthClient()
+        let account = AuthSession(userID: "account", email: "account@example.test", accessToken: "saved-token")
+        enabled.openProfile(auth: auth, config: config, session: nil)
+        let guest = try await seedSubscribedEpisode(enabled, host: "guest-only.test", guid: "guest")
+        await enabled.stopCurrentLibrary()
+        enabled.openProfile(auth: auth, config: config, session: account)
+        let privateEpisode = try await seedSubscribedEpisode(enabled, host: "account-only.test", guid: "account")
+        try await waitUntil(timeout: 2) { (enabled.downloadCoordinator?.revision ?? 0) >= 2 }
+        let accountAudio = try #require(enabled.downloadFileStore?.rootURL)
+        let offline = accountAudio.appendingPathComponent("offline-fixture")
+        let bytes = Data("account audio".utf8)
+        try bytes.write(to: offline)
+        await enabled.stopCurrentLibrary()
+
+        let disabled = ApplicationServices(
+            isolatesCloudLibraries: true, cloudAccountsEnabled: false, configurationFactory: configuration,
+            playbackEngineFactory: { FakePlaybackEngine() }, fileStoreFactory: files,
+            authFactory: {
+                Issue.record("Cloud-disabled bootstrap requested an auth client")
+                return FakeAuthClient()
+            }
+        )
+        disabled.bootstrap()
+        try await waitUntil(timeout: 2) { disabled.phase == .ready }
+        let localRepository = try #require(disabled.subscriptionRepository)
+        #expect(disabled.libraryProfileID == "local")
+        #expect(disabled.authClient == nil)
+        #expect(disabled.syncEngine == nil)
+        #expect(disabled.syncScheduler == nil)
+        #expect(await disabled.syncNow().status == .skipped)
+        await #expect(throws: SyncAuthError.notConfigured) {
+            try await disabled.signInEmail(email: account.email, password: "unused")
+        }
+        #expect(try await localRepository.fetchSubscription(feedKey: guest.feedKey) != nil)
+        #expect(try await localRepository.fetchSubscription(feedKey: privateEpisode.feedKey) == nil)
+        #expect(try Data(contentsOf: offline) == bytes)
+        await disabled.stopCurrentLibrary()
+    }
+
     private func seedSubscribedEpisode(
         _ services: ApplicationServices,
         host: String,
