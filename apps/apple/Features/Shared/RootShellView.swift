@@ -469,8 +469,16 @@ struct RootShellView: View {
                     let successes = outcomes.filter { $0.phase == .succeeded }.count
                     let failures = outcomes.filter { if case .failed = $0.phase { true } else { false } }.count
                     let newEpisodes = outcomes.reduce(0) { $0 + $1.newEpisodes }
+                    let deferred = outcomes.compactMap { outcome -> Date? in
+                        if case .deferred(let date) = outcome.phase { return date }
+                        return nil
+                    }
                     Text("\(newEpisodes) new episodes, \(successes) refreshed, \(failures) failed")
                         .foregroundStyle(.secondary)
+                    if let nextRetry = deferred.min() {
+                        Text("\(deferred.count) waiting. Next retry after \(nextRetry.formatted()).")
+                            .foregroundStyle(.secondary)
+                    }
                 } else if let error = services.refreshCoordinator?.lastGlobalError {
                     Text(UserFacingText.message(error)).foregroundStyle(.secondary)
                 }
@@ -787,7 +795,11 @@ struct RootShellView: View {
     @ViewBuilder
     private func podcastTools(_ sub: SubscriptionSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let failure = sub.lastRefreshError {
+            if case .deferred(let date) = services.refreshCoordinator?.perFeedPhase[sub.feedKey.rawValue] {
+                Label("Try again after \(date.formatted()).", systemImage: "clock")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if let failure = sub.lastRefreshError {
                 Label(UserFacingText.message(failure), systemImage: "exclamationmark.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)

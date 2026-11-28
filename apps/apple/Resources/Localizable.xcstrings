@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld waiting. Next retry after %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 个订阅正在等待。最早可于 %@ 后重试。"
+          }
+        }
+      }
+    },
     "Copy Episode Link" : {
       "localizations" : {
         "zh-Hans" : {
@@ -491,6 +501,17 @@
         }
       }
     },
+    "The feed request timed out." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅源请求超时。"
+          }
+        }
+      }
+    },
     "The Google sign-in response was invalid. Try again." : {
       "localizations" : {
         "zh-Hans" : {
@@ -517,6 +538,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "试试其他搜索词。"
+          }
+        }
+      }
+    },
+    "Try again after %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 %@ 后重试。"
           }
         }
       }
@@ -557,6 +588,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在更新账号…"
+          }
+        }
+      }
+    },
+    "Use the arrow keys to choose a link and Return to open it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用方向键选择链接，按回车打开。"
           }
         }
       }

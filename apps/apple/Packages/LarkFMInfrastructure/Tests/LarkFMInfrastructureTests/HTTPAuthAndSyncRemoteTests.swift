@@ -189,6 +189,128 @@ struct HTTPAuthAndSyncRemoteTests {
         }
     }
 
+    @Test func feedFetcherRetriesTransientErrorsAndStopsAtTheLimit() async throws {
+        let url = URL(string: "https://example.com/feed.xml")!
+        let fetcher = URLSessionFeedFetcher(
+            configuration: FeedFetchConfiguration(retryDelays: [0, 0]),
+            session: TestURLProtocol.makeSession()
+        )
+        TestURLProtocol.reset()
+        TestURLProtocol.enqueue(.init(statusCode: 0, headers: [:], body: Data(), error: URLError(.networkConnectionLost)))
+        TestURLProtocol.enqueue(.data(503, body: Data()))
+        TestURLProtocol.enqueue(.data(200, body: Data("feed".utf8)))
+        #expect(try await fetcher.fetchData(from: url).0 == Data("feed".utf8))
+        #expect(TestURLProtocol.recordedRequests().count == 3)
+
+        TestURLProtocol.reset()
+        for _ in 0..<3 { TestURLProtocol.enqueue(.data(502, body: Data())) }
+        await #expect(throws: FeedFetchError.httpStatus(502)) { try await fetcher.fetchData(from: url) }
+        #expect(TestURLProtocol.recordedRequests().count == 3)
+
+        TestURLProtocol.reset()
+        TestURLProtocol.enqueue(.data(502, body: Data()))
+        await #expect(throws: FeedFetchError.httpStatus(502)) {
+            try await fetcher.fetchRefresh(from: url, conditional: nil, mode: .scheduled)
+        }
+        #expect(TestURLProtocol.recordedRequests().count == 1)
+    }
+
+    @Test func feedFetcherHonorsRetryAfterWithinTheTotalBudget() async throws {
+        let now = Date(timeIntervalSince1970: 784_111_767)
+        #expect(URLSessionFeedFetcher.retryAfterDate(" 45 ", now: now) == now.addingTimeInterval(45))
+        #expect(URLSessionFeedFetcher.retryAfterDate("Sun, 06 Nov 1994 08:50:00 GMT", now: now)
+                == Date(timeIntervalSince1970: 784_111_800))
+        #expect(URLSessionFeedFetcher.retryAfterDate("later", now: now) == nil)
+
+        TestURLProtocol.reset()
+        TestURLProtocol.enqueue(.data(429, body: Data(), headers: ["Retry-After": "120"]))
+        let url = URL(string: "https://example.com/feed.xml")!
+        let fetcher = URLSessionFeedFetcher(session: TestURLProtocol.makeSession())
+        do {
+            _ = try await fetcher.fetchData(from: url)
+            Issue.record("Expected a server retry date")
+        } catch let error as FeedFetchError {
+            #expect(try #require(error.retryAt).timeIntervalSinceNow > 115)
+        }
+        #expect(TestURLProtocol.recordedRequests().count == 1)
+
+        TestURLProtocol.reset()
+        TestURLProtocol.enqueue(.data(503, body: Data(), headers: ["Retry-After": "0"]))
+        TestURLProtocol.enqueue(.data(200, body: Data("feed".utf8)))
+        #expect(try await fetcher.fetchData(from: url).0 == Data("feed".utf8))
+        #expect(TestURLProtocol.recordedRequests().count == 2)
+    }
+
+    @Test func feedFetcherCancelsDuringRetryWait() async throws {
+        TestURLProtocol.reset()
+        TestURLProtocol.enqueue(.data(503, body: Data(), headers: ["Retry-After": "30"]))
+        let url = URL(string: "https://example.com/feed.xml")!
+        let fetcher = URLSessionFeedFetcher(session: TestURLProtocol.makeSession())
+        let task = Task { try await fetcher.fetchData(from: url) }
+        for _ in 0..<100 where TestURLProtocol.recordedRequests().isEmpty {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(TestURLProtocol.recordedRequests().count == 1)
+    }
+
+    @Test func feedFetcherCancelsInFlightWorkOnUserCancellationAndDeadline() async throws {
+        let url = URL(string: "https://example.com/feed.xml")!
+        let stalled = TestURLProtocol.Stub(statusCode: 0, headers: [:], body: Data(), error: nil, stall: true)
+
+        TestURLProtocol.reset()
+        TestURLProtocol.enqueue(stalled)
+        let fetcher = URLSessionFeedFetcher(session: TestURLProtocol.makeSession())
+        let task = Task { try await fetcher.fetchData(from: url) }
+        for _ in 0..<100 where TestURLProtocol.recordedRequests().isEmpty {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        for _ in 0..<100 where TestURLProtocol.stopCount() == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(TestURLProtocol.stopCount() == 1)
+
+        TestURLProtocol.reset()
+        TestURLProtocol.enqueue(stalled)
+        let limited = URLSessionFeedFetcher(
+            configuration: FeedFetchConfiguration(totalTimeout: 0.25),
+            session: TestURLProtocol.makeSession()
+        )
+        await #expect(throws: FeedFetchError.deadlineExceeded) { try await limited.fetchData(from: url) }
+        #expect(TestURLProtocol.recordedRequests().count == 1)
+    }
+
+    @Test func feedFetcherScopesValidatorsToMatchingRedirectHop() async throws {
+        let start = URL(string: "https://example.com/start")!
+        let final = URL(string: "https://other.example.com/feed")!
+        let fetcher = URLSessionFeedFetcher(session: TestURLProtocol.makeSession())
+        let validators = FeedHTTPValidators(etag: "old", lastModified: "Sun, 06 Nov 1994 08:50:00 GMT")
+
+        for resource in [start, final] {
+            TestURLProtocol.reset()
+            TestURLProtocol.enqueue(.data(302, body: Data(), headers: ["Location": final.absoluteString]))
+            TestURLProtocol.enqueue(.data(304, body: Data(), headers: ["ETag": "new"]))
+            let condition = FeedConditionalRequest(resourceURL: resource, validators: validators)
+            let response = try await fetcher.fetchRefresh(from: start, conditional: condition, mode: .foreground)
+            guard case .notModified(let url, let received, let sent) = response else {
+                Issue.record("Expected notModified")
+                return
+            }
+            #expect(url == final)
+            #expect(received.etag == "new")
+            #expect(sent == (resource == final))
+            let requests = TestURLProtocol.recordedRequests()
+            #expect(requests.map { $0.value(forHTTPHeaderField: "If-None-Match") }
+                    == (resource == start ? ["old", nil] : [nil, "old"]))
+            #expect(requests.map { $0.value(forHTTPHeaderField: "If-Modified-Since") }
+                    == (resource == start ? [validators.lastModified, nil] : [nil, validators.lastModified]))
+        }
+    }
+
     @Test func feedFetcherRejectsTooManyRedirects() async throws {
         TestURLProtocol.reset()
         for i in 0..<3 {

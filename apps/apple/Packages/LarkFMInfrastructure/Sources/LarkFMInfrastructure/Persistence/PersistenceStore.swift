@@ -112,6 +112,11 @@ public final class PersistenceStore: Sendable {
             let destination = directory.appendingPathComponent("\(baseName).quarantine-\(stamp)\(suffix)")
             try fm.moveItem(at: source, to: destination)
         }
+        let refreshMetadata = FeedRefreshMetadataStore.fileURL(forStore: storeURL)
+        if fm.fileExists(atPath: refreshMetadata.path) {
+            let quarantined = directory.appendingPathComponent("\(baseName).quarantine-\(stamp)")
+            try? fm.moveItem(at: refreshMetadata, to: FeedRefreshMetadataStore.fileURL(forStore: quarantined))
+        }
     }
 
     public func makeSubscriptionRepository() -> SubscriptionStore {

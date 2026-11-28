@@ -8,6 +8,7 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
         var headers: [String: String]
         var body: Data
         var error: (any Error)?
+        var stall = false
 
         static func json(_ status: Int, object: Any, headers: [String: String] = [:]) throws -> Stub {
             let data = try JSONSerialization.data(withJSONObject: object)
@@ -28,11 +29,13 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var stubs: [Stub] = []
     nonisolated(unsafe) private static var recorded: [URLRequest] = []
+    nonisolated(unsafe) private static var stopped = 0
 
     static func reset() {
         lock.lock()
         stubs = []
         recorded = []
+        stopped = 0
         lock.unlock()
     }
 
@@ -46,6 +49,12 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return recorded
+    }
+
+    static func stopCount() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return stopped
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -66,6 +75,7 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: ProtocolError.noStubEnqueued)
             return
         }
+        if stub.stall { return }
         if let error = stub.error {
             client?.urlProtocol(self, didFailWithError: error)
             return
@@ -81,7 +91,11 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        Self.lock.lock()
+        Self.stopped += 1
+        Self.lock.unlock()
+    }
 
     private static func readBodyStream(_ request: URLRequest) -> Data? {
         guard let stream = request.httpBodyStream else { return nil }

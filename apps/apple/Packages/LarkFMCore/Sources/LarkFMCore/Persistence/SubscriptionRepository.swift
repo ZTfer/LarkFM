@@ -1,7 +1,7 @@
 import Foundation
 
 /// Controlled write/read boundary for subscriptions and feed catalog.
-public protocol SubscriptionRepository: Sendable {
+public protocol SubscriptionRepository: FeedRefreshRepository {
     func upsertFeedAndSubscribe(
         url: URL,
         title: String,
@@ -13,13 +13,6 @@ public protocol SubscriptionRepository: Sendable {
         feedURL: URL,
         parsed: ParsedFeed
     ) async throws -> SubscriptionSnapshot
-
-    /// Upsert feed metadata and episodes without changing subscription status.
-    func applyRefresh(
-        feedKey: FeedKey,
-        parsed: ParsedFeed,
-        finalURL: URL?
-    ) async throws -> RefreshApplyResult
 
     /// Upsert catalog feed from cloud podcast row without forcing an active subscription.
     func upsertCatalogFeed(
@@ -45,20 +38,16 @@ public protocol SubscriptionRepository: Sendable {
         contentUpdatedAt: Date
     ) async throws -> EpisodeSnapshot?
 
-    func markRefreshFailure(feedKey: FeedKey, message: String) async throws
-
     func cancelSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot
     func resubscribe(feedKey: FeedKey) async throws -> SubscriptionSnapshot
     func activateCloudSubscription(feedKey: FeedKey, subscribedAt: Date) async throws
     func deletePodcast(feedKey: FeedKey) async throws -> DeletePodcastResult
 
-    func fetchSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot?
     func updateAutoDownload(
         feedKey: FeedKey,
         enabled: Bool,
         limit: AutoDownloadLimit
     ) async throws -> SubscriptionSnapshot
-    func listSubscriptions(includingCancelled: Bool) async throws -> [SubscriptionSnapshot]
     func listEpisodes(feedKey: FeedKey, limit: Int, offset: Int) async throws -> [EpisodeSnapshot]
     /// Search podcast titles and episode titles (local only).
     func searchTitles(query: String, limit: Int) async throws -> [SearchHit]
@@ -66,6 +55,29 @@ public protocol SubscriptionRepository: Sendable {
 
     /// Resolve stable feed key for a URL, honoring FeedAlias.
     func resolveFeedKey(for url: URL) async throws -> FeedKey
+}
+
+public protocol FeedRefreshRepository: Sendable {
+    func fetchSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot?
+    func listSubscriptions(includingCancelled: Bool) async throws -> [SubscriptionSnapshot]
+
+    /// Merge a complete refresh into the matching active subscription.
+    func applyRefresh(
+        feedKey: FeedKey,
+        parsed: ParsedFeed,
+        finalURL: URL?,
+        matching expected: SubscriptionSnapshot?
+    ) async throws -> RefreshApplyResult
+
+    /// Record a successful check without writing feed or episode content.
+    func markRefreshNotModified(matching expected: SubscriptionSnapshot) async throws -> SubscriptionSnapshot
+    func markRefreshFailure(matching expected: SubscriptionSnapshot, message: String) async throws
+}
+
+public extension FeedRefreshRepository {
+    func applyRefresh(feedKey: FeedKey, parsed: ParsedFeed, finalURL: URL?) async throws -> RefreshApplyResult {
+        try await applyRefresh(feedKey: feedKey, parsed: parsed, finalURL: finalURL, matching: nil)
+    }
 }
 
 public extension SubscriptionRepository {

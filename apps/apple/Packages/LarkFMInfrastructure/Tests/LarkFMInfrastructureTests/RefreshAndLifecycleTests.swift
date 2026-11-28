@@ -123,9 +123,12 @@ private func fixtureData(_ relative: String) throws -> Data {
     let feedURL = URL(string: "https://example.com/cancelled-refresh.xml")!
     let subscribed = try await repo.confirmSubscribe(feedURL: feedURL, parsed: parsed)
     _ = try await repo.cancelSubscription(feedKey: subscribed.feedKey)
-    _ = try await repo.applyRefresh(feedKey: subscribed.feedKey, parsed: parsed, finalURL: nil)
+    await #expect(throws: CancellationError.self) {
+        try await repo.applyRefresh(feedKey: subscribed.feedKey, parsed: parsed, finalURL: nil)
+    }
     let after = try await repo.fetchSubscription(feedKey: subscribed.feedKey)
     #expect(after?.status == .cancelled)
+    #expect(after?.lastRefreshedAt == nil)
 }
 
 @Test @MainActor

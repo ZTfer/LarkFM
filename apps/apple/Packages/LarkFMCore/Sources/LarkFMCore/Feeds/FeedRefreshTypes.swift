@@ -5,6 +5,7 @@ public enum FeedRefreshPhase: Hashable, Sendable {
     case refreshing
     case succeeded
     case failed(message: String)
+    case deferred(until: Date)
     case staleDiscarded
 }
 

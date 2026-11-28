@@ -29,7 +29,8 @@ public final class FeedRefreshCoordinator {
     public private(set) var perFeedPhase: [String: FeedRefreshPhase] = [:]
 
     private let fetcher: any FeedFetching
-    private let repository: any SubscriptionRepository
+    private let repository: any FeedRefreshRepository
+    private let metadataStore: FeedRefreshMetadataStore
     private let onLibraryChanged: @MainActor () -> Void
     private let onRefreshSucceeded: @MainActor (SubscriptionSnapshot, [EpisodeSnapshot]) -> Void
     private var interval: RefreshInterval
@@ -40,7 +41,8 @@ public final class FeedRefreshCoordinator {
 
     public init(
         fetcher: any FeedFetching = URLSessionFeedFetcher(),
-        repository: any SubscriptionRepository,
+        repository: any FeedRefreshRepository,
+        metadataFileURL: URL? = nil,
         interval: RefreshInterval = RefreshSettings.load(),
         maxConcurrent: Int = 2,
         observeNetwork: Bool = false,
@@ -50,6 +52,7 @@ public final class FeedRefreshCoordinator {
     ) {
         self.fetcher = fetcher
         self.repository = repository
+        metadataStore = FeedRefreshMetadataStore(fileURL: metadataFileURL)
         self.interval = interval
         self.maxConcurrent = max(1, maxConcurrent)
         self.observeNetwork = observeNetwork
@@ -77,15 +80,20 @@ public final class FeedRefreshCoordinator {
     }
 
     public func suspend() async {
+        let running = inFlight.values
+        stop()
+        for task in running { _ = await task.value }
+    }
+
+    func stop() {
         isSuspended = true
         stopNetworkMonitoring()
         stopTimer()
-        let running = inFlight
-        for (key, task) in running {
+        for (key, task) in inFlight {
             generations[key, default: 0] += 1
             task.cancel()
         }
-        for task in running.values { _ = await task.value }
+        inFlight.removeAll()
     }
 
     public func cancelAndWait(feedKey: FeedKey) async {
@@ -94,10 +102,13 @@ public final class FeedRefreshCoordinator {
         _ = await task?.value
     }
 
+    func clearMetadata(for feedKey: FeedKey) {
+        metadataStore.set(nil, for: feedKey)
+    }
+
     public func start() {
         startNetworkMonitoring()
         restartTimer()
-        Task { await refreshDueSubscriptions() }
     }
 
     private func startNetworkMonitoring() {
@@ -129,7 +140,10 @@ public final class FeedRefreshCoordinator {
     func updateNetworkPath(_ path: RefreshNetworkPath) async {
         let wasAllowed = allowsScheduledRefresh
         networkPath = path
-        if !wasAllowed && allowsScheduledRefresh { await refreshDueSubscriptions() }
+        if !wasAllowed && allowsScheduledRefresh {
+            await refreshDueSubscriptions()
+            if timerTask != nil { restartTimer() }
+        }
     }
 
     private var allowsScheduledRefresh: Bool {
@@ -152,6 +166,10 @@ public final class FeedRefreshCoordinator {
 
     @discardableResult
     public func refresh(feedKey: FeedKey) -> Task<FeedRefreshOutcome, Never> {
+        refresh(feedKey: feedKey, scheduledAt: nil)
+    }
+
+    private func refresh(feedKey: FeedKey, scheduledAt: Date?) -> Task<FeedRefreshOutcome, Never> {
         let key = feedKey.rawValue
         if let existing = inFlight[key] {
             return existing
@@ -161,12 +179,13 @@ public final class FeedRefreshCoordinator {
         perFeedPhase[key] = .refreshing
 
         let task = Task { @MainActor in
-            defer {
-                if self.generations[key] == generation { self.inFlight[key] = nil }
-            }
-            let outcome = await self.performRefresh(feedKey: feedKey, generation: generation)
+            let outcome = await self.performRefresh(feedKey: feedKey, generation: generation, scheduledAt: scheduledAt)
             if self.generations[key] == generation {
+                self.inFlight[key] = nil
                 self.perFeedPhase[key] = outcome.phase
+                if scheduledAt == nil, outcome.phase == .succeeded, self.timerTask != nil {
+                    self.restartTimer()
+                }
             }
             return outcome
         }
@@ -192,41 +211,54 @@ public final class FeedRefreshCoordinator {
 
     public func refreshDueSubscriptions(now: Date = Date()) async {
         guard !isSuspended, backgroundEnabled, allowsScheduledRefresh,
-              let period = interval.timeInterval else { return }
+              let period = interval.timeInterval, !Task.isCancelled else { return }
         do {
             let active = try await repository.listSubscriptions(includingCancelled: false)
-                .filter { $0.status == .active }
-            let due = active.filter { sub in
-                guard let last = sub.lastRefreshedAt else { return true }
-                return now.timeIntervalSince(last) >= period
+            let due = active.filter {
+                nextDueDate(for: $0, period: period).map { $0 <= now } == true
             }
-            _ = await runBounded(due.map(\.feedKey), scheduled: true)
+            _ = await runBounded(due.map(\.feedKey), scheduledAt: now)
         } catch {
             lastGlobalError = String(describing: error)
         }
     }
 
-    // MARK: - Private
+    // MARK: - Scheduling
 
     private func restartTimer() {
         stopTimer()
         guard !isSuspended, backgroundEnabled, let period = interval.timeInterval else { return }
         timerTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(period * 1_000_000_000))
+                guard let delay = await self?.nextWakeDelay(period: period) else { return }
+                try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled else { return }
                 await self?.refreshDueSubscriptions()
             }
         }
     }
 
-    private func runBounded(_ keys: [FeedKey], scheduled: Bool = false) async -> [FeedRefreshOutcome] {
+    private func nextWakeDelay(period: TimeInterval) async -> TimeInterval {
+        guard allowsScheduledRefresh,
+              let subscriptions = try? await repository.listSubscriptions(includingCancelled: false),
+              let next = subscriptions.compactMap({ nextDueDate(for: $0, period: period) }).min() else { return period }
+        return max(1, min(period, next.timeIntervalSinceNow))
+    }
+
+    private func nextDueDate(for subscription: SubscriptionSnapshot, period: TimeInterval) -> Date? {
+        guard subscription.status == .active, subscription.feed != nil else { return nil }
+        let regular = subscription.lastRefreshedAt?.addingTimeInterval(period) ?? .distantPast
+        let delayed = metadataStore.record(for: subscription)?.nextAttempt(interval: period) ?? .distantPast
+        return max(regular, delayed)
+    }
+
+    private func runBounded(_ keys: [FeedKey], scheduledAt: Date? = nil) async -> [FeedRefreshOutcome] {
         var outcomes: [FeedRefreshOutcome] = []
         var index = 0
         while !isSuspended, !Task.isCancelled, index < keys.count {
-            if scheduled && !allowsScheduledRefresh { break }
-            let slice = Array(keys[index..<min(index + maxConcurrent, keys.count)])
-            let tasks = slice.map { key in refresh(feedKey: key) }
+            if scheduledAt != nil && !allowsScheduledRefresh { break }
+            let slice = keys[index..<min(index + maxConcurrent, keys.count)]
+            let tasks = slice.map { refresh(feedKey: $0, scheduledAt: scheduledAt) }
             for task in tasks {
                 outcomes.append(await task.value)
             }
@@ -235,51 +267,100 @@ public final class FeedRefreshCoordinator {
         return outcomes
     }
 
-    private func performRefresh(feedKey: FeedKey, generation: UInt64) async -> FeedRefreshOutcome {
+    // MARK: - Per-source refresh
+
+    private func performRefresh(feedKey: FeedKey, generation: UInt64, scheduledAt: Date?) async -> FeedRefreshOutcome {
+        func outcome(_ phase: FeedRefreshPhase, newEpisodes: Int = 0) -> FeedRefreshOutcome {
+            FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: phase, newEpisodes: newEpisodes)
+        }
+
+        var snapshot: SubscriptionSnapshot?
         do {
             guard let subscription = try await repository.fetchSubscription(feedKey: feedKey),
-                  subscription.status == .active,
-                  let url = subscription.feed?.canonicalURL else {
-                return FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: .failed(message: "Not found"))
+                  subscription.status == .active, let url = subscription.feed?.canonicalURL else {
+                return outcome(.staleDiscarded)
+            }
+            snapshot = subscription
+            try checkCurrent(feedKey, generation: generation)
+
+            let record = metadataStore.record(for: subscription)
+            let startedAt = max(scheduledAt ?? .distantPast, Date())
+            if let retryAt = record?.serverRetryAt, retryAt > startedAt {
+                return outcome(.deferred(until: retryAt))
+            }
+            if let scheduledAt {
+                guard backgroundEnabled, allowsScheduledRefresh, let period = interval.timeInterval,
+                      let due = nextDueDate(for: subscription, period: period), due <= scheduledAt else {
+                    return outcome(.idle)
+                }
             }
 
-            let (data, finalURL) = try await fetcher.fetchData(from: url)
-            guard generations[feedKey.rawValue] == generation else {
-                return FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: .staleDiscarded)
+            let mode: FeedFetchMode = scheduledAt == nil ? .foreground : .scheduled
+            let conditional = record?.conditionalRequest(for: subscription)
+            var response = try await fetcher.fetchRefresh(from: url, conditional: conditional, mode: mode)
+            try checkCurrent(feedKey, generation: generation)
+            if case .notModified(let finalURL, _, let wasConditional) = response {
+                if wasConditional, finalURL == conditional?.resourceURL {
+                    let checked = try await repository.markRefreshNotModified(matching: subscription)
+                    try checkCurrent(feedKey, generation: generation)
+                    metadataStore.set(FeedRefreshMetadata(subscription: checked, body: record?.body), for: feedKey)
+                    onLibraryChanged()
+                    return outcome(.succeeded)
+                }
+                response = try await fetcher.fetchRefresh(from: url, conditional: nil, mode: mode)
+                try checkCurrent(feedKey, generation: generation)
+            }
+            guard case .body(let data, let finalURL, let validators) = response else {
+                throw FeedFetchError.invalidResponse
             }
 
             let parsed = try RSSFeedParser.parse(data: data)
-            guard generations[feedKey.rawValue] == generation else {
-                return FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: .staleDiscarded)
-            }
-
+            try checkCurrent(feedKey, generation: generation)
             let applied = try await repository.applyRefresh(
-                feedKey: feedKey,
-                parsed: parsed,
-                finalURL: finalURL
+                feedKey: feedKey, parsed: parsed, finalURL: finalURL, matching: subscription
             )
-            guard generations[feedKey.rawValue] == generation else {
-                return FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: .staleDiscarded)
+            try checkCurrent(feedKey, generation: generation)
+            let body = applied.subscription.lastRefreshedAt.map {
+                FeedRefreshMetadata.Body(finalURL: finalURL, validators: validators, refreshedAt: $0)
             }
+            metadataStore.set(FeedRefreshMetadata(subscription: applied.subscription, body: body), for: feedKey)
             onLibraryChanged()
             onRefreshSucceeded(applied.subscription, applied.newlyInsertedEpisodes)
-            return FeedRefreshOutcome(
-                feedKey: feedKey, generation: generation, phase: .succeeded,
-                newEpisodes: applied.newlyInsertedEpisodes.count
-            )
+            return outcome(.succeeded, newEpisodes: applied.newlyInsertedEpisodes.count)
+        } catch is CancellationError {
+            return outcome(.staleDiscarded)
         } catch {
-            let message = String(describing: error)
-            if generations[feedKey.rawValue] == generation {
-                try? await repository.markRefreshFailure(feedKey: feedKey, message: message)
+            guard (try? checkCurrent(feedKey, generation: generation)) != nil else { return outcome(.staleDiscarded) }
+            let message = (error as? FeedContractError)?.code
+                ?? (error is FeedFetchError ? error.localizedDescription : String(describing: error))
+            let failedAt = max(scheduledAt ?? .distantPast, Date())
+            let serverRetryAt = (error as? FeedFetchError)?.retryAt.flatMap { $0 > failedAt ? $0 : nil }
+
+            if let subscription = snapshot {
+                do {
+                    try await repository.markRefreshFailure(matching: subscription, message: message)
+                } catch is CancellationError {
+                    return outcome(.staleDiscarded)
+                } catch {
+                    // Backoff also applies when the library cannot save the failure message.
+                }
+                guard (try? checkCurrent(feedKey, generation: generation)) != nil else { return outcome(.staleDiscarded) }
+                if scheduledAt != nil || serverRetryAt != nil {
+                    var record = metadataStore.record(for: subscription) ?? FeedRefreshMetadata(subscription: subscription)
+                    if scheduledAt != nil {
+                        record?.recordScheduledFailure(at: failedAt)
+                    }
+                    record?.serverRetryAt = serverRetryAt
+                    metadataStore.set(record, for: feedKey)
+                }
                 onLibraryChanged()
             }
-            return FeedRefreshOutcome(
-                feedKey: feedKey,
-                generation: generation,
-                phase: generations[feedKey.rawValue] == generation
-                    ? .failed(message: message)
-                    : .staleDiscarded
-            )
+            return outcome(serverRetryAt.map { .deferred(until: $0) } ?? .failed(message: message))
         }
+    }
+
+    private func checkCurrent(_ feedKey: FeedKey, generation: UInt64) throws {
+        try Task.checkCancellation()
+        guard !isSuspended, generations[feedKey.rawValue] == generation else { throw CancellationError() }
     }
 }

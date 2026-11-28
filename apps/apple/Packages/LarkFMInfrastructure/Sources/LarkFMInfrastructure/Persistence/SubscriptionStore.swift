@@ -195,50 +195,68 @@ public actor SubscriptionStore: SubscriptionRepository {
     public func applyRefresh(
         feedKey: FeedKey,
         parsed: ParsedFeed,
-        finalURL: URL?
+        finalURL: URL?,
+        matching expected: SubscriptionSnapshot?
     ) async throws -> RefreshApplyResult {
+        let (subscription, feed) = try refreshTarget(feedKey: feedKey, matching: expected)
         let key = feedKey.rawValue
-        guard let feed = try fetchFeed(feedKey: key) else {
-            throw PersistenceError.notFound
-        }
-        guard let subscription = try fetchSubscriptionRecord(feedKey: key) else {
-            throw PersistenceError.notFound
-        }
-
-        // Never revive cancelled via refresh.
-        feed.title = parsed.title
-        feed.author = parsed.author
-        feed.summary = parsed.summary.isEmpty ? nil : parsed.summary
-        feed.artworkURL = parsed.artworkURL
-        feed.updatedAt = Date()
-
-        if let finalURL {
-            let finalNormalized = try FeedURLNormalizer.normalize(finalURL.absoluteString)
-            try ensureAlias(aliasURL: finalNormalized.absoluteString, feedKey: key)
-            if finalNormalized.absoluteString != feed.canonicalURL {
-                try ensureAlias(aliasURL: feed.canonicalURL, feedKey: key)
-                feed.canonicalURL = finalNormalized.absoluteString
+        let finalNormalized = try finalURL.map { try FeedURLNormalizer.normalize($0.absoluteString) }
+        do {
+            if let finalNormalized {
+                try ensureAlias(aliasURL: finalNormalized.absoluteString, feedKey: key)
+                if finalNormalized.absoluteString != feed.canonicalURL {
+                    try ensureAlias(aliasURL: feed.canonicalURL, feedKey: key)
+                    feed.canonicalURL = finalNormalized.absoluteString
+                }
             }
+
+            let inserted = try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
+            let checkedAt = Date()
+            feed.title = parsed.title
+            feed.author = parsed.author
+            feed.summary = parsed.summary.isEmpty ? nil : parsed.summary
+            feed.artworkURL = parsed.artworkURL
+            feed.updatedAt = checkedAt
+            subscription.lastRefreshedAt = checkedAt
+            subscription.lastRefreshError = nil
+            try Task.checkCancellation()
+            try saveOrRollback()
+            return RefreshApplyResult(subscription: makeSnapshot(from: subscription), newlyInsertedEpisodes: inserted)
+        } catch {
+            modelContext.rollback()
+            throw error
         }
+    }
 
-        let inserted = try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
-
+    public func markRefreshNotModified(matching expected: SubscriptionSnapshot) async throws -> SubscriptionSnapshot {
+        let (subscription, _) = try refreshTarget(feedKey: expected.feedKey, matching: expected)
         subscription.lastRefreshedAt = Date()
         subscription.lastRefreshError = nil
         try saveOrRollback()
-
-        guard let snapshot = try makeSubscriptionSnapshot(feedKey: feedKey) else {
-            throw PersistenceError.notFound
-        }
-        return RefreshApplyResult(subscription: snapshot, newlyInsertedEpisodes: inserted)
+        return makeSnapshot(from: subscription)
     }
 
-    public func markRefreshFailure(feedKey: FeedKey, message: String) async throws {
-        guard let subscription = try fetchSubscriptionRecord(feedKey: feedKey.rawValue) else {
-            return
-        }
+    public func markRefreshFailure(matching expected: SubscriptionSnapshot, message: String) async throws {
+        let (subscription, _) = try refreshTarget(feedKey: expected.feedKey, matching: expected)
         subscription.lastRefreshError = message
         try saveOrRollback()
+    }
+
+    private func refreshTarget(
+        feedKey: FeedKey, matching expected: SubscriptionSnapshot?
+    ) throws -> (SubscriptionRecord, FeedRecord) {
+        try Task.checkCancellation()
+        guard let subscription = try fetchSubscriptionRecord(feedKey: feedKey.rawValue),
+              let feed = subscription.feed else { throw PersistenceError.notFound }
+        guard subscription.statusRaw == SubscriptionStatus.active.rawValue else { throw CancellationError() }
+        if let expected {
+            guard expected.feedKey == feedKey,
+                  expected.subscribedAt == subscription.subscribedAt,
+                  expected.lastRefreshedAt == subscription.lastRefreshedAt,
+                  expected.feed?.canonicalURL.absoluteString == feed.canonicalURL,
+                  expected.feed?.updatedAt == feed.updatedAt else { throw CancellationError() }
+        }
+        return (subscription, feed)
     }
 
     public func cancelSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot {
@@ -256,6 +274,11 @@ public actor SubscriptionStore: SubscriptionRepository {
     public func resubscribe(feedKey: FeedKey) async throws -> SubscriptionSnapshot {
         guard let subscription = try fetchSubscriptionRecord(feedKey: feedKey.rawValue) else {
             throw PersistenceError.notFound
+        }
+        if subscription.statusRaw == SubscriptionStatus.cancelled.rawValue {
+            subscription.subscribedAt = Date()
+            subscription.lastRefreshedAt = nil
+            subscription.lastRefreshError = nil
         }
         subscription.statusRaw = SubscriptionStatus.active.rawValue
         try saveOrRollback()

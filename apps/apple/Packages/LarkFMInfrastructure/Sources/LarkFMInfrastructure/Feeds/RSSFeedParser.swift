@@ -3,6 +3,7 @@ import LarkFMCore
 
 public enum RSSFeedParser: Sendable {
     fileprivate static let itunesURI = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+    fileprivate static let contentURI = "http://purl.org/rss/1.0/modules/content/"
     fileprivate static let dublinCoreURI = "http://purl.org/dc/elements/1.1/"
 
     public static func parse(data: Data, fetchedAt: Date = Date()) throws -> ParsedFeed {
@@ -210,6 +211,8 @@ private final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked S
             item.link = optionalString(text)
         case ("description", ""):
             item.summary = optionalString(text)
+        case ("encoded", RSSFeedParser.contentURI):
+            item.encodedContent = optionalString(text)
         case ("pubDate", ""):
             item.pubDate = RSSDateParser.parse(text)
         case ("duration", RSSFeedParser.itunesURI):
@@ -244,7 +247,7 @@ private final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked S
                 enclosureURL: draft.enclosureURL,
                 pubDate: draft.pubDate,
                 durationMs: draft.durationMs,
-                summary: draft.summary,
+                summary: draft.summary ?? draft.encodedContent,
                 author: draft.author
             )
         )
@@ -265,6 +268,7 @@ private struct ItemDraft {
     var pubDate: Date?
     var durationMs: Int?
     var summary: String?
+    var encodedContent: String?
     var author: String?
 }
 

@@ -130,8 +130,7 @@ public final class ApplicationServices {
         removingFeeds.removeAll()
         lastErrorMessage = nil
         playback = nil
-        refreshCoordinator?.stopTimer()
-        refreshCoordinator?.stopNetworkMonitoring()
+        refreshCoordinator?.stop()
         refreshCoordinator = nil
         downloadCoordinator = nil
         cleanupService = nil
@@ -241,6 +240,8 @@ public final class ApplicationServices {
             let refresh = FeedRefreshCoordinator(
                 fetcher: fetcherFactory(),
                 repository: repository,
+                metadataFileURL: configuration.inMemory ? nil
+                    : configuration.storeURL.map(FeedRefreshMetadataStore.fileURL(forStore:)),
                 observeNetwork: true,
                 onLibraryChanged: { [weak self] in
                     self?.libraryRevision &+= 1
@@ -342,6 +343,7 @@ public final class ApplicationServices {
 
     /// User-initiated recovery: quarantine the on-disk library, then reopen a fresh one.
     public func resetLibraryAndReopen() {
+        refreshCoordinator?.stop()
         do {
             let configuration = try activeConfiguration()
             if let storeURL = configuration.storeURL, !configuration.inMemory {
@@ -371,11 +373,12 @@ public final class ApplicationServices {
         guard beginLibraryWrite() else { return }
         defer { endLibraryWrite() }
         guard let repository = subscriptionRepository else { return }
-        refreshCoordinator?.invalidate(feedKey: feedKey)
         if let map = try? await store?.makeSyncStore().fetchPodcastMap(feedKey: feedKey) {
             try? await syncEngine?.recordSubscriptionTombstone(cloudPodcastID: map.cloudPodcastID)
         }
         _ = try await repository.cancelSubscription(feedKey: feedKey)
+        await refreshCoordinator?.cancelAndWait(feedKey: feedKey)
+        refreshCoordinator?.clearMetadata(for: feedKey)
         libraryRevision &+= 1
         syncScheduler?.requestSync()
     }
@@ -412,6 +415,7 @@ public final class ApplicationServices {
             _ = try await repository.cancelSubscription(feedKey: feedKey)
         }
         await refreshCoordinator?.cancelAndWait(feedKey: feedKey)
+        refreshCoordinator?.clearMetadata(for: feedKey)
         if playback?.current?.feedKey == feedKey {
             playback?.stopAndClear(checksCompletion: false)
             await playback?.waitForPendingCommands()
@@ -1061,8 +1065,7 @@ public final class ApplicationServices {
         cleanupService = nil
         searchService = nil
         downloadFileStore = nil
-        refreshCoordinator?.stopTimer()
-        refreshCoordinator?.stopNetworkMonitoring()
+        refreshCoordinator?.stop()
         refreshCoordinator = nil
         syncScheduler?.stopPeriodic()
         syncScheduler = nil

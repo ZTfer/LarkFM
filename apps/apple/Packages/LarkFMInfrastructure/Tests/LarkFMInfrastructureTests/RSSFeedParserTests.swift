@@ -27,6 +27,28 @@ import LarkFMCore
     assertFeedMatches(parsed, expected)
 }
 
+@Test func richShowNotesUseContentEncodedWhenDescriptionIsAbsent() throws {
+    let data = Data("""
+    <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Show</title>
+      <item><guid>1</guid><link>https://example.test/episodes/1</link>
+        <content:encoded><![CDATA[<h2>本期节目</h2><p>Read the <a href="/notes">notes</a>.</p>]]></content:encoded>
+      </item>
+      <item><guid>2</guid><description>Short description</description>
+        <content:encoded><![CDATA[<p>Full notes</p>]]></content:encoded>
+      </item>
+    </channel></rss>
+    """.utf8)
+    let episodes = try RSSFeedParser.parse(data: data).episodes
+    let first = try #require(episodes.first)
+    let original = try #require(first.link.flatMap { URL(string: $0) })
+    #expect(ShowNotesParser.blocks(from: first.summary, originalURL: original) == [
+        .heading(level: 2, content: [ShowNoteInline("本期节目")]),
+        .paragraph([ShowNoteInline("Read the "), ShowNoteInline("notes", link: URL(string: "https://example.test/notes")),
+                    ShowNoteInline(".")]),
+    ])
+    #expect(episodes.last?.summary == "Short description")
+}
+
 @Test func parseBadDateUsesEnclosureIdentity() throws {
     let fixture = try fixtureDirectory("feed-bad-date")
     let data = try Data(contentsOf: fixture.appendingPathComponent("input.xml"))

@@ -153,9 +153,13 @@ func sleepTimerMinutesModeFiresAndCancelClearsState() async throws {
     let timer = SleepTimer()
     var fired = false
     timer.configure { fired = true }
-    // firesAt is already past → next poll should fire.
+    // Wait for the poll to fire, allowing for MainActor contention during parallel tests.
     timer.setMode(.minutes(1), referenceNow: Date().addingTimeInterval(-120))
-    try await Task.sleep(nanoseconds: 600_000_000)
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: .seconds(3))
+    while !fired && clock.now < deadline {
+        try await clock.sleep(for: .milliseconds(20))
+    }
     #expect(fired)
     #expect(timer.firedBlockingNext)
     #expect(timer.state.mode == .off)

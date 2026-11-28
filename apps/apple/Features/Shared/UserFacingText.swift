@@ -8,9 +8,6 @@ enum UserFacingText {
         if let feed = error as? FeedContractError {
             return feedContract(feed)
         }
-        if let fetch = error as? FeedFetchError {
-            return feedFetch(fetch)
-        }
         if let persistence = error as? PersistenceError {
             return persistenceError(persistence)
         }
@@ -122,21 +119,6 @@ enum UserFacingText {
             return String(localized: "Malformed feed XML.")
         case .unidentifiableEpisode:
             return String(localized: "Episode could not be identified.")
-        }
-    }
-
-    private static func feedFetch(_ error: FeedFetchError) -> String {
-        switch error {
-        case .invalidResponse:
-            return String(localized: "Invalid server response.")
-        case .httpStatus(let code):
-            return String(localized: "Server returned HTTP \(code).")
-        case .responseTooLarge(let bytes):
-            return String(localized: "Response too large (\(bytes) bytes).")
-        case .tooManyRedirects:
-            return String(localized: "Too many redirects.")
-        case .transport(let detail):
-            return String(localized: "Network error: \(detail)")
         }
     }
 

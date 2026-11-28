@@ -147,8 +147,11 @@ private func repositoryRoot(filePath: String = #filePath) throws -> URL {
     _ = try PersistenceStore.open(configuration)
     #expect(FileManager.default.fileExists(atPath: storeURL.path))
 
+    let refreshMetadataURL = FeedRefreshMetadataStore.fileURL(forStore: storeURL)
+    try Data("{}".utf8).write(to: refreshMetadataURL)
     try PersistenceStore.quarantineStoreFiles(at: storeURL)
     #expect(FileManager.default.fileExists(atPath: storeURL.path) == false)
+    #expect(FileManager.default.fileExists(atPath: refreshMetadataURL.path) == false)
 
     let reopened = try PersistenceStore.open(
         PersistenceStoreConfiguration(storeURL: storeURL, inMemory: false)

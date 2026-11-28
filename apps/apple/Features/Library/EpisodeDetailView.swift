@@ -18,6 +18,7 @@ struct EpisodeDetailView: View {
 
                 Text(displayTitle)
                     .font(.system(size: 16, weight: .medium))
+                    .accessibilityHeading(.h1)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -58,80 +59,18 @@ struct EpisodeDetailView: View {
     }
 
     private var episodeLink: URL? {
-        guard let raw = episode.link, let url = URL(string: raw),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https"
-        else { return nil }
-        return url
+        episode.link.flatMap { ShowNotesParser.webURL($0) }
     }
 
     @ViewBuilder
     private var showNotes: some View {
-        let blocks = ShowNotesParser.blocks(from: episode.summary)
+        let blocks = ShowNotesParser.blocks(from: episode.summary, originalURL: episodeLink)
         if blocks.isEmpty {
             Text("No description", comment: "Episode detail empty summary")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                    showNoteBlock(block)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func showNoteBlock(_ block: ShowNoteBlock) -> some View {
-        switch block {
-        case .paragraph(let text):
-            Text(text)
-                .font(.system(size: 14))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        case .orderedList(let items):
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    Text("\(index + 1). \(item)")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .textSelection(.enabled)
-        case .bulletList(let items):
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    Text("• \(item)")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .textSelection(.enabled)
-        case .link(let text, let url):
-            Link(text, destination: url)
-                .font(.system(size: 14))
-                .foregroundStyle(Color.blue)
-        case .image(let url):
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                case .empty:
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                default:
-                    Color.primary.opacity(0.05)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 187)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .accessibilityLabel(String(localized: "Episode image"))
+            ShowNoteBlocks(blocks: blocks)
         }
     }
 
@@ -171,5 +110,132 @@ struct EpisodeDetailView: View {
             return host
         }
         return podcastTitle ?? url.absoluteString
+    }
+}
+
+private struct ShowNoteBlocks: View {
+    let blocks: [ShowNoteBlock]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                content(block)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ block: ShowNoteBlock) -> some View {
+        switch block {
+        case .paragraph(let runs):
+            ShowNoteText(runs: runs, font: .system(size: 14))
+        case .heading(let level, let runs):
+            ShowNoteText(runs: runs, font: .system(size: level <= 2 ? 16 : 14, weight: .semibold))
+                .accessibilityHeading(headingLevel(level))
+        case .quote(let blocks):
+            ShowNoteBlocks(blocks: blocks)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(.quaternary)
+                        .frame(width: 2)
+                        .accessibilityHidden(true)
+                }
+        case .list(let ordered, let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(ordered ? "\(index + 1)." : "•")
+                            .font(.system(size: 14))
+                            .accessibilityHidden(!ordered)
+                        ShowNoteBlocks(blocks: item)
+                    }
+                }
+            }
+        case .image(let url, let alt):
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFit()
+                case .empty:
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                default:
+                    Color.primary.opacity(0.05)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 187)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .accessibilityLabel(alt ?? String(localized: "Episode image"))
+        }
+    }
+
+    private func headingLevel(_ level: Int) -> AccessibilityHeadingLevel {
+        // The episode title is the first-level heading.
+        switch level {
+        case 1: .h2
+        case 2: .h3
+        case 3: .h4
+        case 4: .h5
+        default: .h6
+        }
+    }
+}
+
+private struct ShowNoteText: View {
+    let runs: [ShowNoteInline]
+    let font: Font
+
+    @Environment(\.openURL) private var openURL
+    @FocusState private var isFocused: Bool
+    @State private var selectedLink = 0
+
+    var body: some View {
+        let links = linksInOrder
+        let selected = isFocused && links.indices.contains(selectedLink) ? links[selectedLink] : nil
+        Text(attributedText(highlighting: selected))
+            .font(font)
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .focusable(!links.isEmpty)
+            .focused($isFocused)
+            .onKeyPress(.leftArrow) { moveSelection(by: -1, count: links.count) }
+            .onKeyPress(.rightArrow) { moveSelection(by: 1, count: links.count) }
+            .onKeyPress(.return) {
+                guard let selected else { return .ignored }
+                openURL(selected)
+                return .handled
+            }
+            .accessibilityHint(links.isEmpty ? Text("") : Text("Use the arrow keys to choose a link and Return to open it."))
+    }
+
+    private var linksInOrder: [URL] {
+        var visited: Set<URL> = []
+        return runs.compactMap(\.link).filter { visited.insert($0).inserted }
+    }
+
+    private func moveSelection(by step: Int, count: Int) -> KeyPress.Result {
+        guard isFocused, count > 1 else { return .ignored }
+        selectedLink = (min(selectedLink, count - 1) + step + count) % count
+        return .handled
+    }
+
+    private func attributedText(highlighting selected: URL?) -> AttributedString {
+        var text = AttributedString()
+        for run in runs {
+            var part = AttributedString(run.text)
+            var intent: InlinePresentationIntent = []
+            if run.bold { intent.insert(.stronglyEmphasized) }
+            if run.italic { intent.insert(.emphasized) }
+            part.inlinePresentationIntent = intent
+            if let link = run.link {
+                part.link = link
+                if link == selected { part.backgroundColor = Color.accentColor.opacity(0.2) }
+            }
+            text.append(part)
+        }
+        return text
     }
 }
