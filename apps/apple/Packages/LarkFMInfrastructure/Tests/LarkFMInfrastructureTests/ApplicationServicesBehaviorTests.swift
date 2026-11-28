@@ -9,11 +9,13 @@ struct ApplicationServicesBehaviorTests {
     private func makeServices(
         auth: FakeAuthClient = FakeAuthClient(),
         payload: Data = Data("audio".utf8),
-        fetcher: (any FeedFetching)? = nil
+        fetcher: (any FeedFetching)? = nil,
+        playbackEngine: FakePlaybackEngine? = nil
     ) throws -> (ApplicationServices, FakeAuthClient, DownloadFileStore) {
         let files = try DownloadFileStore.temporaryRoot()
         let services = ApplicationServices(
             configurationFactory: { PersistenceStoreConfiguration(inMemory: true) },
+            playbackEngineFactory: { playbackEngine.map { $0 as any PlaybackEngine } ?? AVPlayerEngine() },
             fetcherFactory: { fetcher ?? URLSessionFeedFetcher() },
             downloadTransportFactory: { ScriptedDownloadTransport(script: .succeed(payload)) },
             fileStoreFactory: { files },
@@ -26,6 +28,66 @@ struct ApplicationServicesBehaviorTests {
             throw NotReady()
         }
         return (services, auth, files)
+    }
+
+    @Test func scopedLibrariesKeepGuestAndAccountsApartAcrossReopen() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LarkFM-Profiles-" + UUID().uuidString, isDirectory: true)
+        let config = SupabaseConfig(url: "https://profiles.example.test", anonKey: "")
+        let services = ApplicationServices(
+            isolatesCloudLibraries: true,
+            configurationFactory: {
+                PersistenceStoreConfiguration(storeURL: root.appendingPathComponent("library.store"))
+            },
+            playbackEngineFactory: { FakePlaybackEngine() },
+            fileStoreFactory: { try DownloadFileStore(rootURL: root.appendingPathComponent("audio")) }
+        )
+        let auth = FakeAuthClient()
+        auth.isConfigured = false
+        let first = AuthSession(userID: "A", email: "a@example.test", accessToken: "a")
+        let second = AuthSession(userID: "B", email: "b@example.test", accessToken: "b")
+        services.openProfile(auth: auth, config: config, session: nil)
+        let guest = try await seedSubscribedEpisode(services, host: "guest-profile.test", guid: "g")
+        let guestAudio = try #require(services.downloadFileStore?.rootURL)
+
+        await services.stopCurrentLibrary()
+        services.openProfile(auth: auth, config: config, session: first)
+        #expect(try await services.subscriptionRepository?.listSubscriptions().isEmpty == true)
+        let episode = try await seedSubscribedEpisode(services, host: "first-profile.test", guid: "a")
+        await services.addToEnd(episode)
+        try await waitUntil(timeout: 2) { (services.downloadCoordinator?.revision ?? 0) >= 2 }
+        let firstAudio = try #require(services.downloadFileStore?.rootURL)
+        #expect(firstAudio != guestAudio)
+        let offline = Data("account A audio".utf8)
+        let filename = DownloadFileNaming.relativePath(feedKey: episode.feedKey, episodeKey: episode.episodeKey)
+        try offline.write(to: firstAudio.appendingPathComponent(filename))
+        let assetStore = try #require(services.store?.makeDownloadRepository())
+        try await assetStore.upsertAsset(DownloadAssetSnapshot(
+            feedKey: episode.feedKey, episodeKey: episode.episodeKey, title: episode.title,
+            enclosureURL: try #require(episode.enclosureURL), relativePath: filename,
+            byteSize: Int64(offline.count), isValid: true
+        ))
+
+        await services.stopCurrentLibrary()
+        services.openProfile(auth: auth, config: config, session: second)
+        #expect(try await services.queueRepository?.listQueue().isEmpty == true)
+        #expect(try await services.subscriptionRepository?.listSubscriptions().isEmpty == true)
+        let secondAudio = try #require(services.downloadFileStore?.rootURL)
+        #expect(secondAudio != firstAudio)
+        #expect(!FileManager.default.fileExists(atPath: secondAudio.appendingPathComponent(filename).path))
+
+        await services.stopCurrentLibrary()
+        services.openProfile(auth: auth, config: config, session: nil)
+        #expect(try await services.subscriptionRepository?.fetchSubscription(feedKey: guest.feedKey) != nil)
+        #expect(try await services.subscriptionRepository?.fetchSubscription(feedKey: episode.feedKey) == nil)
+
+        await services.stopCurrentLibrary()
+        services.openProfile(auth: auth, config: config, session: first)
+        #expect(services.downloadFileStore?.rootURL == firstAudio)
+        let reopenedAudio = try #require(services.downloadFileStore?.rootURL)
+        #expect(try Data(contentsOf: reopenedAudio.appendingPathComponent(filename)) == offline)
+        #expect(try await services.queueRepository?.listQueue().map(\.episodeKey) == [episode.episodeKey])
+        await services.stopCurrentLibrary()
     }
 
     private func seedSubscribedEpisode(
@@ -199,9 +261,10 @@ struct ApplicationServicesBehaviorTests {
         #expect(favs.contains("ep-del-tomb"))
     }
 
-    @Test func playQueuedEpisodeRecordsQueueTombstone() async throws {
+    @Test func completedQueuedEpisodeRecordsQueueTombstone() async throws {
         let auth = FakeAuthClient()
-        let (services, _, _) = try makeServices(auth: auth)
+        let engine = FakePlaybackEngine()
+        let (services, _, _) = try makeServices(auth: auth, playbackEngine: engine)
         services.syncScheduler?.stopPeriodic()
         _ = try await auth.signInEmail(email: "a@b.c", password: "x")
 
@@ -226,14 +289,14 @@ struct ApplicationServicesBehaviorTests {
             durationMs: episode.durationMs
         )
         services.playback?.play(identity)
-        // AVPlayer may hang on network load; tombstone is recorded before load — poll for it.
-        try await waitUntil(timeout: 2) {
-            let pending = (try? await syncStore.pendingTombstones(kind: .queue, userID: "user-1")) ?? []
-            return pending.contains("ep-play-q")
-        }
-        try await waitUntil(timeout: 2) {
-            ((try? await services.queueRepository?.listQueue()) ?? []).isEmpty
-        }
+        await services.playback?.waitForPendingCommands()
+        #expect(try await services.queueRepository?.listQueue().count == 1)
+        #expect(try await syncStore.pendingTombstones(kind: .queue, userID: "user-1").isEmpty)
+
+        engine.emitEnded()
+        await services.playback?.waitForPendingCommands()
+        #expect(try await services.queueRepository?.listQueue().isEmpty == true)
+        #expect(try await syncStore.pendingTombstones(kind: .queue, userID: "user-1") == ["ep-play-q"])
     }
 
     @Test func reconfigureAuthRestartsPeriodicWhenSessionRestored() async throws {

@@ -43,6 +43,41 @@ public actor ArtworkImageLoader {
         }
     }
 
+    func diskUsage() -> (files: Int, bytes: Int64) {
+        let files = artworkFiles()
+        return (files.count, files.reduce(0) { $0 + $1.bytes })
+    }
+
+    func clearDisk() -> (files: Int, bytes: Int64, failures: [String]) {
+        cache.removeAllObjects()
+        var total = 0
+        var bytes: Int64 = 0
+        var failures: [String] = []
+        for file in artworkFiles() {
+            do {
+                try FileManager.default.removeItem(at: file.url)
+                total += 1
+                bytes += file.bytes
+            } catch {
+                failures.append(error.localizedDescription)
+            }
+        }
+        return (total, bytes, failures)
+    }
+
+    private func artworkFiles() -> [(url: URL, bytes: Int64)] {
+        guard let root = diskCache?.rootURL else { return [] }
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]
+        )) ?? []
+        return urls.compactMap { url in
+            guard url.pathExtension == "img",
+                  let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                  values.isRegularFile == true else { return nil }
+            return (url, Int64(values.fileSize ?? 0))
+        }
+    }
+
     private func load(url: URL, maxPixelSize: Int) async throws -> CGImage {
         if let diskCache, let data = diskCache.data(for: url) {
             if let image = try? Self.downsample(data: data, maxPixelSize: maxPixelSize) {

@@ -143,6 +143,14 @@ public protocol SyncStore: Sendable {
 }
 
 public extension SyncStore {
+    func catalogID(for feedKey: FeedKey) async throws -> String? {
+        try await getMeta(userID: "local-catalog", key: feedKey.rawValue)
+    }
+
+    func setCatalogID(_ id: String, for feedKey: FeedKey) async throws {
+        try await setMeta(userID: "local-catalog", key: feedKey.rawValue, value: id)
+    }
+
     func lastPushedSubscriptionIDs(userID: String) async throws -> Set<String> {
         let raw = try await getMeta(userID: userID, key: SyncMetaKey.lastPushedSubscriptions) ?? "[]"
         return Set(SyncCloudCodec.decodeJSONArray(raw))

@@ -22,7 +22,10 @@ public actor SubscriptionStore: SubscriptionRepository {
     }
 
     public func resolveFeedKey(for url: URL) async throws -> FeedKey {
-        let normalized = try FeedURLNormalizer.normalize(url.absoluteString)
+        try resolveFeedKeyForNormalizedURL(FeedURLNormalizer.normalize(url.absoluteString))
+    }
+
+    private func resolveFeedKeyForNormalizedURL(_ normalized: URL) throws -> FeedKey {
         if let alias = try fetchAlias(aliasURL: normalized.absoluteString) {
             return FeedKey(rawValue: alias.feedKey)
         }
@@ -33,11 +36,23 @@ public actor SubscriptionStore: SubscriptionRepository {
         feedURL: URL,
         parsed: ParsedFeed
     ) async throws -> SubscriptionSnapshot {
+        try await confirmSubscribeWithResult(feedURL: feedURL, parsed: parsed).subscription
+    }
+
+    public func confirmSubscribeWithResult(
+        feedURL: URL,
+        parsed: ParsedFeed,
+        aliasURL: URL? = nil
+    ) async throws -> (subscription: SubscriptionSnapshot, isNew: Bool) {
         let normalized = try FeedURLNormalizer.normalize(feedURL.absoluteString)
-        let feedKey = try await resolveFeedKey(for: normalized)
-        let key = feedKey.rawValue
+        let alias = try aliasURL.map { try FeedURLNormalizer.normalize($0.absoluteString) }
+        let aliasedKey = try alias.flatMap { try fetchAlias(aliasURL: $0.absoluteString)?.feedKey }
+        let key = try aliasedKey ?? resolveFeedKeyForNormalizedURL(normalized).rawValue
+        let feedKey = FeedKey(rawValue: key)
+        let previous = try fetchSubscriptionRecord(feedKey: key)
 
         try ensureAlias(aliasURL: normalized.absoluteString, feedKey: key)
+        if let alias { try ensureAlias(aliasURL: alias.absoluteString, feedKey: key) }
 
         let feed: FeedRecord
         if let existing = try fetchFeed(feedKey: key) {
@@ -60,7 +75,7 @@ public actor SubscriptionStore: SubscriptionRepository {
             modelContext.insert(feed)
         }
 
-        if let subscription = try fetchSubscriptionRecord(feedKey: key) {
+        if let subscription = previous {
             subscription.statusRaw = SubscriptionStatus.active.rawValue
             subscription.feed = feed
         } else {
@@ -80,7 +95,7 @@ public actor SubscriptionStore: SubscriptionRepository {
         guard let snapshot = try makeSubscriptionSnapshot(feedKey: feedKey) else {
             throw PersistenceError.notFound
         }
-        return snapshot
+        return (snapshot, previous == nil)
     }
 
     public func upsertCatalogFeed(
@@ -250,6 +265,21 @@ public actor SubscriptionStore: SubscriptionRepository {
         return snapshot
     }
 
+    public func activateCloudSubscription(feedKey: FeedKey, subscribedAt: Date) async throws {
+        let key = feedKey.rawValue
+        if let existing = try fetchSubscriptionRecord(feedKey: key) {
+            guard existing.statusRaw != SubscriptionStatus.active.rawValue else { return }
+            existing.statusRaw = SubscriptionStatus.active.rawValue
+        } else {
+            guard let feed = try fetchFeed(feedKey: key) else { return }
+            modelContext.insert(SubscriptionRecord(
+                feedKey: key, statusRaw: SubscriptionStatus.active.rawValue,
+                subscribedAt: subscribedAt, autoDownloadEnabled: false, feed: feed
+            ))
+        }
+        try saveOrRollback()
+    }
+
     public func deletePodcast(feedKey: FeedKey) async throws -> DeletePodcastResult {
         let key = feedKey.rawValue
         var removedEpisodes = 0
@@ -354,42 +384,96 @@ public actor SubscriptionStore: SubscriptionRepository {
         return snapshot
     }
 
+    public func episode(feedKey: FeedKey, episodeKey: EpisodeKey) throws -> EpisodeSnapshot? {
+        try fetchEpisode(compositeKey: "\(feedKey.rawValue)|\(episodeKey.rawValue)")
+            .map(makeEpisodeSnapshot(from:))
+    }
+
+    public func completedEpisodeIDs(in ids: [String]) throws -> Set<String> {
+        guard !ids.isEmpty else { return [] }
+        let descriptor = FetchDescriptor<EpisodeStateRecord>(
+            predicate: #Predicate { $0.isCompleted && ids.contains($0.compositeKey) }
+        )
+        return Set(try modelContext.fetch(descriptor).map(\.compositeKey))
+    }
+
+    public func unplayedEpisodes(excluding excluded: Set<String>, limit: Int, offset: Int = 0) throws -> [EpisodeSnapshot] {
+        guard limit > 0 else { return [] }
+        let activeStatus = SubscriptionStatus.active.rawValue
+        let activeKeys = try modelContext.fetch(FetchDescriptor<SubscriptionRecord>(
+            predicate: #Predicate { $0.statusRaw == activeStatus }
+        )).map(\.feedKey)
+        guard !activeKeys.isEmpty else { return [] }
+
+        var descriptor = FetchDescriptor<EpisodeRecord>(
+            predicate: #Predicate { activeKeys.contains($0.feedKey) },
+            sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
+        )
+        let pageSize = 128
+        descriptor.fetchLimit = pageSize
+        var skipped = 0
+        var result: [EpisodeSnapshot] = []
+        while result.count < limit {
+            let page = try modelContext.fetch(descriptor)
+            let completed = try completedEpisodeIDs(in: page.map(\.compositeKey))
+            for record in page where !excluded.contains(record.compositeKey) && !completed.contains(record.compositeKey) {
+                if skipped < offset {
+                    skipped += 1
+                } else {
+                    result.append(makeEpisodeSnapshot(from: record))
+                    if result.count == limit { return result }
+                }
+            }
+            if page.count < pageSize { break }
+            descriptor.fetchOffset = (descriptor.fetchOffset ?? 0) + page.count
+        }
+        return result
+    }
+
     public func searchTitles(query: String, limit: Int) async throws -> [SearchHit] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
+        guard !trimmed.isEmpty, limit > 0 else { return [] }
+
+        func matches(_ title: String, _ summary: String?) -> Bool {
+            SearchMatching.matches(title: title, query: trimmed) ||
+                SearchMatching.matches(title: PlainTextHTML.strip(summary ?? ""), query: trimmed)
+        }
 
         var hits: [SearchHit] = []
-        let feeds = try modelContext.fetch(FetchDescriptor<FeedRecord>())
-        for feed in feeds where SearchMatching.matches(title: feed.title, query: trimmed) {
-            hits.append(
-                SearchHit(
-                    kind: .podcast,
-                    feedKey: FeedKey(rawValue: feed.feedKey),
-                    title: feed.title,
-                    subtitle: feed.author
-                )
-            )
+        let activeStatus = SubscriptionStatus.active.rawValue
+        let subscriptions = try modelContext.fetch(FetchDescriptor<SubscriptionRecord>(
+            predicate: #Predicate { $0.statusRaw == activeStatus },
+            sortBy: [SortDescriptor(\.feedKey)]
+        ))
+        for subscription in subscriptions {
+            guard let feed = subscription.feed, matches(feed.title, feed.summary) else { continue }
+            hits.append(SearchHit(
+                kind: .podcast, feedKey: FeedKey(rawValue: feed.feedKey),
+                title: feed.title, subtitle: feed.author
+            ))
             if hits.count >= limit { return hits }
         }
 
-        let episodes = try modelContext.fetch(
-            FetchDescriptor<EpisodeRecord>(sortBy: [SortDescriptor(\.pubDate, order: .reverse)])
+        var descriptor = FetchDescriptor<EpisodeRecord>(
+            sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
         )
-        for episode in episodes where SearchMatching.matches(title: episode.title, query: trimmed) {
-            let source = EpisodeIdentitySource(rawValue: episode.identitySourceRaw) ?? .guid
-            hits.append(
-                SearchHit(
-                    kind: .episode,
-                    feedKey: FeedKey(rawValue: episode.feedKey),
-                    episodeKey: EpisodeKey(rawValue: episode.episodeKey, source: source),
-                    title: episode.title,
-                    subtitle: nil,
-                    enclosureURL: episode.enclosureURL,
-                    durationMs: episode.durationMs
-                )
-            )
-            if hits.count >= limit { return hits }
+        let pageSize = 128
+        descriptor.fetchLimit = pageSize
+        while hits.count < limit {
+            let page = try modelContext.fetch(descriptor)
+            for episode in page where matches(episode.title, episode.summary) {
+                let snapshot = makeEpisodeSnapshot(from: episode)
+                hits.append(SearchHit(
+                    kind: .episode, feedKey: snapshot.feedKey, episodeKey: snapshot.episodeKey,
+                    title: snapshot.title, enclosureURL: snapshot.enclosureURL, durationMs: snapshot.durationMs
+                ))
+                if hits.count >= limit { return hits }
+            }
+            if page.count < pageSize { break }
+            descriptor.fetchOffset = (descriptor.fetchOffset ?? 0) + page.count
+            try Task.checkCancellation()
         }
+
         return hits
     }
 

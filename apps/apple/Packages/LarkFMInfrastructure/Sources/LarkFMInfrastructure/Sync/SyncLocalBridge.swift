@@ -85,12 +85,10 @@ public actor SyncLocalBridge: SyncLocalActions {
             if pendingSubscriptionDeletes.contains(podcastID) { continue }
             do {
                 guard let map = try await syncStore.fetchPodcastMap(cloudID: podcastID) else { continue }
-                if let existing = try await subscriptions.fetchSubscription(feedKey: map.feedKey) {
-                    if existing.status == .cancelled {
-                        _ = try await subscriptions.resubscribe(feedKey: map.feedKey)
-                    }
-                }
-                // Cloud-only subscriptions without local feed cannot be activated until catalog exists.
+                try await subscriptions.activateCloudSubscription(
+                    feedKey: map.feedKey,
+                    subscribedAt: SyncCloudCodec.parseDate(row[SyncCloudCodec.subscribedAt]) ?? Date()
+                )
             } catch {
                 failures += 1
             }
@@ -285,7 +283,8 @@ public actor SyncLocalBridge: SyncLocalActions {
         for sub in subs {
             guard let feed = sub.feed else { continue }
             let map = try await syncStore.fetchPodcastMap(feedKey: sub.feedKey)
-            let itunesID = map?.itunesID ?? SyncConflictPolicy.syntheticItunesID(for: sub.feedKey)
+            let catalogID = try await syncStore.catalogID(for: sub.feedKey)
+            let itunesID = map?.itunesID ?? catalogID ?? SyncConflictPolicy.syntheticItunesID(for: sub.feedKey)
             guard SyncConflictPolicy.changedSince(
                 cloudID: map?.cloudPodcastID,
                 updatedAt: feed.updatedAt,
@@ -320,7 +319,7 @@ public actor SyncLocalBridge: SyncLocalActions {
             } else if let rss = SyncCloudCodec.firstRSSURL(from: row),
                       let normalized = try? FeedURLNormalizer.normalize(rss)
             {
-                feedKey = FeedKey.fromNormalizedURL(normalized)
+                feedKey = try await subscriptions.resolveFeedKey(for: normalized)
             } else if let existing = try await syncStore.fetchPodcastMap(itunesID: itunesID) {
                 feedKey = existing.feedKey
             } else {
@@ -601,7 +600,7 @@ public actor SyncLocalBridge: SyncLocalActions {
         {
             feedKey = FeedKey.fromNormalizedURL(normalized)
         }
-        guard let feedKey else { return }
+        guard var feedKey else { return }
 
         let contentUpdated =
             SyncCloudCodec.parseDate(row[SyncCloudCodec.lastUpdated])
@@ -609,7 +608,7 @@ public actor SyncLocalBridge: SyncLocalActions {
             ?? Date()
 
         if let rss = SyncCloudCodec.firstRSSURL(from: row), let url = URL(string: rss) {
-            _ = try await subscriptions.upsertCatalogFeed(
+            feedKey = try await subscriptions.upsertCatalogFeed(
                 feedURL: url,
                 title: row[SyncCloudCodec.title] ?? "Podcast",
                 author: row[SyncCloudCodec.author],

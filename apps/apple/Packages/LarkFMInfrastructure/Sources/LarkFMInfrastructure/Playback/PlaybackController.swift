@@ -17,26 +17,38 @@ public final class PlaybackController {
         didSet { PlaybackSettings.setContinuousPlay(continuousPlay) }
     }
 
-    public let sleepTimer = SleepTimer()
+    public let sleepTimer: SleepTimer
+    public private(set) var volume = PlaybackSettings.volume()
 
     private let engine: any PlaybackEngine
     private let stateRepository: any EpisodeStateRepository
     private var queueRepository: (any QueueRepository)?
     private var historyRepository: (any ListeningHistoryRepository)?
     private var lastPersistedAt: Date?
+    private var explicitPlayRevision = 0
     private var commandTail: Task<Void, Never>?
     private var onNowPlayingChange: (@MainActor () -> Void)?
     private var onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)?
     private var onQueueItemRemoved: (@MainActor (FeedKey, EpisodeKey) async -> Void)?
     private var localFileURLLookup: (@MainActor (FeedKey, EpisodeKey) async -> URL?)?
 
-    public init(engine: any PlaybackEngine, stateRepository: any EpisodeStateRepository) {
+    private var nextUnplayed: (@MainActor (Set<String>) async throws -> EpisodePlaybackIdentity?)?
+
+    public init(
+        engine: any PlaybackEngine,
+        stateRepository: any EpisodeStateRepository,
+        sleepTimerDefaults: UserDefaults? = nil
+    ) {
         self.engine = engine
         self.stateRepository = stateRepository
+        sleepTimer = SleepTimer(defaults: sleepTimerDefaults)
+        engine.setVolume(Float(volume))
         wireEngine()
         sleepTimer.configure { [weak self] in
-            self?.pause()
+            guard let self, self.status == .playing || self.status == .loading else { return }
+            self.pause()
         }
+        sleepTimer.restore()
     }
 
     public func attach(
@@ -45,7 +57,8 @@ public final class PlaybackController {
         onNowPlayingChange: (@MainActor () -> Void)? = nil,
         onEpisodeCompleted: (@MainActor (EpisodePlaybackIdentity) -> Void)? = nil,
         onQueueItemRemoved: (@MainActor (FeedKey, EpisodeKey) async -> Void)? = nil,
-        localFileURL: (@MainActor (FeedKey, EpisodeKey) async -> URL?)? = nil
+        localFileURL: (@MainActor (FeedKey, EpisodeKey) async -> URL?)? = nil,
+        nextUnplayed: (@MainActor (Set<String>) async throws -> EpisodePlaybackIdentity?)? = nil
     ) {
         queueRepository = queue
         historyRepository = history
@@ -53,9 +66,12 @@ public final class PlaybackController {
         self.onEpisodeCompleted = onEpisodeCompleted
         self.onQueueItemRemoved = onQueueItemRemoved
         self.localFileURLLookup = localFileURL
+        self.nextUnplayed = nextUnplayed
     }
 
     public func play(_ identity: EpisodePlaybackIdentity) {
+        explicitPlayRevision += 1
+        sleepTimer.clearFiredFlag()
         enqueue { [weak self] in
             await self?.performPlay(identity, forceRestartIfCompleted: true)
         }
@@ -68,26 +84,42 @@ public final class PlaybackController {
     }
 
     public func resume() {
+        sleepTimer.clearFiredFlag()
+        if status == .ended, let current {
+            play(current)
+            return
+        }
         enqueue { [weak self] in
             await self?.performResume()
         }
     }
 
     public func seek(toMs positionMs: Int) {
+        seek(toMs: positionMs, checksCompletion: true)
+    }
+
+    private func seek(toMs positionMs: Int, checksCompletion: Bool) {
         enqueue { [weak self] in
-            await self?.performSeek(toMs: positionMs)
+            await self?.performSeek(toMs: positionMs, checksCompletion: checksCompletion)
         }
     }
 
     public func skipBackward() {
         let delta = PlaybackSettings.skipBackSeconds() * 1000
-        seek(toMs: max(0, positionMs - delta))
+        seek(toMs: max(0, positionMs - delta), checksCompletion: false)
     }
 
     public func skipForward() {
         let delta = PlaybackSettings.skipForwardSeconds() * 1000
         let cap = durationMs ?? (positionMs + delta)
-        seek(toMs: min(cap, positionMs + delta))
+        seek(toMs: min(cap, positionMs + delta), checksCompletion: false)
+    }
+
+    public func setVolume(_ value: Double) {
+        guard value.isFinite else { return }
+        volume = min(max(value, 0), 1)
+        engine.setVolume(Float(volume))
+        PlaybackSettings.setVolume(volume)
     }
 
     public func setRate(_ newRate: Double) {
@@ -150,10 +182,10 @@ public final class PlaybackController {
         await waitForPendingCommands()
     }
 
-    public func stopAndClear() {
+    public func stopAndClear(checksCompletion: Bool = true) {
         enqueue { [weak self] in
             guard let self else { return }
-            await self.flushProgress(force: true)
+            await self.persistAfterUserAction(checksCompletion: checksCompletion)
             self.engine.stop()
             self.current = nil
             self.sessionID = nil
@@ -206,36 +238,58 @@ public final class PlaybackController {
     }
 
     private func handleNaturalEnd(session: PlaybackSessionID) async {
-        guard sessionID == session else { return }
+        guard sessionID == session, status != .ended else { return }
+        let playRevision = explicitPlayRevision
         status = .ended
         isCompletedOverride = true
         await flushProgress(force: true, markCompleted: true)
-        if let current {
-            onEpisodeCompleted?(current)
-        }
+        guard let ended = current else { return }
 
-        let sleepBlocked = sleepTimer.handleEpisodeEnded() || sleepTimer.firedBlockingNext
-        if sleepBlocked {
-            sleepTimer.clearFiredFlag()
+        let queued = (try? await queueRepository?.listQueue()) ?? []
+        if queued.contains(where: { $0.compositeKey == ended.compositeKey }),
+           let queueRepository {
+            do {
+                try await queueRepository.remove(feedKey: ended.feedKey, episodeKey: ended.episodeKey)
+                await onQueueItemRemoved?(ended.feedKey, ended.episodeKey)
+            } catch {
+                publishNowPlaying()
+                return
+            }
+        }
+        engine.stop()
+        onEpisodeCompleted?(ended)
+
+        let sleepBlocked = sleepTimer.handleEpisodeEnded() || sleepTimer.hasBlockedAdvance()
+        guard continuousPlay, !sleepBlocked else {
             publishNowPlaying()
             return
         }
 
-        guard continuousPlay, let queueRepository else {
-            publishNowPlaying()
-            return
+        let upcoming = queued.filter { $0.compositeKey != ended.compositeKey }
+        let fallbackExclusions = Set(upcoming.map(\.compositeKey)).union([ended.compositeKey])
+        var next: EpisodePlaybackIdentity?
+        for item in upcoming {
+            let local = await localFileURLLookup?(item.feedKey, item.episodeKey)
+            let remote = item.playbackIdentity?.enclosureURL
+            guard let url = remote ?? local else { continue }
+            next = EpisodePlaybackIdentity(
+                feedKey: item.feedKey, episodeKey: item.episodeKey, title: item.title,
+                enclosureURL: url, durationMs: item.durationMs, localFileURL: local
+            )
+            break
         }
-        if let next = try? await queueRepository.dequeueFront(),
-           let identity = next.playbackIdentity {
-            await onQueueItemRemoved?(next.feedKey, next.episodeKey)
-            await performPlay(identity, forceRestartIfCompleted: true)
+        if next == nil {
+            next = try? await nextUnplayed?(fallbackExclusions)
+        }
+        if let next, explicitPlayRevision == playRevision, !sleepTimer.hasBlockedAdvance() {
+            await performPlay(next, forceRestartIfCompleted: true)
         } else {
             publishNowPlaying()
         }
     }
 
     private func performPlay(_ identity: EpisodePlaybackIdentity, forceRestartIfCompleted: Bool) async {
-        await flushProgress(force: true)
+        if status != .ended { await flushProgress(force: true) }
 
         let session = PlaybackSessionID()
         sessionID = session
@@ -247,16 +301,14 @@ public final class PlaybackController {
         isCompletedOverride = nil
         engine.setRate(Float(rate))
 
-        // Playing a queued item removes it if still present; notify for sync tombstone.
-        let wasQueued = ((try? await queueRepository?.listQueue()) ?? [])
-            .contains { $0.feedKey == identity.feedKey && $0.episodeKey == identity.episodeKey }
-        try? await queueRepository?.remove(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
-        if wasQueued {
-            await onQueueItemRemoved?(identity.feedKey, identity.episodeKey)
-        }
-
         do {
-            try await engine.load(url: identity.playbackURL, sessionID: session)
+            let local = await localFileURLLookup?(identity.feedKey, identity.episodeKey) ?? identity.localFileURL
+            do {
+                try await engine.load(url: local ?? identity.enclosureURL, sessionID: session)
+            } catch {
+                guard local != nil, !identity.enclosureURL.isFileURL else { throw error }
+                try await engine.load(url: identity.enclosureURL, sessionID: session)
+            }
             guard sessionID == session else { return }
 
             let saved = try? await stateRepository.fetchState(
@@ -304,8 +356,18 @@ public final class PlaybackController {
         publishNowPlaying()
     }
 
-    private func performSeek(toMs target: Int) async {
+    private func performSeek(toMs target: Int, checksCompletion: Bool) async {
         guard let session = sessionID else { return }
+        if engine.boundSessionID == nil, let current {
+            let local = await localFileURLLookup?(current.feedKey, current.episodeKey)
+            do {
+                try await engine.load(url: local ?? current.enclosureURL, sessionID: session)
+            } catch {
+                status = .failed(message: String(describing: error))
+                publishNowPlaying()
+                return
+            }
+        }
         let wasPlaying: Bool = {
             if case .playing = status { return true }
             return false
@@ -321,8 +383,20 @@ public final class PlaybackController {
             engine.pause()
             status = .paused
         }
-        await flushProgress(force: true)
+        await persistAfterUserAction(checksCompletion: checksCompletion)
         publishNowPlaying()
+    }
+
+    private func persistAfterUserAction(checksCompletion: Bool) async {
+        if status == .ended { return }
+        let reachedEnd = checksCompletion && isCompletedOverride != true
+            && PlaybackProgressPolicy.isFinished(
+                positionMs: engine.currentPositionMs(),
+                durationMs: engine.currentDurationMs() ?? durationMs
+            )
+        if reachedEnd { isCompletedOverride = true }
+        await flushProgress(force: true, markCompleted: reachedEnd)
+        if reachedEnd, let current { onEpisodeCompleted?(current) }
     }
 
     private func performMarkCompleted() async {
@@ -408,7 +482,7 @@ public final class PlaybackController {
         if !force, !PlaybackProgressPolicy.shouldThrottlePersist(now: now, lastPersistedAt: lastPersistedAt) {
             return
         }
-        let position = force ? engine.currentPositionMs() : positionMs
+        let position = force && engine.boundSessionID != nil ? engine.currentPositionMs() : positionMs
         let duration = engine.currentDurationMs() ?? durationMs ?? current.durationMs
 
         var completed = markCompleted

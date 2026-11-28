@@ -16,7 +16,11 @@ public final class DownloadCoordinator {
     private let files: DownloadFileStore
     private let transport: any DownloadTransporting
     private var inFlight: [String: Task<Void, Never>] = [:]
+    private var transferIDs: [String: UUID] = [:]
     private var pauseRequested: Set<String> = []
+    private var cancelling: Set<String> = []
+    private var stoppingFeeds: Set<FeedKey> = []
+    private var isSuspended = false
 
     public init(
         store: DownloadStore,
@@ -107,6 +111,7 @@ public final class DownloadCoordinator {
         title: String,
         enclosureURL: String
     ) async -> Bool {
+        guard !isSuspended, !stoppingFeeds.contains(feedKey) else { return false }
         if let asset = try? await store.fetchAsset(feedKey: feedKey, episodeKey: episodeKey),
            asset.isValid,
            let path = asset.relativePath,
@@ -178,12 +183,41 @@ public final class DownloadCoordinator {
     }
 
     public func cancel(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        try? await cancelJob(feedKey: feedKey, episodeKey: episodeKey)
+    }
+
+    func discardJobs(for feedKey: FeedKey) async throws {
+        stoppingFeeds.insert(feedKey)
+        defer { stoppingFeeds.remove(feedKey) }
+        for job in try await store.listJobs() where job.feedKey == feedKey {
+            try await cancelJob(feedKey: feedKey, episodeKey: job.episodeKey)
+        }
+    }
+
+    func suspend() async {
+        isSuspended = true
+        let active = inFlight
+        for (key, task) in active {
+            pauseRequested.insert(key)
+            task.cancel()
+        }
+        for task in active.values { await task.value }
+    }
+
+    private func cancelJob(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
         let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        guard cancelling.insert(key).inserted else { return }
+        defer {
+            cancelling.remove(key)
+            pumpQueue()
+        }
         pauseRequested.remove(key)
-        inFlight[key]?.cancel()
-        inFlight[key] = nil
-        files.removeTemporary(feedKey: feedKey, episodeKey: episodeKey)
-        try? await store.deleteJob(feedKey: feedKey, episodeKey: episodeKey)
+        let task = inFlight[key]
+        task?.cancel()
+        await task?.value
+        let partial = files.temporaryURL(feedKey: feedKey, episodeKey: episodeKey).lastPathComponent
+        try files.removeRelativePath(partial)
+        try await store.deleteJob(feedKey: feedKey, episodeKey: episodeKey)
         await reloadSnapshots()
         pumpQueue()
     }
@@ -223,21 +257,19 @@ public final class DownloadCoordinator {
         newlyInserted: [EpisodeSnapshot]
     ) async {
         guard subscription.autoDownloadEnabled else { return }
-        let eligible = newlyInserted
-            .filter { $0.pubDate != nil }
-            .filter { $0.enclosureURL != nil && !($0.enclosureURL?.isEmpty ?? true) }
-            .sorted { ($0.pubDate ?? .distantPast) > ($1.pubDate ?? .distantPast) }
-            .prefix(subscription.autoDownloadLimit.rawValue)
-        _ = await enqueueBatch(Array(eligible))
+        _ = await enqueueBatch(subscription.autoDownloadLimit.eligibleEpisodes(newlyInserted))
     }
 
     // MARK: - Private
 
     private func pumpQueue() {
+        guard !isSuspended else { return }
         let activeCount = inFlight.count
         let slots = Self.maxConcurrent - activeCount
         guard slots > 0 else { return }
-        let pending = jobs.filter { $0.status == .pending }.prefix(slots)
+        let pending = jobs.filter {
+            $0.status == .pending && !stoppingFeeds.contains($0.feedKey) && !cancelling.contains($0.compositeKey)
+        }.prefix(slots)
         for job in pending {
             start(job)
         }
@@ -246,17 +278,20 @@ public final class DownloadCoordinator {
     private func start(_ job: DownloadJobSnapshot) {
         let key = job.compositeKey
         guard inFlight[key] == nil else { return }
+        let transferID = UUID()
+        transferIDs[key] = transferID
         let task = Task { @MainActor in
             defer {
+                self.transferIDs[key] = nil
                 self.inFlight[key] = nil
                 self.pumpQueue()
             }
-            await self.run(job)
+            await self.run(job, transferID: transferID)
         }
         inFlight[key] = task
     }
 
-    private func run(_ job: DownloadJobSnapshot) async {
+    private func run(_ job: DownloadJobSnapshot, transferID: UUID) async {
         let key = job.compositeKey
         guard let url = URL(string: job.enclosureURL) else {
             try? await store.upsertJob(
@@ -296,7 +331,8 @@ public final class DownloadCoordinator {
                 resumeData: resumeData
             ) { [weak self] progress in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.transferIDs[key] == transferID,
+                          self.inFlight[key]?.isCancelled == false else { return }
                     try? await self.store.upsertJob(
                         DownloadJobSnapshot(
                             feedKey: job.feedKey,
@@ -311,8 +347,9 @@ public final class DownloadCoordinator {
                 }
             }
 
-            if pauseRequested.contains(key) || Task.isCancelled {
-                pauseRequested.remove(key)
+            transferIDs[key] = nil
+            if Task.isCancelled && !pauseRequested.contains(key) { return }
+            if pauseRequested.remove(key) != nil {
                 try? await store.upsertJob(
                     DownloadJobSnapshot(
                         feedKey: job.feedKey,
@@ -378,6 +415,7 @@ public final class DownloadCoordinator {
             }
             await reloadSnapshots()
         } catch DownloadTransportError.resumeInvalid {
+            guard !cancelling.contains(key), !Task.isCancelled else { return }
             lastErrorMessage = "Resume data expired; retrying from scratch."
             files.removeTemporary(feedKey: job.feedKey, episodeKey: job.episodeKey)
             try? await store.upsertJob(
@@ -437,7 +475,7 @@ public final class DownloadCoordinator {
         }
     }
 
-    private func reloadSnapshots() async {
+    func reloadSnapshots() async {
         jobs = (try? await store.listJobs()) ?? []
         assets = (try? await store.listAssets()) ?? []
         revision &+= 1

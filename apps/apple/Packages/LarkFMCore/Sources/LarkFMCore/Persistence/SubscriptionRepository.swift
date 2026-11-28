@@ -49,6 +49,7 @@ public protocol SubscriptionRepository: Sendable {
 
     func cancelSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot
     func resubscribe(feedKey: FeedKey) async throws -> SubscriptionSnapshot
+    func activateCloudSubscription(feedKey: FeedKey, subscribedAt: Date) async throws
     func deletePodcast(feedKey: FeedKey) async throws -> DeletePodcastResult
 
     func fetchSubscription(feedKey: FeedKey) async throws -> SubscriptionSnapshot?
@@ -67,6 +68,12 @@ public protocol SubscriptionRepository: Sendable {
 }
 
 public extension SubscriptionRepository {
+    func activateCloudSubscription(feedKey: FeedKey, subscribedAt: Date) async throws {
+        if try await fetchSubscription(feedKey: feedKey) != nil {
+            _ = try await resubscribe(feedKey: feedKey)
+        }
+    }
+
     func listSubscriptions() async throws -> [SubscriptionSnapshot] {
         try await listSubscriptions(includingCancelled: false)
     }
@@ -74,6 +81,7 @@ public extension SubscriptionRepository {
 
 public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {
     public var id: String { episodeKey.rawValue }
+    public var compositeKey: String { "\(feedKey.rawValue)|\(episodeKey.rawValue)" }
 
     public let feedKey: FeedKey
     public let episodeKey: EpisodeKey

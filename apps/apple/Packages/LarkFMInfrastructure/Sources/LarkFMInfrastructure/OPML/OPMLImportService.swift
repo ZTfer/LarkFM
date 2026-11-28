@@ -68,7 +68,10 @@ public final class OPMLImportService {
         return items
     }
 
-    public func importSelected(_ items: [OPMLImportPlanItem]) async -> OPMLImportReport {
+    public func importSelected(
+        _ items: [OPMLImportPlanItem],
+        confirm: (@MainActor (FeedPreview) async throws -> Void)? = nil
+    ) async -> OPMLImportReport {
         var subscribed = 0
         var skipped = 0
         var failed = 0
@@ -85,11 +88,16 @@ public final class OPMLImportService {
             for item in slice {
                 do {
                     let preview = try await previewService.preview(rawURL: item.xmlURL)
-                    _ = try await repository.confirmSubscribe(
-                        feedURL: preview.feedURL,
-                        parsed: preview.parsed
-                    )
-                    subscribed += 1
+                    if preview.alreadySubscribed {
+                        skipped += 1
+                    } else {
+                        if let confirm {
+                            try await confirm(preview)
+                        } else {
+                            _ = try await repository.confirmSubscribe(feedURL: preview.feedURL, parsed: preview.parsed)
+                        }
+                        subscribed += 1
+                    }
                 } catch {
                     failed += 1
                     failures.append("\(item.title): \(error)")

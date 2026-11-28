@@ -22,6 +22,12 @@ final class LibraryModel {
     var activeSubscriptions: [SubscriptionSnapshot] = []
     var cancelledSubscriptions: [SubscriptionSnapshot] = []
     var queue: [QueueEntrySnapshot] = []
+    var unplayed: [EpisodeSnapshot] = []
+    var hasMoreUnplayed = false
+    private(set) var isLoadingUnplayed = false
+    private var unplayedGeneration = 0
+    var completedIDs: Set<String> = []
+    var showsAllHistory = false
     var favorites: [FavoriteSnapshot] = []
     var history: [ListeningHistorySnapshot] = []
     var selection: LibrarySidebarSelection? = .queue
@@ -32,6 +38,7 @@ final class LibraryModel {
     var isLoadingMoreEpisodes = false
     var errorMessage: String?
     var deleteConfirmFeedKey: FeedKey?
+    var deleteError: String?
 
     private let services: ApplicationServices
 
@@ -59,6 +66,8 @@ final class LibraryModel {
         guard let repository = services.subscriptionRepository else {
             activeSubscriptions = []
             cancelledSubscriptions = []
+            unplayed = []
+            completedIDs = []
             episodes = []
             episodeCatalog = [:]
             hasMoreEpisodes = false
@@ -71,6 +80,9 @@ final class LibraryModel {
             queue = (try? await services.queueRepository?.listQueue()) ?? []
             favorites = (try? await services.favoriteRepository?.listFavorites()) ?? []
             history = (try? await services.historyRepository?.listHistory(limit: 100)) ?? []
+            completedIDs = (try? await services.completedEpisodeIDs(in: history.map(\.id))) ?? []
+            await loadUnplayed(reset: true)
+            guard !Task.isCancelled else { return }
             episodeCatalog = [:]
             let catalogKeys = Set(
                 queue.map(\.feedKey) + favorites.map(\.feedKey) + history.map(\.feedKey)
@@ -123,13 +135,31 @@ final class LibraryModel {
         }
     }
 
-    func cancelSelected() async {
-        guard let key = selectedFeedKey else { return }
+    func loadUnplayed(reset: Bool) async {
+        guard reset || !isLoadingUnplayed else { return }
+        unplayedGeneration += 1
+        let generation = unplayedGeneration
+        isLoadingUnplayed = true
+        defer {
+            if unplayedGeneration == generation { isLoadingUnplayed = false }
+        }
+        let offset = reset ? 0 : unplayed.count
         do {
-            try await services.cancelSubscription(feedKey: key)
-            await reload()
+            let page = try await services.unplayedEpisodes(
+                excluding: Set(queue.map(\.id)), limit: Self.pageSize, offset: offset
+            )
+            guard unplayedGeneration == generation, !Task.isCancelled else { return }
+            if reset {
+                unplayed = page
+            } else {
+                let existing = Set(unplayed.map(\.compositeKey))
+                unplayed.append(contentsOf: page.filter { !existing.contains($0.compositeKey) })
+            }
+            hasMoreUnplayed = page.count == Self.pageSize
         } catch {
-            errorMessage = UserFacingText.error(error)
+            if unplayedGeneration == generation {
+                errorMessage = UserFacingText.error(error)
+            }
         }
     }
 
@@ -147,19 +177,18 @@ final class LibraryModel {
         deleteConfirmFeedKey = selectedFeedKey
     }
 
-    func performDelete() async {
-        guard let key = deleteConfirmFeedKey else { return }
+    func performDelete(feedKey key: FeedKey) async {
         deleteConfirmFeedKey = nil
         do {
             let result = try await services.deletePodcast(feedKey: key)
             if let incomplete = result.incompleteMessage {
-                errorMessage = UserFacingText.message(incomplete)
-            } else {
-                selection = nil
+                deleteError = UserFacingText.message(incomplete)
+            } else if selectedFeedKey == key {
+                selection = .library
             }
             await reload()
         } catch {
-            errorMessage = UserFacingText.error(error)
+            deleteError = UserFacingText.error(error)
         }
     }
 
@@ -189,6 +218,9 @@ final class LibraryModel {
             episodes.append(contentsOf: appended)
         }
         remember(page)
+        completedIDs.formUnion((try? await services.completedEpisodeIDs(
+            in: page.map(\.compositeKey)
+        )) ?? [])
         hasMoreEpisodes = page.count == Self.pageSize
     }
 

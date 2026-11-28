@@ -314,7 +314,7 @@ func persistForTerminationAwaitsFlushBeforeReturning() async throws {
 }
 
 @Test @MainActor
-func continuousPlayDequeueNotifiesQueueRemoval() async throws {
+func queuedNaturalEndNotifiesQueueRemoval() async throws {
     let engine = FakePlaybackEngine()
     let repo = InMemoryEpisodeStateRepository()
     let queue = InMemoryQueueRepository()
@@ -358,9 +358,12 @@ func continuousPlayDequeueNotifiesQueueRemoval() async throws {
     engine.emitEnded()
     await controller.waitForPendingCommands()
 
+    #expect(removed.isEmpty)
+    #expect(controller.current?.episodeKey == b.episodeKey)
+    engine.emitEnded()
+    await controller.waitForPendingCommands()
     #expect(removed.count == 1)
     #expect(removed.first?.1 == b.episodeKey)
-    #expect(controller.current?.episodeKey == b.episodeKey)
 }
 
 @Test @MainActor
@@ -467,4 +470,32 @@ func togglePlayPauseRetriesAfterLoadFailure() async throws {
     await controller.waitForPendingCommands()
     #expect(controller.status == .playing)
     #expect(engine.loadedURLs.count == 1)
+}
+
+@Test @MainActor
+func exhaustedQueueFallsBackToUnplayedAndSeekMarksCompletion() async throws {
+    let engine = FakePlaybackEngine()
+    let repo = InMemoryEpisodeStateRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    controller.continuousPlay = true
+    let a = try makeIdentity(key: "a", title: "A", url: "https://cdn.example.com/a.mp3")
+    let b = try makeIdentity(key: "b", title: "B", url: "https://cdn.example.com/b.mp3")
+    controller.attach(
+        queue: InMemoryQueueRepository(), history: InMemoryHistoryRepository(),
+        nextUnplayed: { excluded in
+            #expect(excluded.contains(a.id))
+            return excluded.contains(b.id) ? nil : b
+        }
+    )
+    controller.play(a)
+    await controller.waitForPendingCommands()
+    controller.seek(toMs: 56_999)
+    await controller.waitForPendingCommands()
+    #expect(try await repo.fetchState(feedKey: a.feedKey, episodeKey: a.episodeKey)?.isCompleted == false)
+    controller.seek(toMs: 57_000)
+    await controller.waitForPendingCommands()
+    #expect(try await repo.fetchState(feedKey: a.feedKey, episodeKey: a.episodeKey)?.isCompleted == true)
+    engine.emitEnded()
+    await controller.waitForPendingCommands()
+    #expect(controller.current?.id == b.id)
 }

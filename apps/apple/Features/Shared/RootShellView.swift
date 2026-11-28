@@ -51,19 +51,28 @@ struct RootShellView: View {
             AddFeedView(services: services)
         }
         .confirmationDialog(
-            "Delete this podcast and all related data?",
+            "Unsubscribe and remove this podcast’s data?",
             isPresented: Binding(
                 get: { library.deleteConfirmFeedKey != nil },
                 set: { if !$0 { library.deleteConfirmFeedKey = nil } }
             ),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                Task { await library.performDelete() }
+            titleVisibility: .visible,
+            presenting: library.deleteConfirmFeedKey
+        ) { feedKey in
+            Button("Unsubscribe and Remove", role: .destructive) {
+                Task { await library.performDelete(feedKey: feedKey) }
             }
-            Button("Cancel", role: .cancel) {
-                library.deleteConfirmFeedKey = nil
-            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This removes the podcast’s downloads, queue entries, favorites and listening progress from this Mac.")
+        }
+        .alert("Could Not Remove Podcast", isPresented: Binding(
+            get: { library.deleteError != nil },
+            set: { if !$0 { library.deleteError = nil } }
+        )) {
+            Button("OK") { library.deleteError = nil }
+        } message: {
+            Text(library.deleteError ?? "")
         }
         .confirmationDialog(
             "Clear listening history? Progress and favorites are kept.",
@@ -112,6 +121,14 @@ struct RootShellView: View {
             breadcrumb
             Spacer(minLength: 8)
             if model.showsHistoryActions {
+                Picker("History", selection: Binding(
+                    get: { library.showsAllHistory }, set: { library.showsAllHistory = $0 }
+                )) {
+                    Text("Played").tag(false)
+                    Text("All").tag(true)
+                }
+                .labelsHidden()
+                .fixedSize()
                 Button("Clear") { model.clearHistoryConfirm = true }
                     .buttonStyle(.plain)
                     .font(.system(size: 12))
@@ -323,7 +340,7 @@ struct RootShellView: View {
             sleepMenu(playback)
         }
         RoutePickerButton()
-        Button(action: model.toggleSearch) {
+        Button(action: model.openSearch) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13))
         }
@@ -353,11 +370,16 @@ struct RootShellView: View {
     private func sleepMenu(_ playback: PlaybackController) -> some View {
         Menu {
             Button("Off") { playback.sleepTimer.setMode(.off) }
-            Button("15 min") { playback.sleepTimer.setMode(.minutes(15)) }
-            Button("30 min") { playback.sleepTimer.setMode(.minutes(30)) }
-            Button("45 min") { playback.sleepTimer.setMode(.minutes(45)) }
-            Button("60 min") { playback.sleepTimer.setMode(.minutes(60)) }
-            Button("End of Episode") { playback.sleepTimer.setMode(.endOfEpisode) }
+            ForEach(SleepTimerMode.presets, id: \.self) { mode in
+                switch mode {
+                case .minutes(let count):
+                    Button("\(count) min") { playback.sleepTimer.setMode(mode) }
+                case .endOfEpisode:
+                    Button("End of Episode") { playback.sleepTimer.setMode(mode) }
+                case .off:
+                    EmptyView()
+                }
+            }
         } label: {
             Image(systemName: "moon.zzz")
                 .font(.system(size: 13))
@@ -376,7 +398,7 @@ struct RootShellView: View {
     private var detailBody: some View {
         Group {
             if model.showingSearch {
-                SearchView(services: services)
+                searchView
             } else if let episode = model.detailEpisode {
                 EpisodeDetailView(
                     episode: episode,
@@ -389,7 +411,7 @@ struct RootShellView: View {
             } else {
                 switch library.selection {
                 case .search:
-                    SearchView(services: services)
+                    searchView
                 case .queue:
                     queueDetail
                 case .favorites:
@@ -417,36 +439,68 @@ struct RootShellView: View {
         .safeAreaPadding(.bottom, reservesPlayerSpace ? 84 : 0)
     }
 
+    private var searchView: some View {
+        SearchView(services: services, onOpen: { hit in
+            switch hit.kind {
+            case .podcast:
+                await model.openPodcast(hit.feedKey)
+            case .episode:
+                guard let key = hit.episodeKey,
+                      let episode = try? await services.episode(feedKey: hit.feedKey, episodeKey: key) else { return }
+                model.presentEpisode(episode)
+            }
+        }, onClose: model.closeSearch, focusRevision: model.searchFocusRevision)
+    }
+
     private var reservesPlayerSpace: Bool {
         services.playback?.current != nil
     }
 
     private var libraryHome: some View {
-        Group {
-            if library.activeSubscriptions.isEmpty && library.cancelledSubscriptions.isEmpty {
-                ContentUnavailableView(
-                    "No Podcasts",
-                    systemImage: "square.grid.2x2",
-                    description: Text("Add an RSS feed to start building your library.")
-                )
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        librarySection(library.activeSubscriptions)
-                        if !library.cancelledSubscriptions.isEmpty {
-                            Text("Cancelled")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.leading, PodcastLibraryMetrics.dividerInset)
-                            librarySection(library.cancelledSubscriptions)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button("Refresh All") { services.refreshAll() }
+                    .disabled(services.refreshCoordinator?.isRefreshingAll == true)
+                if services.refreshCoordinator?.isRefreshingAll == true {
+                    ProgressView().controlSize(.small)
+                } else if let outcomes = services.refreshCoordinator?.lastManualOutcomes {
+                    let successes = outcomes.filter { $0.phase == .succeeded }.count
+                    let failures = outcomes.filter { if case .failed = $0.phase { true } else { false } }.count
+                    let newEpisodes = outcomes.reduce(0) { $0 + $1.newEpisodes }
+                    Text("\(newEpisodes) new episodes, \(successes) refreshed, \(failures) failed")
+                        .foregroundStyle(.secondary)
+                } else if let error = services.refreshCoordinator?.lastGlobalError {
+                    Text(UserFacingText.message(error)).foregroundStyle(.secondary)
                 }
             }
-        }
+            .padding(.horizontal, 16)
+            .font(.caption)
+            Group {
+                if library.activeSubscriptions.isEmpty && library.cancelledSubscriptions.isEmpty {
+                    ContentUnavailableView(
+                        "No Podcasts",
+                        systemImage: "square.grid.2x2",
+                        description: Text("Add an RSS feed to start building your library.")
+                    )
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            librarySection(library.activeSubscriptions)
+                            if !library.cancelledSubscriptions.isEmpty {
+                                Text("Cancelled")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, PodcastLibraryMetrics.dividerInset)
+                                librarySection(library.cancelledSubscriptions)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.bottom, 8)
+                    }
+                }
+            }
+            }
     }
 
     private func librarySection(_ items: [SubscriptionSnapshot]) -> some View {
@@ -462,18 +516,24 @@ struct RootShellView: View {
     }
 
     private func podcastRow(_ item: SubscriptionSnapshot) -> some View {
-        PodcastLibraryRow(
-            title: item.feed?.title ?? item.feedKey.rawValue,
-            summary: item.feed?.summary,
-            artworkURL: item.feed?.artworkURL,
-            onOpen: {
-                Task { await model.openPodcast(item.feedKey) }
+        VStack(alignment: .leading, spacing: 4) {
+            PodcastLibraryRow(
+                title: item.feed?.title ?? item.feedKey.rawValue,
+                summary: item.feed?.summary,
+                artworkURL: item.feed?.artworkURL,
+                onOpen: {
+                    Task { await model.openPodcast(item.feedKey) }
+                }
+            ) {
+                podcastActions(item)
             }
-        ) {
-            podcastActions(item)
-        }
-        .contextMenu {
-            podcastActions(item)
+            .contextMenu { podcastActions(item) }
+            if item.status == .active {
+                RecentPodcastEpisodes(services: services, feedKey: item.feedKey) { episode in
+                    model.presentEpisode(episode)
+                }
+                .padding(.leading, PodcastLibraryMetrics.dividerInset)
+            }
         }
     }
 
@@ -481,11 +541,8 @@ struct RootShellView: View {
     private func podcastActions(_ item: SubscriptionSnapshot) -> some View {
         if item.status == .active {
             Button("Refresh") { services.refresh(feedKey: item.feedKey) }
-            Button("Cancel Subscription") {
-                Task {
-                    await library.selectSubscription(feedKey: item.feedKey)
-                    await library.cancelSelected()
-                }
+            Button("Unsubscribe…", role: .destructive) {
+                library.deleteConfirmFeedKey = item.feedKey
             }
         } else {
             Button("Resubscribe") {
@@ -495,9 +552,13 @@ struct RootShellView: View {
                 }
             }
         }
-        Button("Delete…", role: .destructive) {
-            library.selection = .subscription(item.feedKey.rawValue)
-            library.confirmDeleteSelected()
+        #if os(macOS)
+        if let url = item.feed?.canonicalURL {
+            Button("Copy RSS Link") { MacClipboard.copy(url.absoluteString) }
+        }
+        #endif
+        if item.status == .cancelled {
+            Button("Delete…", role: .destructive) { library.deleteConfirmFeedKey = item.feedKey }
         }
     }
 
@@ -578,10 +639,10 @@ struct RootShellView: View {
 
     private var queueDetail: some View {
         List {
-            if library.queue.isEmpty {
+            if library.queue.isEmpty && library.unplayed.isEmpty {
                 Text("Queue is empty")
                     .foregroundStyle(.secondary)
-            } else {
+            } else if !library.queue.isEmpty {
                 ForEach(library.queue) { item in
                     let episode = resolvedEpisode(
                         feedKey: item.feedKey,
@@ -634,14 +695,27 @@ struct RootShellView: View {
                     }
                 }
                 .onDelete { indexSet in
+                    let items = indexSet.compactMap { library.queue.indices.contains($0) ? library.queue[$0] : nil }
                     Task {
-                        for index in indexSet {
-                            let item = library.queue[index]
+                        for item in items {
                             await services.removeFromQueue(
                                 feedKey: item.feedKey,
                                 episodeKey: item.episodeKey
                             )
                         }
+                    }
+                }
+            }
+            if !library.unplayed.isEmpty {
+                Section("Continue Listening") {
+                    ForEach(library.unplayed.filter { episode in
+                        services.playback?.current?.id != episode.compositeKey
+                    }, id: \.compositeKey) { episode in
+                        episodeRow(episode)
+                    }
+                    if library.hasMoreUnplayed {
+                        Button("Load More") { Task { await library.loadUnplayed(reset: false) } }
+                            .disabled(library.isLoadingUnplayed)
                     }
                 }
             }
@@ -694,12 +768,15 @@ struct RootShellView: View {
     }
 
     private var historyDetail: some View {
-        List {
-            if library.history.isEmpty {
+        let visibleHistory = library.showsAllHistory
+            ? library.history
+            : library.history.filter { library.completedIDs.contains($0.id) }
+        return List {
+            if visibleHistory.isEmpty {
                 Text("No listening history")
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(library.history) { item in
+                ForEach(visibleHistory) { item in
                     let episode = resolvedEpisode(
                         feedKey: item.feedKey,
                         episodeKey: item.episodeKey,
@@ -779,6 +856,11 @@ struct RootShellView: View {
     @ViewBuilder
     private func podcastTools(_ sub: SubscriptionSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let failure = sub.lastRefreshError {
+                Label(UserFacingText.message(failure), systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if let errorMessage = library.errorMessage {
                 Text(errorMessage)
                     .font(.caption)
@@ -790,11 +872,11 @@ struct RootShellView: View {
                     Button("Download Visible") {
                         Task { _ = await services.downloadAllVisible(library.episodes) }
                     }
-                    Button("Cancel Subscription") { Task { await library.cancelSelected() } }
+                    Button("Unsubscribe…", role: .destructive) { library.confirmDeleteSelected() }
                 } else {
                     Button("Resubscribe") { Task { await library.resubscribeSelected() } }
+                    Button("Delete…", role: .destructive) { library.confirmDeleteSelected() }
                 }
-                Button("Delete…", role: .destructive) { library.confirmDeleteSelected() }
             }
             .buttonStyle(.borderless)
             .font(.caption)
@@ -834,10 +916,10 @@ struct RootShellView: View {
                     )
                 ) {
                     ForEach(AutoDownloadLimit.allCases, id: \.rawValue) { limit in
-                        Text("Latest \(limit.rawValue)").tag(limit)
+                        Text(limit.displayLabel).tag(limit)
                     }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
             }
         }
         .padding(.horizontal, 16)
@@ -846,6 +928,10 @@ struct RootShellView: View {
 
     @ViewBuilder
     private func episodeRow(_ episode: EpisodeSnapshot) -> some View {
+        let episodeID = episode.compositeKey
+        let isFavorite = library.favorites.contains { $0.id == episodeID }
+        let isCompleted = library.completedIDs.contains(episodeID)
+        let isDownloaded = services.downloadCoordinator?.assets.contains { $0.id == episodeID && $0.isValid } == true
         EpisodeFeedRow(
             title: episode.title,
             summary: episode.summary,
@@ -853,7 +939,7 @@ struct RootShellView: View {
             durationMs: episode.durationMs,
             artworkURL: artworkURL(for: episode.feedKey),
             isPlaying: isPlaying(episode.feedKey, episodeKey: episode.episodeKey),
-            playEnabled: episode.enclosureURL != nil,
+            playEnabled: episode.enclosureURL != nil || isDownloaded,
             onPlay: {
                 if isPlaying(episode.feedKey, episodeKey: episode.episodeKey) {
                     services.playback?.togglePlayPause()
@@ -866,13 +952,18 @@ struct RootShellView: View {
             Button("Details") { model.presentEpisode(episode) }
             Button("Play Next") { Task { await services.playNext(episode) } }
             Button("Add to End") { Task { await services.addToEnd(episode) } }
-            Button("Download") { Task { await services.download(episode) } }
-            Button("Favorite") { Task { await services.toggleFavorite(episode) } }
-            Button("Mark Played") {
-                Task { await services.markEpisode(episode, completed: true) }
+            if isDownloaded {
+                Button("Remove Download", role: .destructive) {
+                    Task { await services.removeEpisodeDownload(episode) }
+                }
+            } else if episode.enclosureURL != nil {
+                Button("Download") { Task { await services.download(episode) } }
             }
-            Button("Mark Unplayed") {
-                Task { await services.markEpisode(episode, completed: false) }
+            Button(isFavorite ? "Remove Favorite" : "Favorite") {
+                Task { await services.toggleFavorite(episode) }
+            }
+            Button(isCompleted ? "Mark Unplayed" : "Mark Played") {
+                Task { await services.markEpisode(episode, completed: !isCompleted) }
             }
         }
         .listRowSeparator(.hidden)
@@ -905,6 +996,36 @@ struct RootShellView: View {
                 durationMs: item.durationMs
             )
         )
+    }
+}
+
+private struct RecentPodcastEpisodes: View {
+    let services: ApplicationServices
+    let feedKey: FeedKey
+    let onOpen: (EpisodeSnapshot) -> Void
+    @State private var episodes: [EpisodeSnapshot] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(episodes) { episode in
+                HStack(spacing: 8) {
+                    Button {
+                        Task { await services.playEpisode(episode) }
+                    } label: {
+                        Image(systemName: "play.circle")
+                    }
+                    .accessibilityLabel(Text("Play \(episode.title)"))
+                    Button(episode.title) { onOpen(episode) }
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+            }
+        }
+        .task(id: services.libraryRevision) {
+            let page = try? await services.subscriptionRepository?.listEpisodes(feedKey: feedKey, limit: 3, offset: 0)
+            if !Task.isCancelled { episodes = page ?? [] }
+        }
     }
 }
 

@@ -6,7 +6,7 @@ public enum AutoDownloadSettings {
     public static let limitKey = "larkfm.autoDownloadLimit"
 
     public static func enabled(defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: enabledKey)
+        defaults.object(forKey: enabledKey) == nil || defaults.bool(forKey: enabledKey)
     }
 
     public static func setEnabled(_ value: Bool, defaults: UserDefaults = .standard) {
@@ -14,8 +14,8 @@ public enum AutoDownloadSettings {
     }
 
     public static func limit(defaults: UserDefaults = .standard) -> AutoDownloadLimit {
-        let raw = defaults.integer(forKey: limitKey)
-        return AutoDownloadLimit(rawValue: raw) ?? .one
+        guard let raw = defaults.object(forKey: limitKey) as? Int else { return .three }
+        return AutoDownloadLimit(rawValue: raw) ?? .three
     }
 
     public static func setLimit(_ value: AutoDownloadLimit, defaults: UserDefaults = .standard) {

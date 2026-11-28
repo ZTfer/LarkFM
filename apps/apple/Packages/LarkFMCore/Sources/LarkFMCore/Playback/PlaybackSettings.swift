@@ -24,6 +24,18 @@ public enum PlaybackSettings {
     public static let continuousPlayKey = "larkfm.continuousPlay"
     public static let skipBackKey = "larkfm.skipBackSeconds"
     public static let skipForwardKey = "larkfm.skipForwardSeconds"
+    public static let volumeKey = "larkfm.playbackVolume"
+
+    public static func volume(defaults: UserDefaults = .standard) -> Double {
+        guard let value = defaults.object(forKey: volumeKey) as? Double, value.isFinite else { return 0.3 }
+        return min(max(value, 0), 1)
+    }
+
+    public static func setVolume(_ value: Double, defaults: UserDefaults = .standard) {
+        guard value.isFinite else { return }
+        defaults.set(min(max(value, 0), 1), forKey: volumeKey)
+    }
+
     public static let rateKey = "larkfm.playbackRate"
 
     public static func continuousPlay(defaults: UserDefaults = .standard) -> Bool {

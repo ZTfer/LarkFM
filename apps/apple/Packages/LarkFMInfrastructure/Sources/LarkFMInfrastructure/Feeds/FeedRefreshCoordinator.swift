@@ -7,6 +7,9 @@ import Observation
 public final class FeedRefreshCoordinator {
     public private(set) var isRefreshingAll = false
     public private(set) var lastGlobalError: String?
+    public private(set) var lastManualOutcomes: [FeedRefreshOutcome]?
+    private var backgroundEnabled = RefreshSettings.backgroundEnabled()
+    private var isSuspended = false
     public private(set) var perFeedPhase: [String: FeedRefreshPhase] = [:]
 
     private let fetcher: any FeedFetching
@@ -41,6 +44,29 @@ public final class FeedRefreshCoordinator {
         restartTimer()
     }
 
+    public func setBackgroundEnabled(_ enabled: Bool) {
+        backgroundEnabled = enabled
+        RefreshSettings.setBackgroundEnabled(enabled)
+        restartTimer()
+    }
+
+    public func suspend() async {
+        isSuspended = true
+        stopTimer()
+        let running = inFlight
+        for (key, task) in running {
+            generations[key, default: 0] += 1
+            task.cancel()
+        }
+        for task in running.values { _ = await task.value }
+    }
+
+    public func cancelAndWait(feedKey: FeedKey) async {
+        let task = inFlight[feedKey.rawValue]
+        invalidate(feedKey: feedKey)
+        _ = await task?.value
+    }
+
     public func start() {
         restartTimer()
         Task { await refreshDueSubscriptions() }
@@ -71,7 +97,9 @@ public final class FeedRefreshCoordinator {
         perFeedPhase[key] = .refreshing
 
         let task = Task { @MainActor in
-            defer { self.inFlight[key] = nil }
+            defer {
+                if self.generations[key] == generation { self.inFlight[key] = nil }
+            }
             let outcome = await self.performRefresh(feedKey: feedKey, generation: generation)
             if self.generations[key] == generation {
                 self.perFeedPhase[key] = outcome.phase
@@ -83,21 +111,23 @@ public final class FeedRefreshCoordinator {
     }
 
     public func refreshAll() async {
+        guard !isSuspended, !isRefreshingAll else { return }
         isRefreshingAll = true
         lastGlobalError = nil
+        lastManualOutcomes = nil
         defer { isRefreshingAll = false }
 
         do {
             let active = try await repository.listSubscriptions(includingCancelled: false)
                 .filter { $0.status == .active }
-            await runBounded(active.map(\.feedKey))
+            lastManualOutcomes = await runBounded(active.map(\.feedKey))
         } catch {
             lastGlobalError = String(describing: error)
         }
     }
 
     public func refreshDueSubscriptions(now: Date = Date()) async {
-        guard let period = interval.timeInterval else { return }
+        guard !isSuspended, backgroundEnabled, let period = interval.timeInterval else { return }
         do {
             let active = try await repository.listSubscriptions(includingCancelled: false)
                 .filter { $0.status == .active }
@@ -105,7 +135,7 @@ public final class FeedRefreshCoordinator {
                 guard let last = sub.lastRefreshedAt else { return true }
                 return now.timeIntervalSince(last) >= period
             }
-            await runBounded(due.map(\.feedKey))
+            _ = await runBounded(due.map(\.feedKey))
         } catch {
             lastGlobalError = String(describing: error)
         }
@@ -115,7 +145,7 @@ public final class FeedRefreshCoordinator {
 
     private func restartTimer() {
         stopTimer()
-        guard let period = interval.timeInterval else { return }
+        guard !isSuspended, backgroundEnabled, let period = interval.timeInterval else { return }
         timerTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(period * 1_000_000_000))
@@ -125,16 +155,18 @@ public final class FeedRefreshCoordinator {
         }
     }
 
-    private func runBounded(_ keys: [FeedKey]) async {
+    private func runBounded(_ keys: [FeedKey]) async -> [FeedRefreshOutcome] {
+        var outcomes: [FeedRefreshOutcome] = []
         var index = 0
-        while index < keys.count {
+        while !isSuspended, !Task.isCancelled, index < keys.count {
             let slice = Array(keys[index..<min(index + maxConcurrent, keys.count)])
             let tasks = slice.map { key in refresh(feedKey: key) }
             for task in tasks {
-                _ = await task.value
+                outcomes.append(await task.value)
             }
             index += slice.count
         }
+        return outcomes
     }
 
     private func performRefresh(feedKey: FeedKey, generation: UInt64) async -> FeedRefreshOutcome {
@@ -165,7 +197,10 @@ public final class FeedRefreshCoordinator {
             }
             onLibraryChanged()
             onRefreshSucceeded(applied.subscription, applied.newlyInsertedEpisodes)
-            return FeedRefreshOutcome(feedKey: feedKey, generation: generation, phase: .succeeded)
+            return FeedRefreshOutcome(
+                feedKey: feedKey, generation: generation, phase: .succeeded,
+                newEpisodes: applied.newlyInsertedEpisodes.count
+            )
         } catch {
             let message = String(describing: error)
             if generations[feedKey.rawValue] == generation {

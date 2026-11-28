@@ -50,8 +50,7 @@ final class DirectorySearchModel {
                 fetcher: URLSessionFeedFetcher(),
                 repository: repository
             ).preview(rawURL: feedURL)
-            _ = try await repository.confirmSubscribe(feedURL: preview.feedURL, parsed: preview.parsed)
-            services.libraryRevision &+= 1
+            try await services.confirmSubscription(preview, directoryID: hit.collectionId)
         } catch {
             errorMessage = UserFacingText.error(error)
         }

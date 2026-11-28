@@ -59,7 +59,8 @@ public struct URLSessionFeedFetcher: FeedFetching {
             if data.count > configuration.maxResponseBytes {
                 throw FeedFetchError.responseTooLarge(data.count)
             }
-            return (data, current)
+            let finalURL = http.url ?? current
+            return (data, try FeedURLNormalizer.normalize(finalURL.absoluteString))
         }
     }
 }

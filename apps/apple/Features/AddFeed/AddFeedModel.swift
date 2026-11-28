@@ -18,6 +18,7 @@ final class AddFeedModel {
     var rawURL: String = ""
     var phase: Phase = .input
     var preview: FeedPreview?
+    var feedChoices: [URL] = []
     /// Episode keys selected for import (default: all).
     var selectedEpisodeIDs: Set<String> = []
     var downloadSelected = false
@@ -38,6 +39,7 @@ final class AddFeedModel {
         }
         phase = .loading
         preview = nil
+        feedChoices = []
         selectedEpisodeIDs = []
         do {
             guard let repository = services.subscriptionRepository else {
@@ -50,6 +52,9 @@ final class AddFeedModel {
             preview = result
             selectedEpisodeIDs = Set(result.parsed.episodes.map(\.id))
             phase = .preview
+        } catch let choices as FeedDiscoveryChoices {
+            feedChoices = choices.urls
+            phase = .input
         } catch {
             phase = .failed(message: UserFacingText.error(error))
         }
@@ -73,7 +78,7 @@ final class AddFeedModel {
     }
 
     func confirm() async {
-        guard let preview, let repository = services.subscriptionRepository else { return }
+        guard let preview else { return }
         phase = .confirming
         do {
             let selectedEpisodes = preview.parsed.episodes.filter { selectedEpisodeIDs.contains($0.id) }
@@ -87,27 +92,8 @@ final class AddFeedModel {
                 skippedCount: preview.parsed.skippedCount + (preview.parsed.episodes.count - selectedEpisodes.count),
                 fetchedAt: preview.parsed.fetchedAt
             )
-            let subscription = try await repository.confirmSubscribe(
-                feedURL: preview.feedURL,
-                parsed: filtered
-            )
-            if downloadSelected {
-                let snapshots = selectedEpisodes.map {
-                    EpisodeSnapshot(
-                        feedKey: subscription.feedKey,
-                        episodeKey: $0.episodeKey,
-                        title: $0.title,
-                        pubDate: $0.pubDate,
-                        durationMs: $0.durationMs,
-                        enclosureURL: $0.enclosureURL,
-                        summary: $0.summary
-                    )
-                }
-                _ = await services.downloadAllVisible(snapshots)
-            }
+            try await services.confirmSubscription(preview, parsed: filtered, explicitlyDownload: downloadSelected)
             phase = .done(alreadySubscribed: preview.alreadySubscribed)
-            services.libraryRevision &+= 1
-            services.syncScheduler?.requestSync()
         } catch {
             phase = .failed(message: UserFacingText.error(error))
         }
@@ -116,6 +102,7 @@ final class AddFeedModel {
     func resetToInput() {
         phase = .input
         preview = nil
+        feedChoices = []
         selectedEpisodeIDs = []
         downloadSelected = false
     }

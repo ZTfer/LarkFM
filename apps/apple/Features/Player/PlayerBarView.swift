@@ -7,6 +7,7 @@ struct PlayerBarView: View {
     var artworkURL: String?
     var publishedAt: Date?
 
+    @State private var showingVolume = false
     @State private var isSeeking = false
     @State private var seekDraft: Double = 0
     @Environment(\.colorScheme) private var colorScheme
@@ -34,12 +35,33 @@ struct PlayerBarView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
-                    thinProgress
-                        .frame(maxWidth: 250, alignment: .leading)
+                    HStack(spacing: 6) {
+                        Text(PlaybackFormatting.clockLabel(displayPositionMs))
+                        thinProgress
+                        Text(durationMs.map(PlaybackFormatting.clockLabel) ?? "–:–")
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 250, alignment: .leading)
                 }
 
                 controlButtons
                     .padding(.leading, 8)
+                Button {
+                    showingVolume.toggle()
+                } label: {
+                    Image(systemName: playback.volume == 0 ? "speaker.slash" : "speaker.wave.2")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Playback Volume"))
+                .accessibilityValue(Text(playback.volume, format: .percent.precision(.fractionLength(0))))
+                .popover(isPresented: $showingVolume) {
+                    Slider(value: Binding(get: { playback.volume }, set: playback.setVolume), in: 0...1) {
+                        Text("Playback Volume")
+                    }
+                    .frame(minWidth: 170)
+                    .padding()
+                }
             }
             .padding(.leading, 15)
             .padding(.trailing, 16)

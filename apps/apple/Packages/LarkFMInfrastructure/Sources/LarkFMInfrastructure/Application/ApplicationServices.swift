@@ -32,6 +32,11 @@ public final class ApplicationServices {
     public private(set) var syncScheduler: SyncScheduler?
     public private(set) var lastSyncResult: SyncResult?
 
+    public private(set) var libraryProfileID = "local"
+    public private(set) var isChangingAccount = false
+    public private(set) var hasUnassignedLibrary = false
+    public private(set) var searchHistoryDefaults: UserDefaults = .standard
+
     public var libraryRevision: UInt64 = 0
     public var queueRevision: UInt64 = 0
     public var downloadRevision: UInt64 = 0
@@ -40,16 +45,25 @@ public final class ApplicationServices {
     /// Visible to package tests for sync-map / download assertions.
     internal private(set) var store: PersistenceStore?
     private let nowPlaying = NowPlayingBridge()
+    private var pendingPlayedCleanup: Set<EpisodePlaybackIdentity> = []
+    private var removingFeeds: Set<FeedKey> = []
+    private var activeLibraryWrites = 0
+    private var libraryWriteWaiter: CheckedContinuation<Void, Never>?
     private let configurationFactory: @Sendable () throws -> PersistenceStoreConfiguration
     private let fetcherFactory: @Sendable () -> any FeedFetching
     private let downloadTransportFactory: @Sendable () -> any DownloadTransporting
     private let fileStoreFactory: @Sendable () throws -> DownloadFileStore
+    private let isolatesCloudLibraries: Bool
+    private let playbackEngineFactory: @MainActor () -> any PlaybackEngine
+    private static let legacyOwnerKey = "larkfm.legacyLibraryOwner"
     private let authFactory: @Sendable () -> any AuthClient
 
     public init(
+        isolatesCloudLibraries: Bool = false,
         configurationFactory: @escaping @Sendable () throws -> PersistenceStoreConfiguration = {
             try PersistenceStoreConfiguration.applicationLibrary()
         },
+        playbackEngineFactory: @escaping @MainActor () -> any PlaybackEngine = { AVPlayerEngine() },
         fetcherFactory: @escaping @Sendable () -> any FeedFetching = {
             URLSessionFeedFetcher()
         },
@@ -66,6 +80,8 @@ public final class ApplicationServices {
             )
         }
     ) {
+        self.isolatesCloudLibraries = isolatesCloudLibraries
+        self.playbackEngineFactory = playbackEngineFactory
         self.configurationFactory = configurationFactory
         self.fetcherFactory = fetcherFactory
         self.downloadTransportFactory = downloadTransportFactory
@@ -74,7 +90,28 @@ public final class ApplicationServices {
     }
 
     public func bootstrap() {
+        guard !isChangingAccount else { return }
+        if isolatesCloudLibraries {
+            phase = .loading
+            isChangingAccount = true
+            Task {
+                defer { self.isChangingAccount = false }
+                let config = SupabaseConfig.load()
+                let keychain = self.scopedKeychain(config)
+                let auth = HTTPAuthClient(config: config, store: keychain)
+                await self.assignLegacyLibraryIfPossible(config: config, keychain: keychain)
+                let session = try? await auth.restore()
+                self.openProfile(auth: auth, config: config, session: session)
+            }
+        } else {
+            openLibrary(auth: authFactory(), config: SupabaseConfig.load())
+        }
+    }
+
+    private func openLibrary(auth: any AuthClient, config: SupabaseConfig) {
         phase = .loading
+        pendingPlayedCleanup.removeAll()
+        removingFeeds.removeAll()
         lastErrorMessage = nil
         playback = nil
         refreshCoordinator?.stopTimer()
@@ -88,7 +125,7 @@ public final class ApplicationServices {
         syncEngine = nil
         authClient = nil
         do {
-            let configuration = try configurationFactory()
+            let configuration = try activeConfiguration()
             let opened = try PersistenceStore.open(configuration)
             store = opened
             let repository = opened.makeSubscriptionRepository()
@@ -104,7 +141,7 @@ public final class ApplicationServices {
             historyRepository = history
             episodeStateRepository = episodeState
 
-            let files = try fileStoreFactory()
+            let files = try activeDownloadFileStore(configuration)
             downloadFileStore = files
             let coordinator = DownloadCoordinator(
                 store: downloads,
@@ -113,28 +150,50 @@ public final class ApplicationServices {
             )
             downloadCoordinator = coordinator
 
-            let engine = AVPlayerEngine()
+            let engine = playbackEngineFactory()
             let controller = PlaybackController(
                 engine: engine,
-                stateRepository: episodeState
+                stateRepository: episodeState,
+                sleepTimerDefaults: .standard
             )
             controller.attach(
                 queue: queue,
                 history: history,
                 onNowPlayingChange: { [weak self] in
-                    self?.nowPlaying.publish()
-                    self?.syncScheduler?.requestSync()
+                    guard let self, self.store === opened else { return }
+                    self.nowPlaying.publish()
+                    self.syncScheduler?.requestSync()
+                    self.cleanupReleasedEpisodes(in: opened)
                 },
                 onEpisodeCompleted: { [weak self] identity in
                     Task { @MainActor in
+                        guard self?.store === opened else { return }
                         await self?.handleEpisodeCompleted(identity)
                     }
                 },
                 onQueueItemRemoved: { [weak self] feedKey, episodeKey in
                     await self?.recordQueueRemovalForSync(feedKey: feedKey, episodeKey: episodeKey)
                 },
-                localFileURL: { [weak self] feedKey, episodeKey in
-                    await self?.downloadCoordinator?.localFileURL(feedKey: feedKey, episodeKey: episodeKey)
+                localFileURL: { feedKey, episodeKey in
+                    await coordinator.localFileURL(feedKey: feedKey, episodeKey: episodeKey)
+                },
+                nextUnplayed: { [weak self] excluded in
+                    guard let self else { return nil }
+                    var offset = 0
+                    let pageSize = 50
+                    while !Task.isCancelled {
+                        let episodes = try await repository.unplayedEpisodes(
+                            excluding: excluded, limit: pageSize, offset: offset
+                        )
+                        for episode in episodes {
+                            if let identity = await self.playbackIdentity(for: episode, downloads: coordinator) {
+                                return identity
+                            }
+                        }
+                        if episodes.count < pageSize { return nil }
+                        offset += pageSize
+                    }
+                    return nil
                 }
             )
             playback = controller
@@ -145,10 +204,16 @@ public final class ApplicationServices {
                 store: downloads,
                 files: files,
                 episodeState: { [weak self] in self?.episodeStateRepository },
-                currentPlayback: { [weak self] in self?.playback?.current },
+                currentPlayback: { [weak controller] in
+                    guard let controller, controller.status != .ended else { return nil }
+                    return controller.current
+                },
                 subscriptionEpisodes: { [weak self] feedKey in
                     guard let repository = self?.subscriptionRepository else { return [] }
                     return try await repository.listEpisodes(feedKey: feedKey, limit: 500, offset: 0)
+                },
+                episodeDate: { feedKey, episodeKey in
+                    try? await repository.episode(feedKey: feedKey, episodeKey: episodeKey)?.pubDate
                 }
             )
 
@@ -164,63 +229,70 @@ public final class ApplicationServices {
                 },
                 onRefreshSucceeded: { [weak self] subscription, inserted in
                     Task { @MainActor in
-                        await self?.downloadCoordinator?.applyAutoDownload(
-                            subscription: subscription,
-                            newlyInserted: inserted
-                        )
-                        self?.downloadRevision &+= 1
+                        guard let self, self.store === opened,
+                              !self.removingFeeds.contains(subscription.feedKey) else { return }
+                        await coordinator.applyAutoDownload(subscription: subscription, newlyInserted: inserted)
+                        if self.store === opened { self.downloadRevision &+= 1 }
                     }
                 }
             )
             refreshCoordinator = refresh
 
-            let auth = authFactory()
             authClient = auth
-            let config = SupabaseConfig.load()
-            let remote: any SyncRemote
-            if config.isConfigured {
-                remote = HTTPSyncRemote(
-                    config: config,
-                    accessToken: { auth.session?.accessToken },
-                    userID: { auth.session?.userID }
+            if !isolatesCloudLibraries || auth.session != nil {
+                let remote: any SyncRemote
+                if config.isConfigured {
+                    remote = HTTPSyncRemote(
+                        config: config,
+                        accessToken: { auth.session?.accessToken },
+                        userID: { auth.session?.userID }
+                    )
+                } else {
+                    remote = MockSyncRemote()
+                }
+                let local = SyncLocalBridge(
+                    syncStore: syncStore,
+                    subscriptions: repository,
+                    favorites: favorites,
+                    history: history,
+                    queue: queue,
+                    episodeState: episodeState
                 )
-            } else {
-                remote = MockSyncRemote()
-            }
-            let local = SyncLocalBridge(
-                syncStore: syncStore,
-                subscriptions: repository,
-                favorites: favorites,
-                history: history,
-                queue: queue,
-                episodeState: episodeState
-            )
-            let sync = SyncEngine(auth: auth, remote: remote, store: syncStore, local: local)
-            syncEngine = sync
-            let scheduler = SyncScheduler(engine: sync)
-            scheduler.onDone = { [weak self] result in
-                self?.lastSyncResult = result
-                self?.syncRevision &+= 1
-                self?.libraryRevision &+= 1
-                self?.queueRevision &+= 1
-            }
-            syncScheduler = scheduler
-            Task {
-                // Use restore()'s return value (persisted session only). Do not re-read
-                // auth.session afterward — a concurrent sign-in must not race-start periodic.
-                let restored = try? await auth.restore()
-                await MainActor.run { [weak self] in
-                    guard let self, self.syncScheduler === scheduler, restored != nil else { return }
+                let sync = SyncEngine(auth: auth, remote: remote, store: syncStore, local: local)
+                syncEngine = sync
+                let scheduler = SyncScheduler(engine: sync)
+                scheduler.onDone = { [weak self] result in
+                    self?.lastSyncResult = result
+                    self?.syncRevision &+= 1
+                    self?.libraryRevision &+= 1
+                    self?.queueRevision &+= 1
+                }
+                syncScheduler = scheduler
+                if isolatesCloudLibraries {
                     scheduler.startPeriodic()
+                } else {
+                    Task { [weak self] in
+                        let restored = try? await auth.restore()
+                        guard self?.syncScheduler === scheduler, restored != nil else { return }
+                        scheduler.startPeriodic()
+                    }
                 }
             }
 
+            if isolatesCloudLibraries {
+                let owner = UserDefaults.standard.string(forKey: Self.legacyOwnerKey)
+                searchHistoryDefaults = libraryProfileID == "previous" || owner == libraryProfileID
+                    ? .standard
+                    : UserDefaults(suiteName: "studio.mellowbit.larkfm.search." + libraryProfileID) ?? .standard
+            }
             phase = .ready
+            libraryRevision &+= 1
             controller.restoreLastSessionPaused()
             refresh.start()
             Task {
+                guard self.store === opened else { return }
                 await coordinator.reconcileOnLaunch()
-                self.downloadRevision &+= 1
+                if self.store === opened { self.downloadRevision &+= 1 }
             }
         } catch StoreBootstrapError.injectedFailure {
             clearServices()
@@ -253,7 +325,7 @@ public final class ApplicationServices {
     /// User-initiated recovery: quarantine the on-disk library, then reopen a fresh one.
     public func resetLibraryAndReopen() {
         do {
-            let configuration = try configurationFactory()
+            let configuration = try activeConfiguration()
             if let storeURL = configuration.storeURL, !configuration.inMemory {
                 try PersistenceStore.quarantineStoreFiles(at: storeURL)
             }
@@ -278,6 +350,8 @@ public final class ApplicationServices {
     }
 
     public func cancelSubscription(feedKey: FeedKey) async throws {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
         guard let repository = subscriptionRepository else { return }
         refreshCoordinator?.invalidate(feedKey: feedKey)
         if let map = try? await store?.makeSyncStore().fetchPodcastMap(feedKey: feedKey) {
@@ -289,6 +363,8 @@ public final class ApplicationServices {
     }
 
     public func resubscribe(feedKey: FeedKey) async throws {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
         guard let repository = subscriptionRepository else { return }
         _ = try await repository.resubscribe(feedKey: feedKey)
         libraryRevision &+= 1
@@ -296,6 +372,8 @@ public final class ApplicationServices {
     }
 
     public func deletePodcast(feedKey: FeedKey) async throws -> DeletePodcastResult {
+        guard beginLibraryWrite() else { throw PersistenceError.notFound }
+        defer { endLibraryWrite() }
         guard let repository = subscriptionRepository else {
             return DeletePodcastResult(
                 feedKey: feedKey,
@@ -305,9 +383,19 @@ public final class ApplicationServices {
                 incompleteMessage: "Store unavailable"
             )
         }
-        refreshCoordinator?.invalidate(feedKey: feedKey)
+        guard removingFeeds.insert(feedKey).inserted else {
+            return DeletePodcastResult(
+                feedKey: feedKey, removedEpisodes: 0, removedStates: 0, removedAliases: 0,
+                incompleteMessage: "This podcast is already being removed."
+            )
+        }
+        defer { removingFeeds.remove(feedKey) }
+        if let active = try await repository.fetchSubscription(feedKey: feedKey), active.status == .active {
+            _ = try await repository.cancelSubscription(feedKey: feedKey)
+        }
+        await refreshCoordinator?.cancelAndWait(feedKey: feedKey)
         if playback?.current?.feedKey == feedKey {
-            playback?.stopAndClear()
+            playback?.stopAndClear(checksCompletion: false)
             await playback?.waitForPendingCommands()
         }
         // Tombstones before local deletes so cloud unsubscribe/queue/favorite removals propagate.
@@ -316,23 +404,30 @@ public final class ApplicationServices {
         }
         await recordQueueTombstones(forFeedKey: feedKey)
         await recordFavoriteTombstones(forFeedKey: feedKey)
-        try? await queueRepository?.removeAll(forFeedKey: feedKey)
-        try? await favoriteRepository?.removeAll(forFeedKey: feedKey)
-        try? await historyRepository?.removeAll(forFeedKey: feedKey)
-        if let cleanup = cleanupService {
-            _ = await cleanup.perform(.podcast(feedKey))
-        } else {
-            try? await store?.makeDownloadRepository().removeAll(forFeedKey: feedKey)
+        defer {
+            libraryRevision &+= 1
+            queueRevision &+= 1
+            downloadRevision &+= 1
+            syncScheduler?.requestSync()
         }
-        let result = try await repository.deletePodcast(feedKey: feedKey)
-        libraryRevision &+= 1
-        queueRevision &+= 1
-        downloadRevision &+= 1
-        syncScheduler?.requestSync()
-        return result
+        try await downloadCoordinator?.discardJobs(for: feedKey)
+        let cleanup = await cleanupService?.perform(.podcast(feedKey))
+        let errors = cleanup?.failures ?? []
+        if !errors.isEmpty || (cleanup?.skippedProtected ?? 0) > 0 {
+            return DeletePodcastResult(
+                feedKey: feedKey, removedEpisodes: 0, removedStates: 0, removedAliases: 0,
+                incompleteMessage: errors.first ?? "Some downloads are in use. Try again."
+            )
+        }
+        try await queueRepository?.removeAll(forFeedKey: feedKey)
+        try await favoriteRepository?.removeAll(forFeedKey: feedKey)
+        try await historyRepository?.removeAll(forFeedKey: feedKey)
+        return try await repository.deletePodcast(feedKey: feedKey)
     }
 
     public func playNext(_ episode: EpisodeSnapshot) async {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
         guard let queueRepository else { return }
         let entry = QueueEntrySnapshot(
             feedKey: episode.feedKey,
@@ -347,6 +442,8 @@ public final class ApplicationServices {
     }
 
     public func addToEnd(_ episode: EpisodeSnapshot) async {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
         guard let queueRepository else { return }
         let entry = QueueEntrySnapshot(
             feedKey: episode.feedKey,
@@ -361,11 +458,15 @@ public final class ApplicationServices {
     }
 
     public func removeFromQueue(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
         await recordQueueRemovalForSync(feedKey: feedKey, episodeKey: episodeKey)
         try? await queueRepository?.remove(feedKey: feedKey, episodeKey: episodeKey)
     }
 
     public func toggleFavorite(_ episode: EpisodeSnapshot) async {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
         guard let favoriteRepository else { return }
         let isFav = (try? await favoriteRepository.isFavorite(
             feedKey: episode.feedKey,
@@ -402,15 +503,44 @@ public final class ApplicationServices {
     }
 
     public func handleEpisodeCompleted(_ identity: EpisodePlaybackIdentity) async {
-        guard DownloadPreferenceSettings.removePlayedDownloads() else { return }
-        guard let cleanup = cleanupService else { return }
-        _ = await cleanup.perform(
-            .episode(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
-        )
-        downloadRevision &+= 1
+        libraryRevision &+= 1
+        guard DownloadPreferenceSettings.removePlayedDownloads(), let store else { return }
+        pendingPlayedCleanup.insert(identity)
+        cleanupReleasedEpisodes(in: store)
+    }
+
+    private func cleanupReleasedEpisodes(in store: PersistenceStore) {
+        guard !pendingPlayedCleanup.isEmpty, let cleanup = cleanupService else { return }
+        let protectedID = playback?.status == .ended ? nil : playback?.current?.id
+        let released = pendingPlayedCleanup.filter { $0.id != protectedID }
+        guard !released.isEmpty else { return }
+        pendingPlayedCleanup.subtract(released)
+        Task { [weak self] in
+            guard DownloadPreferenceSettings.removePlayedDownloads() else { return }
+            let states = store.makeEpisodeStateRepository()
+            for item in released {
+                if (try? await states.fetchState(feedKey: item.feedKey, episodeKey: item.episodeKey))?.isCompleted == true {
+                    _ = await cleanup.perform(.episode(feedKey: item.feedKey, episodeKey: item.episodeKey))
+                }
+            }
+            if self?.store === store { self?.downloadRevision &+= 1 }
+        }
     }
 
     public func reconfigureAuth(config: SupabaseConfig) {
+        if isolatesCloudLibraries {
+            guard !isChangingAccount else { return }
+            isChangingAccount = true
+            Task {
+                defer { self.isChangingAccount = false }
+                await self.stopCurrentLibrary()
+                SupabaseConfig.save(config)
+                let auth = HTTPAuthClient(config: config, store: self.scopedKeychain(config))
+                let session = try? await auth.restore()
+                self.openProfile(auth: auth, config: config, session: session)
+            }
+            return
+        }
         SupabaseConfig.save(config)
         let client = HTTPAuthClient(config: config, store: KeychainSessionStore())
         authClient = client
@@ -456,17 +586,23 @@ public final class ApplicationServices {
     }
 
     public func clearListeningHistory() async {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
         try? await historyRepository?.clearHistory()
         libraryRevision &+= 1
     }
 
     public func markEpisode(_ episode: EpisodeSnapshot, completed: Bool) async {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
         if playback?.current?.episodeKey == episode.episodeKey,
            playback?.current?.feedKey == episode.feedKey {
             if completed {
                 playback?.markCompleted()
             } else {
                 playback?.markUnplayed()
+                await playback?.waitForPendingCommands()
+                libraryRevision &+= 1
             }
             return
         }
@@ -491,8 +627,70 @@ public final class ApplicationServices {
         syncScheduler?.requestSync()
     }
 
+    public func confirmSubscription(
+        _ preview: FeedPreview,
+        parsed: ParsedFeed? = nil,
+        autoDownload: Bool = true,
+        explicitlyDownload: Bool = false,
+        directoryID: String? = nil
+    ) async throws {
+        guard beginLibraryWrite() else { throw PersistenceError.notFound }
+        defer { endLibraryWrite() }
+        guard let store, let downloads = downloadCoordinator else { throw PersistenceError.notFound }
+        let repository = store.makeSubscriptionRepository()
+        let confirmed = try await repository.confirmSubscribeWithResult(
+            feedURL: preview.feedURL, parsed: parsed ?? preview.parsed, aliasURL: preview.originalURL
+        )
+        let subscription = confirmed.subscription
+        let source = parsed ?? preview.parsed
+        let episodes = source.episodes.map {
+            EpisodeSnapshot(
+                feedKey: subscription.feedKey, episodeKey: $0.episodeKey, title: $0.title,
+                pubDate: $0.pubDate, durationMs: $0.durationMs, enclosureURL: $0.enclosureURL, summary: $0.summary
+            )
+        }
+        if explicitlyDownload {
+            _ = await downloads.enqueueBatch(episodes)
+        } else if autoDownload && confirmed.isNew {
+            await downloads.applyAutoDownload(subscription: subscription, newlyInserted: episodes)
+        }
+        let syncStore = store.makeSyncStore()
+        if let directoryID, !directoryID.isEmpty {
+            try await syncStore.setCatalogID(directoryID, for: subscription.feedKey)
+        } else if confirmed.isNew {
+            let aliases = Set([preview.feedURL, preview.originalURL].compactMap { $0 })
+            Task { [weak self] in
+                let country = Locale.current.region?.identifier ?? "US"
+                guard let results = try? await ITunesPodcastSearchClient(maxRetries: 0)
+                    .search(term: source.title, limit: 10, country: country),
+                    let match = results.first(where: { hit in
+                        guard let raw = hit.feedURL, let url = try? FeedURLNormalizer.normalize(raw) else { return false }
+                        return aliases.contains(url)
+                    }), let id = match.collectionId,
+                    self?.store === store,
+                    (try? await repository.fetchSubscription(feedKey: subscription.feedKey))?.status == .active
+                else { return }
+                try? await syncStore.setCatalogID(id, for: subscription.feedKey)
+                self?.syncScheduler?.requestSync()
+            }
+        }
+        guard self.store === store else { return }
+        libraryRevision &+= 1
+        downloadRevision &+= 1
+        syncScheduler?.requestSync()
+    }
+
+    public func removeEpisodeDownload(_ episode: EpisodeSnapshot) async {
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
+        _ = await cleanupService?.perform(.episode(feedKey: episode.feedKey, episodeKey: episode.episodeKey))
+        downloadRevision &+= 1
+    }
+
     public func download(_ episode: EpisodeSnapshot) async {
-        guard let enclosure = episode.enclosureURL else { return }
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
+        guard !removingFeeds.contains(episode.feedKey), let enclosure = episode.enclosureURL else { return }
         _ = await downloadCoordinator?.enqueue(
             feedKey: episode.feedKey,
             episodeKey: episode.episodeKey,
@@ -503,35 +701,56 @@ public final class ApplicationServices {
     }
 
     public func downloadAllVisible(_ episodes: [EpisodeSnapshot]) async -> BatchDownloadResult {
-        let result = await downloadCoordinator?.enqueueBatch(episodes)
-            ?? BatchDownloadResult(added: 0, alreadyPresent: 0, failed: episodes.count)
+        guard beginLibraryWrite() else {
+            return BatchDownloadResult(added: 0, alreadyPresent: 0, failed: episodes.count)
+        }
+        defer { endLibraryWrite() }
+        let allowed = episodes.filter { !removingFeeds.contains($0.feedKey) }
+        let batch = await downloadCoordinator?.enqueueBatch(allowed)
+            ?? BatchDownloadResult(added: 0, alreadyPresent: 0, failed: allowed.count)
+        let result = BatchDownloadResult(
+            added: batch.added, alreadyPresent: batch.alreadyPresent,
+            failed: batch.failed + (episodes.count - allowed.count)
+        )
         downloadRevision &+= 1
         return result
     }
 
+    public func unplayedEpisodes(excluding: Set<String>, limit: Int, offset: Int = 0) async throws -> [EpisodeSnapshot] {
+        try await store?.makeSubscriptionRepository().unplayedEpisodes(
+            excluding: excluding, limit: limit, offset: offset
+        ) ?? []
+    }
+
+    public func episode(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeSnapshot? {
+        try await store?.makeSubscriptionRepository().episode(feedKey: feedKey, episodeKey: episodeKey)
+    }
+
+    public func completedEpisodeIDs(in ids: [String]) async throws -> Set<String> {
+        try await store?.makeSubscriptionRepository().completedEpisodeIDs(in: ids) ?? []
+    }
+
     public func playEpisode(_ episode: EpisodeSnapshot) async {
-        guard let playback else { return }
-        let local = await downloadCoordinator?.localFileURL(
-            feedKey: episode.feedKey,
-            episodeKey: episode.episodeKey
-        )
-        let remote: URL?
-        if let raw = episode.enclosureURL, let url = URL(string: raw),
-           url.scheme == "http" || url.scheme == "https" {
-            remote = url
-        } else {
-            remote = nil
+        guard beginLibraryWrite() else { return }
+        defer { endLibraryWrite() }
+        guard !removingFeeds.contains(episode.feedKey), let playback,
+              let identity = await playbackIdentity(for: episode, downloads: downloadCoordinator),
+              self.playback === playback else { return }
+        playback.play(identity)
+    }
+
+    private func playbackIdentity(
+        for episode: EpisodeSnapshot,
+        downloads: DownloadCoordinator?
+    ) async -> EpisodePlaybackIdentity? {
+        let local = await downloads?.localFileURL(feedKey: episode.feedKey, episodeKey: episode.episodeKey)
+        let remote = episode.enclosureURL.flatMap(URL.init(string:)).flatMap { url in
+            url.scheme == "http" || url.scheme == "https" ? url : nil
         }
-        guard let enclosure = remote ?? local else { return }
-        playback.play(
-            EpisodePlaybackIdentity(
-                feedKey: episode.feedKey,
-                episodeKey: episode.episodeKey,
-                title: episode.title,
-                enclosureURL: enclosure,
-                durationMs: episode.durationMs,
-                localFileURL: local
-            )
+        guard let enclosure = remote ?? local else { return nil }
+        return EpisodePlaybackIdentity(
+            feedKey: episode.feedKey, episodeKey: episode.episodeKey, title: episode.title,
+            enclosureURL: enclosure, durationMs: episode.durationMs, localFileURL: local
         )
     }
 
@@ -544,31 +763,200 @@ public final class ApplicationServices {
     }
 
     public func signInEmail(email: String, password: String) async throws {
-        guard let authClient else { throw SyncAuthError.notConfigured }
-        _ = try await authClient.signInEmail(email: email, password: password)
-        syncScheduler?.startPeriodic()
-        syncRevision &+= 1
+        try await authenticate { try await $0.signInEmail(email: email, password: password) }
     }
 
     public func signUpEmail(email: String, password: String) async throws {
-        guard let authClient else { throw SyncAuthError.notConfigured }
-        _ = try await authClient.signUpEmail(email: email, password: password)
-        syncScheduler?.startPeriodic()
-        syncRevision &+= 1
+        try await authenticate { try await $0.signUpEmail(email: email, password: password) }
     }
 
-    public func signOut() async throws {
-        let userID = authClient?.session?.userID
-        syncScheduler?.stopPeriodic()
-        try await authClient?.signOut()
-        if let userID, let syncEngine {
-            await syncEngine.clearUserSyncState(userID: userID)
+    public func signInWithGoogle(open: @MainActor (URL, String) async throws -> URL) async throws {
+        try await authenticate { auth in
+            guard let client = auth as? HTTPAuthClient,
+                  let redirect = URL(string: "studio.mellowbit.larkfm.auth://login/callback") else {
+                throw SyncAuthError.notConfigured
+            }
+            let attempt = try await client.googleAuthorization(redirect: redirect)
+            let callback = try await open(attempt.url, redirect.scheme ?? "")
+            guard let parts = URLComponents(url: callback, resolvingAgainstBaseURL: false),
+                  parts.scheme == redirect.scheme, parts.host == redirect.host, parts.path == redirect.path,
+                  parts.fragment == nil,
+                  parts.queryItems?.contains(where: { $0.name == "error" }) != true else {
+                throw SyncAuthError.invalidCallback
+            }
+            let codes = parts.queryItems?.filter { $0.name == "code" } ?? []
+            guard codes.count == 1, let code = codes.first?.value, !code.isEmpty else {
+                throw SyncAuthError.invalidCallback
+            }
+            return try await client.exchangeGoogleCode(code, verifier: attempt.verifier)
+        }
+    }
+
+    private func authenticate(_ login: @MainActor (any AuthClient) async throws -> AuthSession) async throws {
+        guard !isChangingAccount, let authClient, !isolatesCloudLibraries || authClient.session == nil else {
+            throw SyncAuthError.notConfigured
+        }
+        isChangingAccount = true
+        defer { isChangingAccount = false }
+        let session = try await login(authClient)
+        if isolatesCloudLibraries {
+            let config = activeCloudConfig
+            let target = profileID(config: config, userID: session.userID)
+            if target != libraryProfileID {
+                await stopCurrentLibrary()
+                openProfile(auth: authClient, config: config, session: session)
+            } else {
+                syncScheduler?.startPeriodic()
+            }
+        } else {
+            syncScheduler?.startPeriodic()
         }
         syncRevision &+= 1
     }
 
+    public func signOut() async throws {
+        guard !isChangingAccount, let authClient else { return }
+        isChangingAccount = true
+        defer { isChangingAccount = false }
+        if isolatesCloudLibraries {
+            let config = activeCloudConfig
+            await stopCurrentLibrary()
+            do {
+                try await authClient.signOut()
+            } catch {
+                openProfile(auth: authClient, config: config, session: authClient.session)
+                throw error
+            }
+            openProfile(auth: authClient, config: config, session: nil)
+        } else {
+            let userID = authClient.session?.userID
+            syncScheduler?.stopPeriodic()
+            try await authClient.signOut()
+            if let userID, let syncEngine {
+                await syncEngine.clearUserSyncState(userID: userID)
+            }
+        }
+        syncRevision &+= 1
+    }
+
+    private var activeCloudConfig = SupabaseConfig()
+
+    private func profileID(config: SupabaseConfig, userID: String) -> String {
+        CryptoHashing.sha256Hex(config.projectIdentity + "|" + userID)
+    }
+
+    private func scopedKeychain(_ config: SupabaseConfig) -> KeychainSessionStore {
+        KeychainSessionStore(account: "supabase-session-" + CryptoHashing.sha256Hex(config.projectIdentity))
+    }
+
+    func openProfile(auth: any AuthClient, config: SupabaseConfig, session: AuthSession?) {
+        activeCloudConfig = config
+        libraryProfileID = session.map { profileID(config: config, userID: $0.userID) } ?? "local"
+        openLibrary(auth: auth, config: config)
+    }
+
+    private func activeConfiguration() throws -> PersistenceStoreConfiguration {
+        let previous = try configurationFactory()
+        guard isolatesCloudLibraries, let url = previous.storeURL, !previous.inMemory,
+              libraryProfileID != "previous",
+              UserDefaults.standard.string(forKey: Self.legacyOwnerKey) != libraryProfileID else { return previous }
+        let directory = url.deletingLastPathComponent()
+            .appendingPathComponent("Libraries", isDirectory: true)
+            .appendingPathComponent(libraryProfileID, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return PersistenceStoreConfiguration(
+            storeURL: directory.appendingPathComponent(url.lastPathComponent),
+            forceOpenFailure: previous.forceOpenFailure
+        )
+    }
+
+    private func activeDownloadFileStore(_ configuration: PersistenceStoreConfiguration) throws -> DownloadFileStore {
+        guard isolatesCloudLibraries, let url = configuration.storeURL,
+              libraryProfileID != "previous",
+              UserDefaults.standard.string(forKey: Self.legacyOwnerKey) != libraryProfileID else {
+            return try fileStoreFactory()
+        }
+        return try DownloadFileStore(
+            rootURL: url.deletingLastPathComponent().appendingPathComponent("audio", isDirectory: true)
+        )
+    }
+
+    private func assignLegacyLibraryIfPossible(config: SupabaseConfig, keychain: KeychainSessionStore) async {
+        let defaults = UserDefaults.standard
+        if let owner = defaults.string(forKey: Self.legacyOwnerKey) {
+            hasUnassignedLibrary = owner == "unassigned"
+            return
+        }
+        guard let previous = try? configurationFactory(), let url = previous.storeURL,
+              FileManager.default.fileExists(atPath: url.path) else { return }
+
+        if defaults.object(forKey: AutoDownloadSettings.enabledKey) == nil {
+            AutoDownloadSettings.setEnabled(false)
+        }
+        if defaults.object(forKey: AutoDownloadSettings.limitKey) == nil {
+            AutoDownloadSettings.setLimit(.one)
+        }
+
+        var owner = "unassigned"
+        if let existing = try? PersistenceStore.open(previous),
+           let owners = try? await existing.makeSyncStore().knownAccountIDs() {
+            let oldStore = KeychainSessionStore()
+            do {
+                let stored = try oldStore.load()
+                if owners.isEmpty && stored == nil {
+                    owner = "local"
+                } else if let stored, owners == [stored.userID], config.recognizesIssuer(of: stored.accessToken) {
+                    if try keychain.load() == nil { try keychain.save(stored) }
+                    owner = profileID(config: config, userID: stored.userID)
+                }
+            } catch {}
+        }
+        defaults.set(owner, forKey: Self.legacyOwnerKey)
+        hasUnassignedLibrary = owner == "unassigned"
+    }
+
+    public func togglePreviousLibrary() async {
+        guard hasUnassignedLibrary, !isChangingAccount,
+              let authClient, authClient.session == nil else { return }
+        isChangingAccount = true
+        defer { isChangingAccount = false }
+        await stopCurrentLibrary()
+        libraryProfileID = libraryProfileID == "previous" ? "local" : "previous"
+        openLibrary(auth: authClient, config: activeCloudConfig)
+    }
+
+    func stopCurrentLibrary() async {
+        phase = .loading
+        syncScheduler?.stopPeriodic()
+        await syncEngine?.stopAndWait()
+        await refreshCoordinator?.suspend()
+        if activeLibraryWrites > 0 {
+            await withCheckedContinuation { libraryWriteWaiter = $0 }
+        }
+        await playback?.persistForTermination()
+        playback?.stopAndClear(checksCompletion: false)
+        await playback?.waitForPendingCommands()
+        await downloadCoordinator?.suspend()
+        lastSyncResult = nil
+    }
+
+    private func beginLibraryWrite() -> Bool {
+        guard phase == .ready else { return false }
+        activeLibraryWrites += 1
+        return true
+    }
+
+    private func endLibraryWrite() {
+        activeLibraryWrites -= 1
+        if activeLibraryWrites == 0 {
+            libraryWriteWaiter?.resume()
+            libraryWriteWaiter = nil
+        }
+    }
+
     @discardableResult
     public func syncNow() async -> SyncResult {
+        guard !isChangingAccount else { return SyncResult(status: .skipped) }
         if let syncScheduler {
             return await syncScheduler.syncNow()
         }

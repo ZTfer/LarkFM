@@ -12,11 +12,13 @@ public struct FeedRefreshOutcome: Hashable, Sendable {
     public let feedKey: FeedKey
     public let generation: UInt64
     public let phase: FeedRefreshPhase
+    public let newEpisodes: Int
 
-    public init(feedKey: FeedKey, generation: UInt64, phase: FeedRefreshPhase) {
+    public init(feedKey: FeedKey, generation: UInt64, phase: FeedRefreshPhase, newEpisodes: Int = 0) {
         self.feedKey = feedKey
         self.generation = generation
         self.phase = phase
+        self.newEpisodes = newEpisodes
     }
 }
 

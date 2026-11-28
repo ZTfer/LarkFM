@@ -9,6 +9,9 @@ final class RootShellViewModel {
     var showingAddFeed = false
     var clearHistoryConfirm = false
     private(set) var showingSearch = false
+    private(set) var searchFocusRevision = 0
+    private var selectionBeforeSearch: LibrarySidebarSelection?
+    private var episodeBeforeSearch: EpisodeSnapshot?
     private(set) var detailEpisode: EpisodeSnapshot?
 
     init(services: ApplicationServices) {
@@ -34,9 +37,23 @@ final class RootShellViewModel {
         showingAddFeed = true
     }
 
-    func toggleSearch() {
+    func openSearch() {
+        searchFocusRevision += 1
+        guard !showingSearch else { return }
+        selectionBeforeSearch = library.selection
+        episodeBeforeSearch = detailEpisode
         detailEpisode = nil
-        showingSearch.toggle()
+        showingSearch = true
+    }
+
+    func closeSearch() {
+        showingSearch = false
+        if library.selection == .search {
+            library.selection = selectionBeforeSearch ?? .queue
+        }
+        detailEpisode = episodeBeforeSearch
+        episodeBeforeSearch = nil
+        selectionBeforeSearch = nil
     }
 
     func presentEpisode(_ episode: EpisodeSnapshot) {

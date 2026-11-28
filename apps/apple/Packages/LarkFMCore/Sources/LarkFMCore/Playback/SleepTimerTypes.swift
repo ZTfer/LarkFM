@@ -6,11 +6,11 @@ public enum SleepTimerMode: Hashable, Sendable, Codable {
     case endOfEpisode
 
     public static let presets: [SleepTimerMode] = [
-        .minutes(15), .minutes(30), .minutes(45), .minutes(60), .endOfEpisode,
+        .minutes(5), .minutes(10), .minutes(15), .minutes(30), .minutes(45), .minutes(60), .endOfEpisode,
     ]
 }
 
-public struct SleepTimerState: Hashable, Sendable {
+public struct SleepTimerState: Hashable, Sendable, Codable {
     public let mode: SleepTimerMode
     public let firesAt: Date?
 

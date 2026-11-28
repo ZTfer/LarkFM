@@ -6,6 +6,8 @@ public enum CleanupScope: Hashable, Sendable {
     case podcast(FeedKey)
     case keepNewest(feedKey: FeedKey, count: Int)
     case globalPlayedDownloads
+    case allCaches
+    case globalKeepNewest(Int)
 }
 
 public struct CleanupEstimate: Hashable, Sendable {
@@ -27,6 +29,8 @@ public final class CleanupService {
     private let files: DownloadFileStore
     private let episodeState: () -> (any EpisodeStateRepository)?
     private let currentPlayback: () -> EpisodePlaybackIdentity?
+    private let artwork: ArtworkImageLoader
+    private let episodeDate: (FeedKey, EpisodeKey) async -> Date?
     private let subscriptionEpisodes: (FeedKey) async throws -> [EpisodeSnapshot]
 
     public init(
@@ -35,7 +39,9 @@ public final class CleanupService {
         files: DownloadFileStore,
         episodeState: @escaping () -> (any EpisodeStateRepository)?,
         currentPlayback: @escaping () -> EpisodePlaybackIdentity?,
-        subscriptionEpisodes: @escaping (FeedKey) async throws -> [EpisodeSnapshot]
+        subscriptionEpisodes: @escaping (FeedKey) async throws -> [EpisodeSnapshot],
+        episodeDate: @escaping (FeedKey, EpisodeKey) async -> Date? = { _, _ in nil },
+        artwork: ArtworkImageLoader = .shared
     ) {
         self.downloads = downloads
         self.store = store
@@ -43,22 +49,35 @@ public final class CleanupService {
         self.episodeState = episodeState
         self.currentPlayback = currentPlayback
         self.subscriptionEpisodes = subscriptionEpisodes
+        self.episodeDate = episodeDate
+        self.artwork = artwork
+    }
+
+    public func usage() async -> (audio: Int64, artwork: Int64) {
+        let audio = files.listRelativeFiles().compactMap { files.byteSize(relativePath: $0) }.reduce(0, +)
+        return (audio, await artwork.diskUsage().bytes)
     }
 
     public func estimate(_ scope: CleanupScope) async -> CleanupEstimate {
-        let targets = await candidates(for: scope)
+        let targets = (try? await candidates(for: scope)) ?? []
         let protected = targets.filter { isProtected($0) }.count
         let removable = targets.filter { !isProtected($0) }
         let bytes = removable.compactMap(\.byteSize).reduce(Int64(0), +)
+        let images = scope == .allCaches ? await artwork.diskUsage() : (files: 0, bytes: Int64(0))
         return CleanupEstimate(
-            candidateCount: removable.count,
-            estimatedBytes: bytes,
+            candidateCount: removable.count + images.files,
+            estimatedBytes: bytes + images.bytes,
             protectedCount: protected
         )
     }
 
     public func perform(_ scope: CleanupScope) async -> CleanupReport {
-        let targets = await candidates(for: scope)
+        let targets: [DownloadAssetSnapshot]
+        do {
+            targets = try await candidates(for: scope)
+        } catch {
+            return CleanupReport(removedFiles: 0, skippedProtected: 0, freedBytes: 0, failures: [error.localizedDescription])
+        }
         var removed = 0
         var skipped = 0
         var freed: Int64 = 0
@@ -82,7 +101,13 @@ public final class CleanupService {
                 failures.append(String(describing: error))
             }
         }
-        await downloads.reconcileOnLaunch()
+        if scope == .allCaches {
+            let images = await artwork.clearDisk()
+            removed += images.files
+            freed += images.bytes
+            failures += images.failures
+        }
+        await downloads.reloadSnapshots()
         return CleanupReport(
             removedFiles: removed,
             skippedProtected: skipped,
@@ -105,8 +130,8 @@ public final class CleanupService {
         return active
     }
 
-    private func candidates(for scope: CleanupScope) async -> [DownloadAssetSnapshot] {
-        let assets = (try? await store.listAssets()) ?? []
+    private func candidates(for scope: CleanupScope) async throws -> [DownloadAssetSnapshot] {
+        let assets = try await store.listAssets()
         switch scope {
         case .episode(let feedKey, let episodeKey):
             return assets.filter {
@@ -124,6 +149,23 @@ public final class CleanupService {
                     .map(\.episodeKey.rawValue)
             )
             return podcastAssets.filter { !newestKeys.contains($0.episodeKey.rawValue) }
+        case .allCaches:
+            return assets
+        case .globalKeepNewest(let count):
+            var dated: [(asset: DownloadAssetSnapshot, date: Date)] = []
+            for asset in assets {
+                let publication = await episodeDate(asset.feedKey, asset.episodeKey)
+                dated.append((asset, publication ?? .distantPast))
+            }
+            let sorted = dated.sorted {
+                $0.date == $1.date ? $0.asset.id < $1.asset.id : $0.date > $1.date
+            }
+            let valid = sorted.filter {
+                guard $0.asset.isValid, let path = $0.asset.relativePath else { return false }
+                return files.fileExists(relativePath: path)
+            }
+            let keep = Set(valid.prefix(max(0, count)).map { $0.asset.id })
+            return assets.filter { !keep.contains($0.id) }
         case .globalPlayedDownloads:
             guard let stateRepo = episodeState() else { return [] }
             var played: [DownloadAssetSnapshot] = []

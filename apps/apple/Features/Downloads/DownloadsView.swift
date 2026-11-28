@@ -4,6 +4,9 @@ import SwiftUI
 
 struct DownloadsView: View {
     @Bindable var services: ApplicationServices
+    @State private var audioBytes: Int64 = 0
+    @State private var artworkBytes: Int64 = 0
+    @State private var podcasts: [SubscriptionSnapshot] = []
     @State private var cleanupConfirm: CleanupScope?
     @State private var cleanupEstimate: CleanupEstimate?
     @State private var lastReport: CleanupReport?
@@ -18,6 +21,10 @@ struct DownloadsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(8)
+                if let failure = report.failures.first {
+                    Text(UserFacingText.message(failure))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             List {
@@ -94,10 +101,7 @@ struct DownloadsView: View {
                                 }
                                 Spacer()
                                 Button("Delete") {
-                                    cleanupConfirm = .episode(
-                                        feedKey: asset.feedKey,
-                                        episodeKey: asset.episodeKey
-                                    )
+                                    prepareCleanup(.episode(feedKey: asset.feedKey, episodeKey: asset.episodeKey))
                                 }
                                 .buttonStyle(.borderless)
                             }
@@ -106,50 +110,69 @@ struct DownloadsView: View {
                 }
 
                 Section("Cleanup") {
-                    Button("Remove played downloads…") {
-                        cleanupConfirm = .globalPlayedDownloads
+                    LabeledContent("Offline Audio", value: byteLabel(audioBytes))
+                    LabeledContent("Artwork Cache", value: byteLabel(artworkBytes))
+                    Menu("Clean Up…") {
+                        Button("Clear All Caches…") { prepareCleanup(.allCaches) }
+                        Button("Remove Played Downloads…") { prepareCleanup(.globalPlayedDownloads) }
+                        Button("Keep Newest 5 Downloads…") { prepareCleanup(.globalKeepNewest(5)) }
+                        Button("Keep Newest 10 Downloads…") { prepareCleanup(.globalKeepNewest(10)) }
+                        if !podcasts.isEmpty {
+                            Menu("Remove Downloads by Podcast") {
+                                ForEach(podcasts) { podcast in
+                                    Button(podcast.feed?.title ?? podcast.feedKey.rawValue) {
+                                        prepareCleanup(.podcast(podcast.feedKey))
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Stepper("Keep newest \(keepCount) when cleaning a podcast", value: $keepCount, in: 1...20)
-                    Text("Use podcast context menu or episode delete for scoped cleanup.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
-        .task(id: cleanupConfirm.map(String.init(describing:))) {
-            guard let scope = cleanupConfirm, let cleanup = services.cleanupService else { return }
-            cleanupEstimate = await cleanup.estimate(scope)
+        .task(id: services.downloadCoordinator?.revision) {
+            await reloadUsage()
         }
         .confirmationDialog(
             cleanupDialogTitle,
             isPresented: Binding(
                 get: { cleanupConfirm != nil },
-                set: { if !$0 { cleanupConfirm = nil; cleanupEstimate = nil } }
+                set: { if !$0 { cleanupConfirm = nil } }
             ),
-            titleVisibility: .visible
-        ) {
+            titleVisibility: .visible,
+            presenting: cleanupConfirm
+        ) { scope in
             Button("Clean Up", role: .destructive) {
                 Task {
-                    guard let scope = cleanupConfirm else { return }
                     lastReport = await services.cleanupService?.perform(scope)
                     cleanupConfirm = nil
-                    cleanupEstimate = nil
                     services.downloadRevision &+= 1
+                    await reloadUsage()
                 }
             }
-            Button("Cancel", role: .cancel) {
-                cleanupConfirm = nil
-                cleanupEstimate = nil
-            }
-        } message: {
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
             if let estimate = cleanupEstimate {
-                Text(
-                    "About \(estimate.candidateCount) files (\(byteLabel(estimate.estimatedBytes))). Protected: \(estimate.protectedCount)."
-                )
-            } else {
-                Text("Estimating…")
+                Text("About \(estimate.candidateCount) files (\(byteLabel(estimate.estimatedBytes))). Protected: \(estimate.protectedCount).")
             }
         }
+    }
+
+    private func prepareCleanup(_ scope: CleanupScope) {
+        Task {
+            cleanupEstimate = await services.cleanupService?.estimate(scope)
+            cleanupConfirm = scope
+        }
+    }
+
+    private func reloadUsage() async {
+        if let usage = await services.cleanupService?.usage() {
+            audioBytes = usage.audio
+            artworkBytes = usage.artwork
+        }
+        let downloads = Set(services.downloadCoordinator?.assets.map(\.feedKey) ?? [])
+        podcasts = ((try? await services.subscriptionRepository?.listSubscriptions(includingCancelled: true)) ?? [])
+            .filter { downloads.contains($0.feedKey) }
     }
 
     private var cleanupDialogTitle: String {
@@ -160,7 +183,9 @@ struct DownloadsView: View {
             return String(localized: "Delete this download?")
         case .podcast:
             return String(localized: "Delete all downloads for this podcast?")
-        case .keepNewest:
+        case .allCaches:
+            return String(localized: "Clear downloaded audio and artwork caches?")
+        case .keepNewest, .globalKeepNewest:
             return String(localized: "Delete older downloads?")
         case nil:
             return String(localized: "Clean up downloads?")

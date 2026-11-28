@@ -12,6 +12,7 @@ struct OPMLImportView: View {
     @State private var report: OPMLImportReport?
     @State private var isBusy = false
     @State private var showImporter = false
+    @State private var autoDownload = false
 
     var body: some View {
         NavigationStack {
@@ -26,6 +27,7 @@ struct OPMLImportView: View {
                     )
                 } else {
                     List {
+                        Toggle("Apply Auto-Download Policy", isOn: $autoDownload)
                         ForEach(plan) { item in
                             Toggle(isOn: Binding(
                                 get: { selected.contains(item.id) },
@@ -137,7 +139,9 @@ struct OPMLImportView: View {
         let service = OPMLImportService(repository: repository)
         let toImport = plan.filter { selected.contains($0.id) && !$0.alreadySubscribed }
         let skippedSelected = plan.filter { $0.alreadySubscribed }.count
-        let imported = await service.importSelected(toImport)
+        let imported = await service.importSelected(toImport) { preview in
+            try await services.confirmSubscription(preview, autoDownload: autoDownload)
+        }
         report = OPMLImportReport(
             subscribed: imported.subscribed,
             skippedExisting: imported.skippedExisting + skippedSelected,

@@ -97,6 +97,16 @@ struct AddFeedView: View {
             TextField("RSS URL", text: $model.rawURL)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(Text("RSS URL"))
+            if !model.feedChoices.isEmpty {
+                Section("Choose an RSS Feed") {
+                    ForEach(model.feedChoices, id: \.self) { url in
+                        Button(url.absoluteString) {
+                            model.rawURL = url.absoluteString
+                            Task { await model.loadPreview() }
+                        }
+                    }
+                }
+            }
             if case .failed(let message) = model.phase {
                 Text(message)
                     .foregroundStyle(.red)

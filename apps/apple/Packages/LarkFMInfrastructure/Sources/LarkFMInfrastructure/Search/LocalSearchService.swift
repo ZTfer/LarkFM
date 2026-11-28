@@ -10,6 +10,7 @@ public final class LocalSearchService {
     public private(set) var isSearching = false
     public private(set) var generation: UInt64 = 0
 
+    private var searchTask: Task<Void, Never>?
     private let repositoryProvider: () -> (any SubscriptionRepository)?
 
     public init(repositoryProvider: @escaping () -> (any SubscriptionRepository)?) {
@@ -17,7 +18,9 @@ public final class LocalSearchService {
     }
 
     public func updateQuery(_ raw: String) {
+        searchTask?.cancel()
         query = raw
+        hits = []
         generation &+= 1
         let request = SearchRequest(rawQuery: raw, generation: generation)
         let captured = generation
@@ -27,7 +30,12 @@ public final class LocalSearchService {
             isSearching = false
             return
         }
-        Task { await self.perform(request, expectedGeneration: captured) }
+        searchTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(160))
+                await self?.perform(request, expectedGeneration: captured)
+            } catch {}
+        }
     }
 
     private func perform(_ request: SearchRequest, expectedGeneration: UInt64) async {

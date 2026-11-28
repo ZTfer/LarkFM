@@ -9,6 +9,28 @@ struct HTTPAuthAndSyncRemoteTests {
         SupabaseConfig(url: "https://example.supabase.co", anonKey: "anon-test-key")
     }
 
+    @Test func expiredSessionUsesSingleRefreshAndSavesRotatedCredentials() async throws {
+        TestURLProtocol.reset()
+        try TestURLProtocol.enqueue(.json(200, object: [
+            "access_token": "fresh", "refresh_token": "rotated", "expires_in": 3600,
+            "user": ["id": "u", "email": "u@example.test"],
+        ]))
+        let store = InMemoryAuthSessionStore()
+        try store.save(AuthSession(
+            userID: "u", email: "u@example.test", accessToken: "old",
+            refreshToken: "old-refresh", expiresAt: .distantPast
+        ))
+        let client = HTTPAuthClient(config: configuredConfig(), store: store, urlSession: TestURLProtocol.makeSession())
+        _ = try await client.restore()
+        async let first = client.validSession()
+        async let second = client.validSession()
+        let sessions = try await [first, second]
+        #expect(sessions.allSatisfy { $0?.accessToken == "fresh" })
+        #expect(try store.load()?.refreshToken == "rotated")
+        #expect(TestURLProtocol.recordedRequests().count == 1)
+        #expect(TestURLProtocol.recordedRequests().first?.url?.query == "grant_type=refresh_token")
+    }
+
     @Test func inMemoryAuthStoreRoundTripAndClear() throws {
         let store = InMemoryAuthSessionStore()
         let sess = AuthSession(userID: "u1", email: "a@b.c", accessToken: "tok", refreshToken: "r")

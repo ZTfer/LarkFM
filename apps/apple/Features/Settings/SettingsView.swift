@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Bindable var services: ApplicationServices
+    var onGoogleSignIn: (() async throws -> Void)? = nil
+    @State private var backgroundRefresh = RefreshSettings.backgroundEnabled()
     @State private var refreshInterval: RefreshInterval = RefreshSettings.load()
     @State private var continuousPlay = PlaybackSettings.continuousPlay()
     @State private var skipBack = PlaybackSettings.skipBackSeconds()
@@ -145,11 +147,20 @@ struct SettingsView: View {
                 Text("30 minutes").tag(RefreshInterval.minutes30)
                 Text("1 hour").tag(RefreshInterval.minutes60)
                 Text("2 hours").tag(RefreshInterval.minutes120)
+                Text("3 hours").tag(RefreshInterval.minutes180)
                 Text("6 hours").tag(RefreshInterval.minutes360)
+                Text("12 hours").tag(RefreshInterval.minutes720)
+                Text("24 hours").tag(RefreshInterval.minutes1440)
             }
             .onChange(of: refreshInterval) { _, value in
+                RefreshSettings.save(value)
                 services.refreshCoordinator?.setInterval(value)
             }
+            Toggle("Background Refresh", isOn: $backgroundRefresh)
+                .onChange(of: backgroundRefresh) { _, enabled in
+                    RefreshSettings.setBackgroundEnabled(enabled)
+                    services.refreshCoordinator?.setBackgroundEnabled(enabled)
+                }
         }
     }
 
@@ -198,7 +209,7 @@ struct SettingsView: View {
                 }
             Picker("Default auto-download limit", selection: $autoDownloadLimit) {
                 ForEach(AutoDownloadLimit.allCases, id: \.rawValue) { limit in
-                    Text("Latest \(limit.rawValue)").tag(limit)
+                    Text(limit.displayLabel).tag(limit)
                 }
             }
             .onChange(of: autoDownloadLimit) { _, value in
@@ -239,9 +250,12 @@ struct SettingsView: View {
                     ? String(localized: "Cloud config saved.")
                     : String(localized: "Config saved but still incomplete / placeholder.")
             }
+            .disabled(services.isChangingAccount)
         }
         Section("Account") {
-            if !services.authConfigured {
+            if services.isChangingAccount {
+                ProgressView("Updating Account…")
+            } else if !services.authConfigured {
                 Text("Enter Supabase URL and anon key above, or set SUPABASE_URL / SUPABASE_ANON_KEY in the environment.")
                     .foregroundStyle(.secondary)
             } else if let session = services.authSession {
@@ -258,11 +272,15 @@ struct SettingsView: View {
                         await refreshAccountStatus()
                     }
                 }
+                if let result = services.lastSyncResult {
+                    Text(UserFacingText.syncStatus(result.status))
+                    if let message = result.error {
+                        Text(UserFacingText.message(message)).font(.caption)
+                    }
+                }
                 Button("Sign Out", role: .destructive) {
                     Task {
-                        try? await services.signOut()
-                        accountMessage = String(localized: "Signed out")
-                        await refreshAccountStatus()
+                        await signOut()
                     }
                 }
             } else {
@@ -298,6 +316,29 @@ struct SettingsView: View {
                     }
                     .disabled(authEmail.isEmpty || authPassword.isEmpty)
                 }
+                if let onGoogleSignIn {
+                    Button("Continue with Google") {
+                        Task {
+                            do {
+                                try await onGoogleSignIn()
+                                accountMessage = String(localized: "Signed in")
+                                await refreshAccountStatus()
+                            } catch is CancellationError {
+                                accountMessage = String(localized: "Google sign-in canceled.")
+                            } catch {
+                                accountMessage = UserFacingText.error(error)
+                            }
+                        }
+                    }
+                }
+            }
+            if services.hasUnassignedLibrary, services.authSession == nil, !services.isChangingAccount {
+                Text("A previous library has no confirmed account. You can open it locally.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button(services.libraryProfileID == "previous" ? "Return to Local Library" : "Open Previous Library") {
+                    Task { await services.togglePreviousLibrary() }
+                }
             }
             if let accountMessage {
                 Text(accountMessage)
@@ -314,6 +355,16 @@ struct SettingsView: View {
                 diagnosticsText = services.exportDiagnostics()
                 showDiagnostics = true
             }
+        }
+    }
+
+    private func signOut() async {
+        do {
+            try await services.signOut()
+            accountMessage = String(localized: "Signed out")
+            await refreshAccountStatus()
+        } catch {
+            accountMessage = UserFacingText.error(error)
         }
     }
 
@@ -354,5 +405,19 @@ private struct OPMLFileDocument: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+
+extension AutoDownloadLimit {
+    var displayLabel: LocalizedStringKey {
+        switch self {
+        case .one, .two, .three, .five, .ten: "Latest \(rawValue)"
+        case .past24Hours: "Past 24 Hours"
+        case .past7Days: "Past 7 Days"
+        case .past14Days: "Past 14 Days"
+        case .past30Days: "Past 30 Days"
+        case .all: "All Episodes"
+        }
     }
 }

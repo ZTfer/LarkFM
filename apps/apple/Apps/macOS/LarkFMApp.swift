@@ -1,15 +1,18 @@
 import AppKit
+import AuthenticationServices
 import LarkFMInfrastructure
 import SwiftUI
 
 @main
 struct LarkFMApp: App {
     @NSApplicationDelegateAdaptor(LarkFMAppDelegate.self) private var appDelegate
-    @State private var services = ApplicationServices()
+    @State private var services = ApplicationServices(isolatesCloudLibraries: true)
+    @State private var googleAuthentication = GoogleAuthenticationSession()
 
     var body: some Scene {
         WindowGroup {
             RootShellView(services: services)
+                .id(services.libraryProfileID)
                 .frame(minWidth: 600, minHeight: 480)
                 .modifier(MacWindowUltraThickBackground())
                 .background(MacWindowChrome())
@@ -31,6 +34,8 @@ struct LarkFMApp: App {
                     services.playback?.togglePlayPause()
                 }
                 .keyboardShortcut("p", modifiers: [.command])
+                Button("Stop Playback") { services.playback?.stopAndClear() }
+                    .disabled(services.playback?.current == nil)
                 Button("Skip Backward") {
                     services.playback?.skipBackward()
                 }
@@ -53,7 +58,9 @@ struct LarkFMApp: App {
 
         // DockSpark-style: system Settings scene (⌘, / App menu / SettingsLink).
         Settings {
-            SettingsView(services: services)
+            SettingsView(services: services) {
+                try await services.signInWithGoogle(open: googleAuthentication.open)
+            }
         }
         .windowResizability(.contentSize)
     }
@@ -81,5 +88,48 @@ final class LarkFMAppDelegate: NSObject, NSApplicationDelegate {
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+}
+
+
+@MainActor
+enum MacClipboard {
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+
+@MainActor
+private final class GoogleAuthenticationSession: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var session: ASWebAuthenticationSession?
+    private weak var anchor: NSWindow?
+
+    func open(_ url: URL, _ scheme: String) async throws -> URL {
+        anchor = NSApp.keyWindow
+        guard anchor != nil, session == nil else { throw SyncAuthError.invalidCallback }
+        defer {
+            session = nil
+            anchor = nil
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            let request = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { callback, error in
+                if let callback {
+                    continuation.resume(returning: callback)
+                } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    continuation.resume(throwing: error ?? SyncAuthError.invalidCallback)
+                }
+            }
+            request.presentationContextProvider = self
+            session = request
+            if !request.start() { continuation.resume(throwing: SyncAuthError.invalidCallback) }
+        }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        anchor ?? NSApp.keyWindow ?? ASPresentationAnchor()
     }
 }

@@ -47,14 +47,15 @@ public final class AVPlayerEngine: PlaybackEngine {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let session = self.boundSessionID else { return }
-                self.onEnded?(session)
+                guard let self, self.boundSessionID == sessionID else { return }
+                self.onEnded?(sessionID)
             }
         }
 
         itemStatusObservation = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
             Task { @MainActor in
-                guard let self, let session = self.boundSessionID else { return }
+                guard let self, self.boundSessionID == sessionID else { return }
+                let session = sessionID
                 switch observedItem.status {
                 case .readyToPlay:
                     self.onStatus?(.paused, session)
@@ -109,6 +110,10 @@ public final class AVPlayerEngine: PlaybackEngine {
         if player.timeControlStatus == .playing || player.rate > 0 {
             player.rate = rate
         }
+    }
+
+    public func setVolume(_ volume: Float) {
+        player.volume = volume
     }
 
     public func currentPositionMs() -> Int {

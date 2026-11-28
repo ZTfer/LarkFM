@@ -46,6 +46,16 @@ public protocol EpisodeStateRepository: Sendable {
 
 /// Progress persistence helpers shared by controllers and tests.
 public enum PlaybackProgressPolicy: Sendable {
+    public static func isFinished(positionMs: Int, durationMs: Int?) -> Bool {
+        guard let durationMs, durationMs > 0, positionMs >= 0, positionMs <= durationMs else {
+            return false
+        }
+        if durationMs <= 300_000 {
+            return Double(positionMs) / Double(durationMs) >= 0.95
+        }
+        return durationMs - positionMs <= 60_000
+    }
+
     public static let throttleInterval: TimeInterval = 5
 
     /// Whether a periodic tick should write, given last successful persist time.

@@ -6,22 +6,29 @@ public enum RefreshInterval: String, Hashable, Sendable, Codable, CaseIterable {
     case minutes30 = "30"
     case minutes60 = "60"
     case minutes120 = "120"
+    case minutes180 = "180"
     case minutes360 = "360"
+    case minutes720 = "720"
+    case minutes1440 = "1440"
 
     public var timeInterval: TimeInterval? {
-        switch self {
-        case .off: return nil
-        case .minutes30: return 30 * 60
-        case .minutes60: return 60 * 60
-        case .minutes120: return 120 * 60
-        case .minutes360: return 360 * 60
-        }
+        Int(rawValue).map { TimeInterval($0 * 60) }
     }
 
     public static let `default`: RefreshInterval = .minutes60
 }
 
 public enum RefreshSettings {
+    private static let backgroundKey = "larkfm.backgroundRefresh"
+
+    public static func backgroundEnabled(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: backgroundKey) == nil || defaults.bool(forKey: backgroundKey)
+    }
+
+    public static func setBackgroundEnabled(_ enabled: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(enabled, forKey: backgroundKey)
+    }
+
     public static let userDefaultsKey = "larkfm.refreshInterval"
 
     public static func load(from defaults: UserDefaults = .standard) -> RefreshInterval {

@@ -11,6 +11,8 @@ public actor SyncEngine {
     private let store: any SyncStore
     private let local: any SyncLocalActions
     private var syncing = false
+    private var suspended = false
+    private var stopWaiters: [CheckedContinuation<Void, Never>] = []
     private let logger = Logger(subsystem: "studio.mellowbit.larkfm", category: "sync")
 
     public init(
@@ -26,19 +28,31 @@ public actor SyncEngine {
     }
 
     public func sync() async -> SyncResult {
-        if syncing {
+        if syncing || suspended || Task.isCancelled {
             return SyncResult(status: .skipped)
         }
         syncing = true
-        defer { syncing = false }
+        defer {
+            syncing = false
+            for waiter in stopWaiters { waiter.resume() }
+            stopWaiters.removeAll()
+        }
 
         guard auth.isConfigured else {
             return SyncResult(status: .skipped, error: "supabase not configured")
         }
-        guard let sess = auth.session, !sess.userID.isEmpty else {
-            logger.warning("Sync skipped: user not authenticated")
-            return SyncResult(status: .skipped, error: "user not authenticated")
+        let sess: AuthSession
+        do {
+            guard let active = try await auth.validSession(), !active.userID.isEmpty else {
+                return SyncResult(status: .skipped, error: "Sign in to sync.")
+            }
+            sess = active
+        } catch SyncAuthError.sessionExpired {
+            return SyncResult(status: .failed, error: "Your session expired. Sign in again to sync.")
+        } catch {
+            return SyncResult(status: .failed, error: "Could not refresh your session. Try again.")
         }
+        guard !suspended, !Task.isCancelled else { return SyncResult(status: .skipped) }
 
         logger.info("🔄 [SYNC] Starting sync...")
         var result = SyncResult(status: .success)
@@ -130,6 +144,7 @@ public actor SyncEngine {
             return pullFailed(&result, step: "pull_queue_items", error: error)
         }
 
+        guard !suspended, !Task.isCancelled else { return SyncResult(status: .skipped) }
         result.pushStarted = true
 
         await runPushStep(name: "push_podcasts", into: &result) {
@@ -182,6 +197,13 @@ public actor SyncEngine {
             logger.warning("⚠️ [SYNC] Sync finished with step failures; lastSyncTime not advanced")
         }
         return result
+    }
+
+    public func stopAndWait() async {
+        suspended = true
+        if syncing {
+            await withCheckedContinuation { stopWaiters.append($0) }
+        }
     }
 
     public func lastSyncTime() async -> Date? {

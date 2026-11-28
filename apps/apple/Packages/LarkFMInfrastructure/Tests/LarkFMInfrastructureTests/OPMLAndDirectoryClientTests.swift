@@ -85,3 +85,19 @@ private struct StubFeedFetcher: FeedFetching {
         return (Data(xml.utf8), url)
     }
 }
+
+
+@Test func webpageDiscoveryResolvesAndDeduplicatesRSSLinks() throws {
+    let page = try #require(URL(string: "https://example.org/show/index.html"))
+    let html = """
+    <!doctype html><html><head>
+    <link href='../one.xml?x=1&amp;y=2' type='application/rss+xml' rel='alternate'>
+    <LINK REL="alternate" TYPE="application/rss+xml" HREF="/one.xml?x=1&amp;y=2">
+    <link rel=alternate type=application/rss+xml href=https://elsewhere.example/two.xml>
+    <link rel=alternate type=application/rss+xml href=javascript:bad>
+    </head></html>
+    """
+    #expect(FeedPreviewService.discoveredFeeds(in: Data(html.utf8), pageURL: page).map(\.absoluteString) == [
+        "https://example.org/one.xml?x=1&y=2", "https://elsewhere.example/two.xml"
+    ])
+}

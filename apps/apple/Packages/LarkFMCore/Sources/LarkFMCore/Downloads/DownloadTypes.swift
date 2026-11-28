@@ -104,8 +104,30 @@ public struct CleanupReport: Hashable, Sendable {
 
 public enum AutoDownloadLimit: Int, Hashable, Sendable, Codable, CaseIterable {
     case one = 1
+    case two = 2
     case three = 3
     case five = 5
+    case ten = 10
+    case past24Hours = -1
+    case past7Days = -7
+    case past14Days = -14
+    case past30Days = -30
+    case all = 0
+
+    public func eligibleEpisodes(_ episodes: [EpisodeSnapshot], now: Date = Date()) -> [EpisodeSnapshot] {
+        let playable = episodes.filter {
+            guard let raw = $0.enclosureURL, let url = URL(string: raw) else { return false }
+            return url.host != nil && ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+        }.sorted {
+            let lhs = $0.pubDate ?? .distantPast
+            let rhs = $1.pubDate ?? .distantPast
+            return lhs == rhs ? $0.id < $1.id : lhs > rhs
+        }
+        if self == .all { return playable }
+        if rawValue > 0 { return Array(playable.filter { $0.pubDate != nil }.prefix(rawValue)) }
+        let cutoff = now.addingTimeInterval(86_400 * Double(rawValue))
+        return playable.filter { $0.pubDate.map { $0 >= cutoff } ?? false }
+    }
 }
 
 public protocol DownloadRepository: Sendable {

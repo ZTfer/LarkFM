@@ -166,6 +166,12 @@ enum UserFacingText {
 
     private static func syncAuth(_ error: SyncAuthError) -> String {
         switch error {
+        case .sessionExpired:
+            return String(localized: "Your session expired. Sign in again to sync.")
+        case .confirmEmail:
+            return String(localized: "Check your email to confirm your account, then sign in.")
+        case .invalidCallback:
+            return String(localized: "The Google sign-in response was invalid. Try again.")
         case .notConfigured:
             return String(localized: "Cloud sync is not configured.")
         case .http(let status, _):

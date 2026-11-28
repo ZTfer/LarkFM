@@ -24,7 +24,16 @@ public struct KeychainSessionStore: AuthSessionStoring, Sendable {
     public func save(_ session: AuthSession) throws {
         let payload = KeychainSessionPayload(session)
         let data = try JSONEncoder().encode(payload)
-        try clear()
+        let identity: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        let updated = SecItemUpdate(
+            identity as CFDictionary, [kSecValueData as String: data] as CFDictionary
+        )
+        if updated == errSecSuccess { return }
+        guard updated == errSecItemNotFound else { throw SyncAuthError.keychain(updated) }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -97,6 +106,9 @@ private struct KeychainSessionPayload: Codable {
 
 public enum SyncAuthError: Error, Sendable, Equatable {
     case notConfigured
+    case sessionExpired
+    case confirmEmail
+    case invalidCallback
     case http(Int, String)
     case keychain(OSStatus)
     case decoding

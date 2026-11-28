@@ -45,7 +45,31 @@ public struct SupabaseConfig: Sendable, Equatable {
         let lowerKey = anonKey.lowercased()
         if lowerURL.contains("your_project") || lowerURL.contains("placeholder") { return false }
         if lowerKey.contains("your_") || lowerKey.contains("placeholder") { return false }
-        return lowerURL.hasPrefix("http://") || lowerURL.hasPrefix("https://")
+        guard let parts = URLComponents(string: url), let host = parts.host?.lowercased(),
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else { return false }
+        return parts.scheme?.lowercased() == "https"
+            || (parts.scheme?.lowercased() == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
+    }
+
+    var projectIdentity: String {
+        guard var parts = URLComponents(string: trimmedBaseURL) else { return trimmedBaseURL }
+        parts.scheme = parts.scheme?.lowercased()
+        parts.host = parts.host?.lowercased()
+        if (parts.scheme == "https" && parts.port == 443) || (parts.scheme == "http" && parts.port == 80) {
+            parts.port = nil
+        }
+        return parts.string ?? trimmedBaseURL
+    }
+
+    func recognizesIssuer(of token: String) -> Bool {
+        let segments = token.split(separator: ".")
+        guard segments.count == 3 else { return false }
+        var encoded = segments[1].replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
+        guard let data = Data(base64Encoded: encoded),
+              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return payload["iss"] as? String == projectIdentity + "/auth/v1"
     }
 
     public var trimmedBaseURL: String {

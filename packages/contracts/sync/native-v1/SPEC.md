@@ -59,8 +59,8 @@ tombstones. Do not infer deletes by mirroring snapshot diffs alone.
 | Login / app start while logged in | Immediate sync + 5-minute periodic timer |
 | Playback-related local writes | Debounced sync (10 seconds) |
 | Manual | `syncNow()`; no-op if already syncing |
-| Account switch | Clear previous user's local library user-state + sync meta, then sync |
-| Logout | Stop periodic sync; clear that user's `lastSyncTime` + tombstones |
+| Account switch | Select the correct user library before syncing. macOS keeps one local library per backend project and user. |
+| Logout | Stop periodic sync. macOS switches to its offline library and preserves the account library, cursor and tombstones for re-entry. |
 
 Device preferences (rate, skip, refresh interval, theme-less appearance) are
 **not** synced.

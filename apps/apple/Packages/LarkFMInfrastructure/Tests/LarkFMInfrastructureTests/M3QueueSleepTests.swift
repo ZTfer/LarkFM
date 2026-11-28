@@ -167,7 +167,7 @@ func sleepTimerMinutesModeFiresAndCancelClearsState() async throws {
 }
 
 @Test @MainActor
-func continuousPlayConsumesQueueWhenSleepOff() async throws {
+func continuousPlayKeepsNextItemQueuedUntilItFinishes() async throws {
     let engine = FakePlaybackEngine()
     let repo = InMemoryEpisodeStateRepository()
     let queue = InMemoryQueueRepository()
@@ -204,7 +204,30 @@ func continuousPlayConsumesQueueWhenSleepOff() async throws {
     engine.emitEnded()
     await controller.waitForPendingCommands()
     #expect(controller.current?.episodeKey == b.episodeKey)
+    #expect(try await queue.listQueue().map(\.episodeKey) == [b.episodeKey])
+    engine.emitEnded()
+    await controller.waitForPendingCommands()
     #expect(try await queue.listQueue().isEmpty)
+}
+
+@Test @MainActor
+func sleepTimerRestoresActiveModeAndDiscardsExpiredDeadline() throws {
+    let suite = "larkfm.sleep.test." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let now = Date()
+    SleepTimer(defaults: defaults).setMode(.minutes(5), referenceNow: now)
+    let timer = SleepTimer(defaults: defaults)
+    timer.restore(now: now.addingTimeInterval(10))
+    #expect(timer.state.mode == .minutes(5))
+    #expect(timer.state.firesAt == now.addingTimeInterval(300))
+    timer.restore(now: now.addingTimeInterval(400))
+    #expect(timer.state == .inactive)
+    timer.setMode(.endOfEpisode)
+    let restored = SleepTimer(defaults: defaults)
+    restored.restore(now: now)
+    #expect(restored.state.mode == .endOfEpisode)
+    #expect(restored.handleEpisodeEnded())
 }
 
 actor InMemoryQueueRepository: QueueRepository {

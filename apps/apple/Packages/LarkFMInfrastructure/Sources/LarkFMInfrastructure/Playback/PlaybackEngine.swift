@@ -14,7 +14,12 @@ public protocol PlaybackEngine: AnyObject {
     func seek(toMs positionMs: Int) async
     func stop()
     func setRate(_ rate: Float)
+    func setVolume(_ volume: Float)
     func currentPositionMs() -> Int
     func currentDurationMs() -> Int?
     func currentRate() -> Float
+}
+
+public extension PlaybackEngine {
+    func setVolume(_ volume: Float) {}
 }

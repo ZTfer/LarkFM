@@ -4,6 +4,12 @@ import SwiftData
 
 @ModelActor
 public actor SyncBookkeepingStore: SyncStore {
+    func knownAccountIDs() throws -> Set<String> {
+        let meta = try modelContext.fetch(FetchDescriptor<SyncMetaRecord>()).map(\.userID)
+        let tombstones = try modelContext.fetch(FetchDescriptor<SyncTombstoneRecord>()).map(\.userID)
+        return Set(meta + tombstones).subtracting(["", "local-catalog"])
+    }
+
     public func upsertPodcastMap(_ map: CloudPodcastMap) async throws {
         let feedKey = map.feedKey.rawValue
         var descriptor = FetchDescriptor<CloudPodcastMapRecord>(
