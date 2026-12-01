@@ -1,6 +1,6 @@
 # LarkFM Apple（iOS + macOS）
 
-原生 Apple 客户端。M1 工程基础与 M2-01～03（native-v1 契约、RSS 解析、添加订阅 UI）已落地；刷新协调与 E1 播放后续交付。
+原生 Apple 客户端，当前聚焦 macOS。订阅、刷新、播放、队列、收藏、历史、下载、搜索和 OPML 已在 `LarkFMCore`、`LarkFMInfrastructure` 与共享 Feature 中实现。macOS 启动默认关闭账号与同步。iOS 有独立 target，界面复用 `RootShellView`；M5 暂缓，不把 iOS 壳回写进 macOS。验收清单仍需单独记录，代码存在不等于用例已勾完。
 
 ## 工具链（M1 固定）
 
@@ -10,7 +10,7 @@
 | Swift | 6.4.2（工程 `SWIFT_VERSION=6.0` 语言模式） |
 | 最低系统 | iOS 17.6 / macOS 14.6 |
 | Bundle ID | macOS `studio.mellowbit.larkfm`；iOS `studio.mellowbit.larkfm.ios` |
-| 持久化 | SwiftData + SchemaV1（不接 CloudKit） |
+| 持久化 | SwiftData + VersionedSchema（迁移计划含 V1–V3、V5–V7；不接 CloudKit） |
 
 ## 目录结构
 

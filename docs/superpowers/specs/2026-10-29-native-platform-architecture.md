@@ -1,13 +1,20 @@
 # LarkFM 全原生客户端技术方案
 
 - 日期：2026-10-29
-- 状态：技术提案；开发方向已由维护者确认，具体架构采用本文建议
+- 状态：技术提案仍是各端边界的依据；2026-12-01 起代码已越过骨架，见下方「实现现状」
 - 开发方向：Apple 从零开发；Windows、Android 后续分别使用各自的原生语言与框架
 - 旧 Flutter 的角色：功能和业务逻辑参考，不承担新客户端运行、兼容、迁移或验收职责
 - 范围：平台选型、Apple 架构、共享契约、数据边界、系统服务与交付阶段
-- 本次仅制定方案，不代表原生业务代码已经实现
 
-配套开发文档：[MVP 范围与产品规则](2026-10-29_mvp_scope.md)、[分阶段交付计划](../plans/2026-10-29_mvp_delivery_plan.md)、[验收清单](2026-10-29_mvp_acceptance.md)。这些文档细化 macOS 首版范围与执行方式，不代表其中功能已经落地。
+## 实现现状（2026-12-01）
+
+- macOS：订阅、刷新、播放、队列、收藏、历史、下载、搜索和 OPML 在 `LarkFMCore`、`LarkFMInfrastructure` 与共享 Feature 中。启动默认关闭账号与同步。
+- iOS：独立 target。界面复用共享 `RootShellView`。M5 暂缓，不把 iOS 壳回写进 macOS。
+- linux-mygo：L6（登录、pull/push、墓碑、周期同步）。实机 Supabase 与安装包不是本机开发门。
+- Android 没有 Gradle 工程，Windows 工程未创建。
+- 验收清单里的用例仍要单独勾选。本文不代替验收记录。
+
+配套开发文档：[MVP 范围与产品规则](2026-10-29_mvp_scope.md)、[分阶段交付计划](../plans/2026-10-29_mvp_delivery_plan.md)、[验收清单](2026-10-29_mvp_acceptance.md)。这些文档细化 macOS 首版范围与执行方式。验收是否通过以清单记录为准。
 
 ## 1. 决策与取代关系
 
@@ -18,7 +25,7 @@
 | Apple | Swift 6、SwiftUI、Observation、SwiftData、AVFoundation、URLSession | 首先开发，macOS 验证业务闭环，随后完成 iOS/iPadOS |
 | Windows | C#、.NET、WinUI 3、Windows App SDK、SQLite | Apple 稳定后单独启动 |
 | Android | Kotlin、Jetpack Compose、Coroutines/Flow、Room、Media3 | Apple 稳定后单独启动；与 Windows 的先后顺序届时决定 |
-| Linux | MyGo + Go（试验线，`apps/linux-mygo`） | E1 最早体验已在开发机落地；Linux 实机与完整收听闭环后置于 Apple 本地闭环之后，不阻塞 MVP |
+| Linux | MyGo + Go（试验线，`apps/linux-mygo`） | 当前 L6（登录、pull/push、墓碑）。实机 Supabase 与安装包后置，不阻塞 macOS MVP |
 
 Apple 内部共享 Swift 业务与基础设施代码；Apple、Windows、Android 之间共享协议与数据文件。三个平台分别实现领域逻辑、本地数据库、播放器、下载器和 UI。无需 KMP、Rust 内核、FFI、Flutter 容器或跨端 UI 框架。
 
@@ -50,7 +57,7 @@ macOS 主窗口只保留 SwiftUI `App` 壳。侧栏、工具栏、列表和播�
 
 ## 3. 仓库组织与共享边界
 
-以下是目标结构，不表示对应目录或工程当前均已存在：
+以下是目标结构。`windows/`、Android Gradle 工程、`LarkFMDesign`、`api/native-v1/` 和 `parity/` 仍未创建；其余目录已在仓库中。
 
 ```text
 apps/
@@ -66,7 +73,7 @@ apps/
       LarkFMDesign/              # 后续按实际复用需求评估，macOS MVP 不创建
   windows/                       # 后续创建 C# solution
   android/                       # 后续创建 Gradle 工程
-  linux-mygo/                    # Linux MyGo 试验线（E1）
+  linux-mygo/                    # Linux MyGo 试验线（当前 L6）
   desktop/                       # 旧 Flutter 参考实现，当前保留原路径
 packages/
   contracts/
@@ -82,7 +89,7 @@ scripts/                        # 各端命令入口与契约校验
 supabase/                       # 联网阶段的新后端 migrations 与本地测试配置
 ```
 
-当前 Apple 是一个共用 app target 的骨架。M1 将它调整为 iOS/macOS 两个 app target，分别管理 bundle ID、entitlements、scene 和生命周期。两者引用相同的本地 packages；不重新创建整个仓库。
+Apple 已有独立的 macOS 与 iOS app target，分别管理 bundle ID、entitlements、scene 和生命周期，并引用相同的本地 packages。macOS 是当前产品壳。iOS target 存在，导航仍复用共享 `RootShellView`，M5 之前不把它当成独立壳。
 
 跨平台共享的是：功能定义、实体身份规则、网络协议、错误语义、Feed 夹具、业务黄金用例、品牌资产与文案 key。各端拥有不同的实体类型和持久化 schema，以适合自身平台。
 

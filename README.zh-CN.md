@@ -2,11 +2,11 @@
 
 # LarkFM
 
-全原生播客客户端，采用 monorepo 组织。先使用 Swift + SwiftUI 从零开发 Apple 客户端，后续 Windows 使用 C# + WinUI 3，Android 使用 Kotlin + Jetpack Compose。现有 Flutter 位于 [`apps/desktop`](apps/desktop)，仅作功能与业务逻辑参考，新客户端不要求兼容旧数据、接口或实现。原生端目前仍为骨架：[`apps/apple`](apps/apple) 是占位 Xcode 工程，[`apps/android`](apps/android) 只有目录，Windows 工程尚未创建。当前方案见 [全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。
+全原生播客客户端，采用 monorepo 组织。先使用 Swift + SwiftUI 从零开发 Apple 客户端，后续 Windows 使用 C# + WinUI 3，Android 使用 Kotlin + Jetpack Compose。现有 Flutter 位于 [`apps/desktop`](apps/desktop)，仅作功能与业务逻辑参考，新客户端不要求兼容旧数据、接口或实现。当前产品面是 macOS：订阅、刷新、播放、队列、下载、搜索和 OPML 在 [`apps/apple`](apps/apple)。Linux 试验线 [`apps/linux-mygo`](apps/linux-mygo) 处于 L6（登录、pull/push、墓碑）。[`apps/android`](apps/android) 仍只有目录，Windows 工程尚未创建。当前方案见 [全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。
 
 ## 功能特性
 
-以下能力描述 Flutter 参考实现，用于确定原生产品范围，不代表原生客户端已实现。
+macOS 客户端已实现订阅、播放、队列、下载、资料库搜索和本地持久化；启动时关闭账号同步。Linux 试验线实现 native-v1 同步流程。下面的列表是产品范围。Flutter 参考实现仍包含这些行为，另外还有 HOCON 主题。Android 与 Windows 尚未开工。
 
 - **订阅**：通过 RSS 地址订阅并预览、选择剧集；已订阅播客的 Feed 可按设定间隔定时刷新。
 - **播放**：后台播放与锁屏控制，支持 0.5×–2.0× 倍速、自定义快进/快退时长、连续播放、睡眠定时和播放队列。
@@ -19,7 +19,8 @@
 
 | 客户端 | 计划原生技术栈 |
 |--------|----------------|
-| Apple（先行） | Swift 6、SwiftUI、Observation、SwiftData、AVFoundation、URLSession |
+| Apple（当前，先 macOS） | Swift 6、SwiftUI、Observation、SwiftData、AVFoundation、URLSession |
+| Linux（试验线） | Go、MyGo、SQLite |
 | Windows（后续） | C#、.NET、WinUI 3、Windows App SDK、SQLite |
 | Android（后续） | Kotlin、Jetpack Compose、Coroutines/Flow、Room、Media3 |
 
@@ -27,7 +28,7 @@
 
 ## 快速开始
 
-以下命令运行旧 Flutter 参考实现。原生开发请先阅读 [Apple README](apps/apple/README.md) 与上述技术方案。
+以下命令运行 Flutter 参考实现。macOS 客户端从 [Apple README](apps/apple/README.md) 进入，Linux 试验线从 [linux-mygo README](apps/linux-mygo/README.md) 进入。
 
 环境要求：Flutter，Dart SDK `^3.9.2`（桌面客户端）。
 
@@ -52,22 +53,23 @@ iOS / Android 的目标设备取自 `.env` 中的 `iOS_Device_ID` 和 `Android_D
 
 `./run.sh` 要求 `.env` 存在，缺失时会直接退出。在 `apps/desktop` 下直接执行 `flutter run` 不会读取 `.env`。不配置 Supabase 时有两种做法：原样复制 `.env.example`（占位值会让应用跳过云服务初始化），或直接在 `apps/desktop` 下执行 `flutter run`；本地订阅、播放与下载功能仍可使用。完整说明见 [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md)。
 
-原生客户端尚不包含业务代码。Apple 端可用 Xcode 打开 `apps/apple/LarkFM.xcodeproj` 查看 iOS/macOS 骨架；Android 端只有目录、没有 Gradle 工程。各端计划技术栈见对应 README。
+用 Xcode 打开 `apps/apple/LarkFM.xcodeproj`，运行 `LarkFM-macOS` scheme。macOS 启动时关闭账号。iOS target 存在，并复用同一套壳；iOS 适配（M5）暂缓。Android 只有目录，没有 Gradle 工程。
 
 ## 项目结构
 
 ```text
 apps/
 ├── desktop/          # 旧 Flutter 功能与业务逻辑参考实现
-├── apple/            # 原生 iOS/macOS 客户端（Xcode 工程骨架）
-└── android/          # 原生 Android 客户端（目录骨架）
+├── apple/            # 原生 iOS/macOS；当前产品面是 macOS
+├── android/          # 原生 Android 客户端（目录骨架，无 Gradle 工程）
+└── linux-mygo/       # Linux 试验线：MyGo + Go，当前 L6
 packages/
-├── contracts/        # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵（占位）
+├── contracts/        # native-v1 的 feed、behavior、sync 文本；api/ 与 parity/ 仍空
 ├── design/           # 品牌设计语义与资产，生成器按实际需要实施
 └── i18n/             # 共享文案 key 与翻译源（第二阶段）
-supabase/             # Supabase 工作区（仅有 migrations 目录，config 与 seed 待补）
+supabase/             # 仅有 migrations 占位，没有 config、seed 或 SQL
 docs/                 # 数据库、同步、下载、主题等专题文档
-scripts/              # 仓库自动化脚本（占位）
+scripts/              # 含 Apple 合成库基线脚本
 
 apps/desktop/lib/
 ├── core/             # 路由、主题、认证、同步、刷新调度与日志等基础能力
@@ -93,7 +95,7 @@ apps/desktop/integration/    # 远端同步集成测试
 
 - [AGENTS.md](AGENTS.md)：编码约定、架构规范与完整文档索引，所有开发者和 AI agent 的根级入口
 - [apps/desktop/README.md](apps/desktop/README.md)：桌面客户端命令与本地开发说明
-- [apps/apple/README.md](apps/apple/README.md) / [apps/android/README.md](apps/android/README.md)：原生客户端骨架与计划技术栈
+- [apps/apple/README.md](apps/apple/README.md) / [apps/linux-mygo/README.md](apps/linux-mygo/README.md) / [apps/android/README.md](apps/android/README.md)：各原生客户端与当前阶段
 - [docs/README.md](docs/README.md)：按任务组织的完整文档索引
 - [docs/reference/database.md](docs/reference/database.md)：Isar Collection 定义、关联关系与代码生成
 - [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md)：Supabase 凭据配置与初始化排查
@@ -102,28 +104,43 @@ apps/desktop/integration/    # 远端同步集成测试
 - [docs/theme/overview.md](docs/theme/overview.md)：HOCON 主题系统的加载流程与使用方式
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md)：各平台权限、沙盒与文件访问说明
 - [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)：当前全原生架构、Apple 实施阶段、Windows/Android 路线与共享契约
-- MVP 开发文档：[范围与产品规则](docs/superpowers/specs/2026-10-29_mvp_scope.md)、[分阶段交付计划](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md)、[验收清单](docs/superpowers/specs/2026-10-29_mvp_acceptance.md)；均为待实施基线，不代表功能已完成。
+- MVP 开发文档：[范围与产品规则](docs/superpowers/specs/2026-10-29_mvp_scope.md)、[分阶段交付计划](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md)、[验收清单](docs/superpowers/specs/2026-10-29_mvp_acceptance.md)。范围规则仍然有效。验收是否通过以清单中的记录为准，不因代码存在而视为已验收。
 - [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md)：项目改名记录与有意冻结的存储标识符
 
 ## 交付前检查
 
-交付代码前**必须**在仓库根目录执行以下命令（会进入桌面工程），确认全部通过后方可提交：
+按本次改动的目录选择交付门。同一次改了多端，对应的门都要跑。
+
+Apple（`apps/apple/`），当前聚焦 macOS：
+
+```bash
+swift test --package-path apps/apple/Packages/LarkFMCore
+swift test --package-path apps/apple/Packages/LarkFMInfrastructure
+xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
+```
+
+Flutter 参考实现（`apps/desktop/`）：
 
 ```bash
 cd apps/desktop
-flutter analyze   # 静态分析，要求零警告
-flutter test      # 全量测试
+flutter analyze   # 末行 No issues found!
+flutter test      # 末行 All tests passed!
 ```
 
-通过标准（预期输出）：
+Linux 试验线（`apps/linux-mygo/`）：
 
-- `flutter analyze`：末行 `No issues found!`，退出码 `0`；出现任何 issue 条目即未通过
-- `flutter test`：末行 `All tests passed!`，退出码 `0`；出现 `Some tests failed.` 即未通过
+```bash
+cd apps/linux-mygo
+CGO_ENABLED=0 go test ./...
+go tool mygo vet .
+```
 
-AI agent 会话的收尾交付门（必须实际运行并把结果记入交付总结）见 [AGENTS.md](AGENTS.md#交付前检查)。
+通过标准：`swift test` 与 `go test` 退出码 `0`；`xcodebuild` 末行 `** BUILD SUCCEEDED **`；Flutter 末行与上面一致。Flutter 里已有的 skipped 不阻断，但新增 skip 要写明原因。
+
+Agent 交付总结要记下命令、关键结果行和退出码。详见 [AGENTS.md](AGENTS.md#交付前检查)。
 
 ### CI 策略
 
-本项目当前**未接入托管 CI**（无 GitHub Actions / GitLab CI 流水线），交付验收以开发者本地手动执行上述两条命令为准。
+本项目当前**未接入托管 CI**（无 GitHub Actions / GitLab CI 流水线）。交付验收是改动路径对应的本地门。
 
-该取舍为有意保留：项目处于早期迭代阶段，测试套件与多平台构建矩阵尚未完全稳定，强制 CI 门会引入过高维护成本。如未来接入 CI，最小流水线应直接调用 `flutter analyze` 与 `flutter test` 两条命令作为通过条件。
+该取舍为有意保留：项目处于早期迭代阶段，测试套件与多平台构建矩阵尚未完全稳定，强制 CI 门会引入过高维护成本。如未来接入 CI，最小流水线应按路径分别调用 Flutter、Apple 与 Linux 命令。

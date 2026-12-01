@@ -8,6 +8,8 @@ Platform-agnostic golden cases for playback progress. Apple executes these as do
 |----|--------|
 | `e1-pause-persist` | Pause writes position immediately (not only on throttle) |
 | `e1-restore-paused` | After reopen, last episode restores to saved position and stays paused |
+| `m3-queue-continuous` | Natural end with continuous play on advances to the queued episode and empties the manual queue |
+| `m3-sleep-blocks-next` | Sleep set to end of episode blocks advancement; the queued item stays |
 
 See `cases/*/expected.json`.
 

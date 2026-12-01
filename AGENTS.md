@@ -1,6 +1,6 @@
 # AGENTS.md
 
-LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose；Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，E1 最早体验：Feed + 最小播放续播）；现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Apple 已完成 M1 工程基础（双 target + 两包 + SwiftData 样例），Android 仍为骨架，linux-mygo 已可 `go test`；Windows 工程尚未创建；共享契约、设计语义与文案源位于 `packages/`。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，当前聚焦 macOS：双 target、`LarkFMCore` 与 `LarkFMInfrastructure`，订阅、刷新、播放、队列、下载、搜索和 OPML 已在包内；macOS 启动默认关闭账号与同步。iOS 有独立 target，界面暂复用共享壳，M5 暂缓。后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose。Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，当前 L6：登录、pull/push、墓碑；见该目录 README）。现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Android 仍为目录骨架，Windows 工程尚未创建。共享契约位于 `packages/contracts`（feed、behavior、sync 的 native-v1 已有文本与用例；`api/` 与 `parity/` 仍空）。`supabase/` 只有 migrations 占位，没有 config、seed 或 SQL。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
 
 当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；Apple 原生遵循 [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md)。交付检查按变更路径分流：改 `apps/desktop` 跑 Flutter 门，改 `apps/apple` 跑原生命令（当前聚焦 macOS，只 build 对应平台 scheme），改 `apps/linux-mygo` 跑 Linux MyGo 门（见下文）。
 
@@ -11,16 +11,16 @@ LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，后续 Window
 ```text
 apps/
 ├── desktop/       # 旧 Flutter 参考实现：lib/、test/、assets/、platform targets
-├── apple/         # 原生 iOS/macOS：双 target、LarkFMCore/Infrastructure、M1 起
-├── android/       # 原生 Android 客户端（骨架）
-└── linux-mygo/    # Linux 桌面试验线：MyGo + Go（L0 起；见迁移计划）
+├── apple/         # 原生 iOS/macOS：双 target；业务在两包，当前产品面是 macOS
+├── android/       # 原生 Android 客户端（目录骨架，无 Gradle）
+└── linux-mygo/    # Linux 桌面试验线：MyGo + Go，当前 L6
 packages/
-├── contracts/  # Schema、同步协议、黄金用例、Feed 夹具、功能矩阵
+├── contracts/  # native-v1 feed / behavior / sync；api 与 parity 仍空
 ├── design/     # 品牌设计语义与资产（生成器后续按实际需要实施）
 └── i18n/       # 共享文案 key 与翻译源（第二阶段）
-supabase/       # migrations、config、seed
+supabase/       # migrations 占位；config、seed 与 SQL 未入库
 docs/           # 领域文档与调试手册
-scripts/        # 仓库自动化脚本
+scripts/        # 含 Apple 合成库基线脚本
 ```
 
 各端独立构建，根目录不参与编译。除特别说明外，本文的 Flutter/Dart 约定适用于 `apps/desktop`；原生端的编码约定随各端实现补充。

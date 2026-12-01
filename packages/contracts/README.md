@@ -5,8 +5,8 @@ Apple、Windows、Android 原生客户端共同遵守的文本与数据契约。
 ```text
 packages/contracts/
 ├── feeds/native-v1/     # RSS 规则、样本、完整期望输出或错误（M2-01 起）
-├── behavior/native-v1/  # 播放、队列与订阅业务黄金用例（计划）
-├── api/native-v1/       # 联网阶段 OpenAPI/JSON Schema（计划）
+├── behavior/native-v1/  # 播放、队列与订阅业务黄金用例（e1 与 m3 已入库）
+├── api/native-v1/       # 联网阶段 OpenAPI/JSON Schema（目录尚未创建）
 ├── sync/native-v1/      # Flutter 派生的同步行为冻结（L6）；见 SPEC.md
 └── parity/              # 功能矩阵与平台差异
 ```
