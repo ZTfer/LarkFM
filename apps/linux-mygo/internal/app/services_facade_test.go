@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
@@ -50,8 +51,8 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 	)
 	defer s.Close()
 
-	var redraws int
-	s.SetRedraw(func() { redraws++ })
+	var redraws atomic.Int32
+	s.SetRedraw(func() { redraws.Add(1) })
 	s.SetUpdate(func(fn func()) { fn() })
 	s.Bootstrap()
 	if s.Phase() != PhaseReady {
@@ -188,8 +189,9 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 	if s.AuthSession() == nil || s.AuthSession().Email != "a@b.c" {
 		t.Fatalf("session %#v", s.AuthSession())
 	}
-	result := s.SyncNow()
-	if result.Status != core.SyncSuccess {
+	if result := s.SyncNow(); result.Status == core.SyncSkipped {
+		waitForSuccessfulSync(t, s)
+	} else if result.Status != core.SyncSuccess {
 		t.Fatalf("sync %#v", result)
 	}
 	if _, err := s.LastSyncTime(); err != nil {
@@ -240,7 +242,7 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 	if s.SubscriptionCount() != 0 {
 		t.Fatalf("after delete count %d", s.SubscriptionCount())
 	}
-	if redraws == 0 {
+	if redraws.Load() == 0 {
 		t.Fatal("expected redraw notifications")
 	}
 }

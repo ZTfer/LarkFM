@@ -12,14 +12,13 @@ import (
 
 // Engine runs one Flutter-aligned sync cycle.
 type Engine struct {
-	mu sync.Mutex
+	cycle sync.Mutex
 
 	auth         AuthClient
 	remote       Remote
 	store        core.SyncStore
 	lib          Library
 	merge        MergeHook
-	syncing      bool
 	episodeGUIDs map[string]string
 }
 
@@ -36,18 +35,10 @@ func NewEngine(auth AuthClient, remote Remote, store core.SyncStore, lib Library
 
 // Sync runs one cycle. Concurrent calls return skipped.
 func (e *Engine) Sync() core.SyncResult {
-	e.mu.Lock()
-	if e.syncing {
-		e.mu.Unlock()
+	if !e.cycle.TryLock() {
 		return core.SyncResult{Status: core.SyncSkipped}
 	}
-	e.syncing = true
-	e.mu.Unlock()
-	defer func() {
-		e.mu.Lock()
-		e.syncing = false
-		e.mu.Unlock()
-	}()
+	defer e.cycle.Unlock()
 
 	if e.auth == nil || !e.auth.Configured() {
 		return core.SyncResult{Status: core.SyncSkipped, Error: "supabase not configured"}
@@ -71,7 +62,7 @@ func (e *Engine) Sync() core.SyncResult {
 	_ = e.remote.EnsureProfile(sess.UserID, sess.Email)
 
 	var since *time.Time
-	if raw, ok, err := e.store.GetMeta(sess.UserID, core.SyncMetaLastSync); err == nil && ok && raw != "" {
+	if raw, ok, err := e.store.GetMeta(sess.UserID, e.cursorKey()); err == nil && ok && raw != "" {
 		if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
 			overlap := t.Add(-CursorOverlap)
 			since = &overlap
@@ -83,12 +74,32 @@ func (e *Engine) Sync() core.SyncResult {
 		}
 	}
 
+	var snapshot *pullSnapshot
+	if remote, ok := e.remote.(snapshotRemote); ok {
+		pulled, err := remote.fetchSnapshot(since)
+		if err == nil {
+			err = e.remapLegacyTombstones(pulled, sess.UserID)
+		}
+		if err != nil {
+			return core.SyncResult{Status: core.SyncPullFailed, FailedSteps: []string{"pull_snapshot"},
+				StepsExecuted: []string{"pull_snapshot"}, Error: err.Error(), PullSince: since}
+		}
+		snapshot = &pulled
+		cycleStarted = pulled.CapturedAt
+	}
+
 	pullSteps := []struct {
 		name string
 		fn   func() error
 	}{
 		{"pull_podcasts", func() error {
-			rows, err := e.remote.FetchPodcastsUpdatedAfter(since)
+			var rows []map[string]any
+			var err error
+			if snapshot == nil {
+				rows, err = e.remote.FetchPodcastsUpdatedAfter(since)
+			} else {
+				rows = snapshot.Podcasts
+			}
 			if err != nil {
 				return err
 			}
@@ -101,7 +112,13 @@ func (e *Engine) Sync() core.SyncResult {
 			return nil
 		}},
 		{"pull_episodes", func() error {
-			rows, err := e.remote.FetchEpisodesUpdatedAfter(since)
+			var rows []map[string]any
+			var err error
+			if snapshot == nil {
+				rows, err = e.remote.FetchEpisodesUpdatedAfter(since)
+			} else {
+				rows = snapshot.Episodes
+			}
 			if err != nil {
 				return err
 			}
@@ -114,7 +131,13 @@ func (e *Engine) Sync() core.SyncResult {
 			return nil
 		}},
 		{"pull_subscriptions", func() error {
-			rows, err := e.remote.FetchSubscriptions()
+			var rows []map[string]any
+			var err error
+			if snapshot == nil {
+				rows, err = e.remote.FetchSubscriptions()
+			} else {
+				rows = snapshot.Subscriptions
+			}
 			if err != nil {
 				return err
 			}
@@ -126,7 +149,13 @@ func (e *Engine) Sync() core.SyncResult {
 			return nil
 		}},
 		{"pull_playback_history", func() error {
-			rows, err := e.remote.FetchPlaybackHistoryUpdatedAfter(since)
+			var rows []map[string]any
+			var err error
+			if snapshot == nil {
+				rows, err = e.remote.FetchPlaybackHistoryUpdatedAfter(since)
+			} else {
+				rows = snapshot.History
+			}
 			if err != nil {
 				return err
 			}
@@ -138,7 +167,13 @@ func (e *Engine) Sync() core.SyncResult {
 			return nil
 		}},
 		{"pull_favorites", func() error {
-			rows, err := e.remote.FetchFavoritesUpdatedAfter(since)
+			var rows []map[string]any
+			var err error
+			if snapshot == nil {
+				rows, err = e.remote.FetchFavoritesUpdatedAfter(since)
+			} else {
+				rows = snapshot.Favorites
+			}
 			if err != nil {
 				return err
 			}
@@ -150,7 +185,13 @@ func (e *Engine) Sync() core.SyncResult {
 			return nil
 		}},
 		{"pull_queue_items", func() error {
-			rows, err := e.remote.FetchQueueItems()
+			var rows []map[string]any
+			var err error
+			if snapshot == nil {
+				rows, err = e.remote.FetchQueueItems()
+			} else {
+				rows = snapshot.Queue
+			}
 			if err != nil {
 				return err
 			}
@@ -200,7 +241,7 @@ func (e *Engine) Sync() core.SyncResult {
 
 	if len(result.FailedSteps) == 0 {
 		now := time.Now().UTC()
-		if err := e.store.SetMeta(sess.UserID, core.SyncMetaLastSync, cycleStarted.Format(time.RFC3339Nano)); err != nil {
+		if err := e.store.SetMeta(sess.UserID, e.cursorKey(), cycleStarted.Format(time.RFC3339Nano)); err != nil {
 			result.FailedSteps = append(result.FailedSteps, "save_cursor")
 			result.Error = err.Error()
 			result.Status = core.SyncPartial
@@ -216,13 +257,27 @@ func (e *Engine) Sync() core.SyncResult {
 	return result
 }
 
+// WithLocalMutation lets multi-table user changes commit between sync cycles.
+func (e *Engine) WithLocalMutation(work func() error) error {
+	e.cycle.Lock()
+	defer e.cycle.Unlock()
+	return work()
+}
+
+func (e *Engine) cursorKey() string {
+	if _, ok := e.remote.(snapshotRemote); ok {
+		return "native_snapshot_timestamp"
+	}
+	return core.SyncMetaLastSync
+}
+
 // LastSyncTime returns the stored cursor for the current user.
 func (e *Engine) LastSyncTime() (*time.Time, error) {
 	sess := e.auth.Session()
 	if sess == nil {
 		return nil, nil
 	}
-	raw, ok, err := e.store.GetMeta(sess.UserID, core.SyncMetaLastSync)
+	raw, ok, err := e.store.GetMeta(sess.UserID, e.cursorKey())
 	if err != nil || !ok || raw == "" {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -113,5 +114,100 @@ func TestSeekToStartIfPast(t *testing.T) {
 	}
 	if ctrl.SeekToStartIfPast() {
 		t.Fatal("expected no-op near start")
+	}
+}
+
+type blockedLoadEngine struct {
+	*FakeEngine
+	started chan struct{}
+	release chan struct{}
+}
+
+func (e *blockedLoadEngine) Load(url string) error {
+	close(e.started)
+	<-e.release
+	return e.FakeEngine.Load(url)
+}
+
+func TestPauseDuringLoadDoesNotStartPlayback(t *testing.T) {
+	engine := &blockedLoadEngine{NewFakeEngine(), make(chan struct{}), make(chan struct{})}
+	ctrl := NewController(engine, nil)
+	if err := ctrl.Play(l3Episode("slow")); err != nil {
+		t.Fatal(err)
+	}
+	<-engine.started
+	if err := ctrl.Pause(); err != nil {
+		t.Fatal(err)
+	}
+	close(engine.release)
+	ctrl.loadMu.Lock()
+	ctrl.loadMu.Unlock()
+	if engine.Playing() || ctrl.Status() != core.PlaybackPaused {
+		t.Fatalf("paused load started playing, status %s", ctrl.Status())
+	}
+}
+
+func TestContinuousPlayLeavesUnplayableEntryInQueue(t *testing.T) {
+	store, err := persistence.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	episode := l3Episode("unplayable")
+	queue := store.Queue()
+	if _, err := queue.AddToEnd(core.QueueEntrySnapshot{
+		FeedKey: episode.FeedKey, EpisodeKey: episode.EpisodeKey, Title: episode.Title,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	engine := NewFakeEngine()
+	ctrl := NewController(engine, nil)
+	ctrl.AttachQueueHistory(queue, nil)
+	if err := ctrl.Play(l3Episode("playing")); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, ctrl, core.PlaybackPlaying)
+	engine.FireEnd()
+	waitStatus(t, ctrl, core.PlaybackEnded)
+	front, err := queue.PeekFront()
+	if err != nil || front == nil || front.EpisodeKey != episode.EpisodeKey {
+		t.Fatalf("front = %+v, %v", front, err)
+	}
+}
+
+type cancellableLoadEngine struct {
+	*FakeEngine
+	slowURL string
+	started chan struct{}
+}
+
+func (e *cancellableLoadEngine) load(ctx context.Context, url string) error {
+	if url == e.slowURL {
+		close(e.started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return e.FakeEngine.Load(url)
+}
+
+func TestNewPlaybackCancelsOlderLoad(t *testing.T) {
+	slow, fast := l3Episode("slow"), l3Episode("fast")
+	engine := &cancellableLoadEngine{NewFakeEngine(), slow.PlaybackURL(), make(chan struct{})}
+	ctrl := NewController(engine, nil)
+	defer ctrl.Close()
+	if err := ctrl.Play(slow); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-engine.started:
+	case <-time.After(time.Second):
+		t.Fatal("slow load did not begin")
+	}
+	if err := ctrl.Play(fast); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, ctrl, core.PlaybackPlaying)
+	if current := ctrl.Current(); current == nil || current.EpisodeKey != fast.EpisodeKey {
+		t.Fatalf("current episode = %+v", current)
 	}
 }

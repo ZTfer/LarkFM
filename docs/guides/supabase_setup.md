@@ -2,9 +2,9 @@
 
 ## 新建同步数据库
 
-在新的 Supabase 项目上运行仓库的 [native-v1 数据库迁移](../../supabase/migrations/20261201093000_native_sync_schema.sql)。它创建同步需要的七张表、冲突键和 RLS 策略。客户端用项目 URL 和公开 `anon` 或 publishable key 登录。账号资料按 `auth.uid()` 隔离，目录表由已登录的客户端共享。
+新项目按顺序应用 [native-v1 基础迁移](../../supabase/migrations/20261201093000_native_sync_schema.sql) 和 [账号目录与快照迁移](../../supabase/migrations/20261201142500_account_scoped_native_sync.sql)。订阅、目录、收听历史、收藏和队列都按账号隔离。原生客户端用账号内的播客键推送目录，通过 `native_sync_snapshot` 一次读取账号资料。
 
-已有同步库应先对照迁移核对表结构、约束和策略，再按实际差异升级。基础迁移面向空库。服务端凭据只用于受信任的管理流程。 [Supabase RLS 文档](https://supabase.com/docs/guides/database/postgres/row-level-security)
+已有 native-v1 库在备份后应用第二份迁移，再让 Apple 与 Linux 客户端使用新协议。迁移按已有订阅、收藏、队列和历史重连目录关联，原生客户端首次使用快照时会重拉一次并重连待同步删除。依赖旧全局目录冲突键的客户端需与这次数据库变更协调升级。服务端凭据只用于受信任的管理流程。 [Supabase RLS 文档](https://supabase.com/docs/guides/database/postgres/row-level-security)
 
 ## 原生客户端
 

@@ -90,7 +90,7 @@ struct ConditionalFeedRefreshTests {
         #expect(await refresh.refresh(feedKey: key).value.phase == .succeeded)
         #expect(try await repository.listEpisodes(feedKey: key, limit: 5, offset: 0).map(\.episodeKey) == [before.episodeKey])
 
-        downloads.pause(feedKey: key, episodeKey: before.episodeKey)
+        await downloads.pause(feedKey: key, episodeKey: before.episodeKey)
         try await waitUntilThrowing(timeout: 2) {
             (try? await downloadStore.fetchJob(feedKey: key, episodeKey: before.episodeKey)?.status) == .paused
         }

@@ -26,3 +26,17 @@ public protocol SyncRemote: Sendable {
 public enum SyncRemoteError: Error, Sendable, Equatable {
     case forcedFailure(String)
 }
+
+protocol SnapshotSyncRemote: SyncRemote {
+    func fetchSnapshot(since: Date?) async throws -> SyncPullSnapshot
+}
+
+struct SyncPullSnapshot: Sendable {
+    let capturedAt: Date
+    let podcasts: [[String: String]]
+    let episodes: [[String: String]]
+    let subscriptions: [[String: String]]
+    let history: [[String: String]]
+    let favorites: [[String: String]]
+    let queue: [[String: String]]
+}

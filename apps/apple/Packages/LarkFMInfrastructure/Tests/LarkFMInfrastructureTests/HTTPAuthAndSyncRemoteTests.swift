@@ -143,7 +143,9 @@ struct HTTPAuthAndSyncRemoteTests {
 
         let req = try #require(TestURLProtocol.recordedRequests().first)
         #expect(req.httpMethod == "POST")
-        #expect(req.url?.absoluteString.contains("on_conflict=itunes_id") == true)
+        #expect(req.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+            .queryItems?.first { $0.name == "on_conflict" }?.value == "owner_id,itunes_id")
+        #expect(bodyText(req).contains("user-1"))
         #expect(req.value(forHTTPHeaderField: "Prefer")?.contains("merge-duplicates") == true)
     }
 
@@ -158,6 +160,44 @@ struct HTTPAuthAndSyncRemoteTests {
         await #expect(throws: SyncAuthError.notConfigured) {
             _ = try await remote.fetchPodcasts(updatedAfter: nil)
         }
+    }
+
+    @Test func snapshotRemapsPendingDeletesAndRejectsAnIncompleteResponse() async throws {
+        TestURLProtocol.reset()
+        let auth = FakeAuthClient()
+        let session = try await auth.signInEmail(email: "a@b.c", password: "x")
+        let store = InMemorySyncStore()
+        try await store.recordTombstone(kind: .favorite, cloudID: "old-episode", userID: session.userID)
+        let engine = SyncEngine(auth: auth, remote: makeRemote(userID: session.userID), store: store)
+
+        TestURLProtocol.enqueue(.data(204, body: Data()))
+        try TestURLProtocol.enqueue(.json(200, object: [
+            "snapshot_at": "2026-12-01T12:00:00Z",
+            "podcasts": [],
+            "episodes": [["id": "new-episode", "legacy_id": "old-episode"]],
+            "subscriptions": [],
+            "history": [],
+            "favorites": [["episode_id": "new-episode"]],
+            "queue": [],
+        ]))
+        TestURLProtocol.enqueue(.data(204, body: Data()))
+        #expect(await engine.sync().status == .success)
+        let capturedAt = SyncCloudCodec.parseDate("2026-12-01T12:00:00Z")
+        #expect(await engine.lastSyncTime() == capturedAt)
+        #expect(try await store.pendingTombstones(kind: .favorite, userID: session.userID).isEmpty)
+        let initialRequests = TestURLProtocol.recordedRequests()
+        #expect(initialRequests.map { $0.url?.path } ==
+                ["/rest/v1/profiles", "/rest/v1/rpc/native_sync_snapshot", "/rest/v1/favorites"])
+        #expect(initialRequests.last?.url?.query?.contains("episode_id=eq.new-episode") == true)
+
+        TestURLProtocol.enqueue(.data(204, body: Data()))
+        try TestURLProtocol.enqueue(.json(200, object: ["snapshot_at": "2026-12-01T12:05:00Z"]))
+        let failed = await engine.sync()
+        #expect(failed.status == .pullFailed)
+        #expect(!failed.pushStarted)
+        #expect(await engine.lastSyncTime() == capturedAt)
+        let lastRequest = try #require(TestURLProtocol.recordedRequests().last)
+        #expect(bodyText(lastRequest).contains("2026-12-01T11:58:00"))
     }
 
     @Test func feedFetcherRejectsOversizedAndHTTPErrors() async throws {

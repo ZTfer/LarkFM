@@ -224,12 +224,8 @@ func (s *Shell) libraryPane(c *ui.Context, t *ui.Theme) {
 						s.episodes = nil
 					}
 				}
-				if ui.Button(c, "删除").Clicked() {
-					_ = s.services.DeleteFeed(sub.FeedKey)
-					if s.selected != nil && *s.selected == sub.FeedKey {
-						s.selected = nil
-						s.episodes = nil
-					}
+				if ui.Button(c, "删除").Disabled(s.busy).Clicked() {
+					s.deleteSubscription(sub.FeedKey)
 				}
 			})
 		}
@@ -286,6 +282,24 @@ func (s *Shell) libraryPane(c *ui.Context, t *ui.Theme) {
 			}
 		})
 	}
+}
+
+func (s *Shell) deleteSubscription(feedKey core.FeedKey) {
+	s.busy = true
+	go func() {
+		err := s.services.DeleteFeed(feedKey)
+		s.services.RunOnUI(func() {
+			s.busy = false
+			if err != nil {
+				s.statusMsg = err.Error()
+				return
+			}
+			if s.selected != nil && *s.selected == feedKey {
+				s.selected = nil
+				s.episodes = nil
+			}
+		})
+	}()
 }
 
 func (s *Shell) autoDownloadControls(c *ui.Context, t *ui.Theme, feedKey core.FeedKey) {
@@ -912,9 +926,10 @@ func (s *Shell) bindNowPlayingOnce() {
 		case mygo.MediaNext:
 			if q := s.services.Queue(); q != nil {
 				if next, err := q.PeekFront(); err == nil && next != nil {
-					_ = s.services.RemoveFromQueue(next.FeedKey, next.EpisodeKey)
 					if id, ok := next.PlaybackIdentity(); ok {
-						s.playIdentity(id)
+						if err := s.services.RemoveFromQueue(next.FeedKey, next.EpisodeKey); err == nil {
+							s.playIdentity(id)
+						}
 					}
 				}
 			}

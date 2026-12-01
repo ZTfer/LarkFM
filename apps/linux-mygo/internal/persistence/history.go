@@ -20,10 +20,13 @@ func (r *historyRepository) ListHistory(limit int) ([]core.ListeningHistorySnaps
 
 func (r *historyRepository) listHistory(includeDeleted bool, limit int) ([]core.ListeningHistorySnapshot, error) {
 	rows, err := r.db.Query(`
-SELECT feed_key, episode_key, identity_source, title, enclosure_url, duration_ms, last_listened_at, is_deleted
-FROM listening_history
-WHERE (? OR is_deleted = 0)
-ORDER BY last_listened_at DESC
+SELECT h.feed_key, h.episode_key, COALESCE(e.identity_source, h.identity_source),
+	COALESCE(NULLIF(e.title, ''), h.title), COALESCE(NULLIF(e.enclosure_url, ''), h.enclosure_url),
+	COALESCE(e.duration_ms, h.duration_ms), h.last_listened_at, h.is_deleted
+FROM listening_history h
+LEFT JOIN episodes e ON e.composite_key = h.composite_key
+WHERE (? OR h.is_deleted = 0)
+ORDER BY h.last_listened_at DESC
 LIMIT ?`, includeDeleted, limit)
 	if err != nil {
 		return nil, err

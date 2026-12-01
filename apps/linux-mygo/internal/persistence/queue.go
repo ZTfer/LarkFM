@@ -13,9 +13,12 @@ type queueRepository struct {
 
 func (r *queueRepository) ListQueue() ([]core.QueueEntrySnapshot, error) {
 	rows, err := r.db.Query(`
-SELECT feed_key, episode_key, identity_source, title, enclosure_url, duration_ms, sort_index, added_at
-FROM queue_entries
-ORDER BY sort_index ASC`)
+SELECT q.feed_key, q.episode_key, COALESCE(e.identity_source, q.identity_source),
+	COALESCE(NULLIF(e.title, ''), q.title), COALESCE(NULLIF(e.enclosure_url, ''), q.enclosure_url),
+	COALESCE(e.duration_ms, q.duration_ms), q.sort_index, q.added_at
+FROM queue_entries q
+LEFT JOIN episodes e ON e.composite_key = q.composite_key
+ORDER BY q.sort_index ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +86,30 @@ func (r *queueRepository) AddToEnd(entry core.QueueEntrySnapshot) (core.QueueIns
 func (r *queueRepository) Remove(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
 	_, err := r.db.Exec(`DELETE FROM queue_entries WHERE feed_key = ? AND episode_key = ?`, feedKey.Raw, episodeKey.Raw)
 	return err
+}
+
+// RemoveQueueEntryForSync removes the entry and records the matching cloud delete atomically.
+func (s *Store) RemoveQueueEntryForSync(feedKey core.FeedKey, episodeKey core.EpisodeKey, userID string) error {
+	if userID == "" {
+		return s.Queue().Remove(feedKey, episodeKey)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	composite := feedKey.Raw + "|" + episodeKey.Raw
+	if _, err := tx.Exec(`
+INSERT OR IGNORE INTO sync_tombstones(kind, cloud_id, user_id, created_at)
+SELECT ?, m.cloud_episode_id, ?, ? FROM queue_entries q
+JOIN cloud_episode_map m ON m.composite_key = q.composite_key WHERE q.composite_key = ?`,
+		core.TombstoneQueue, userID, time.Now().UTC().Format(time.RFC3339Nano), composite); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM queue_entries WHERE composite_key = ?`, composite); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *queueRepository) Move(from, to int) error {

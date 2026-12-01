@@ -62,6 +62,15 @@ public actor DownloadStore: DownloadRepository {
         return true
     }
 
+    func pausePendingJob(feedKey: FeedKey, episodeKey: EpisodeKey) throws {
+        let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        guard let record = try fetchJobRecord(compositeKey: key),
+              record.statusRaw == DownloadJobStatus.pending.rawValue else { return }
+        record.statusRaw = DownloadJobStatus.paused.rawValue
+        record.updatedAt = Date()
+        try saveOrRollback()
+    }
+
     private func saveJob(_ job: DownloadJobSnapshot, resumeData: Data?) throws {
         let key = job.compositeKey
         if let record = try fetchJobRecord(compositeKey: key) {

@@ -181,7 +181,7 @@ struct DownloadControlTests {
             (try? await downloadStore.fetchJob(feedKey: feed, episodeKey: episode)?.status) == .downloading
         }
 
-        coordinator.pause(feedKey: feed, episodeKey: episode)
+        await coordinator.pause(feedKey: feed, episodeKey: episode)
         try await waitUntilThrowing(timeout: 2) {
             (try? await downloadStore.fetchJob(feedKey: feed, episodeKey: episode)?.status) == .paused
         }
@@ -192,6 +192,34 @@ struct DownloadControlTests {
             (try? await downloadStore.fetchAsset(feedKey: feed, episodeKey: episode)?.isValid) == true
         }
         #expect((try await downloadStore.listJobs()).isEmpty)
+    }
+
+    @Test @MainActor func pendingDownloadStaysPausedAfterAFreeSlot() async throws {
+        let library = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+        let store = library.makeDownloadRepository()
+        let files = try DownloadFileStore.temporaryRoot()
+        let transport = SwitchableDownloadTransport(mode: .hang)
+        let coordinator = DownloadCoordinator(store: store, files: files, transport: transport)
+        let feed = FeedKey(rawValue: "queued-pause")
+        let keys = ["first", "second", "waiting"].map { EpisodeKey(rawValue: $0, source: .guid) }
+        for key in keys {
+            #expect(await coordinator.enqueue(feedKey: feed, episodeKey: key, title: key.rawValue,
+                                              enclosureURL: "https://example.test/\(key.rawValue).mp3"))
+        }
+        try await waitUntilThrowing(timeout: 2) {
+            (try? await store.listJobs().filter { $0.status == .downloading }.count) == 2
+        }
+        #expect(try await store.fetchJob(feedKey: feed, episodeKey: keys[2])?.status == .pending)
+        await coordinator.pause(feedKey: feed, episodeKey: keys[2])
+        await coordinator.cancel(feedKey: feed, episodeKey: keys[0])
+        #expect(try await store.fetchJob(feedKey: feed, episodeKey: keys[2])?.status == .paused)
+
+        await coordinator.resume(feedKey: feed, episodeKey: keys[2])
+        try await waitUntilThrowing(timeout: 2) {
+            (try? await store.fetchJob(feedKey: feed, episodeKey: keys[2])?.status) == .downloading
+        }
+        await coordinator.cancel(feedKey: feed, episodeKey: keys[1])
+        await coordinator.cancel(feedKey: feed, episodeKey: keys[2])
     }
 
     @Test @MainActor func pausePreservesResumeDataAndResumeUsesIt() async throws {
@@ -221,7 +249,7 @@ struct DownloadControlTests {
             (try? await downloadStore.fetchJob(feedKey: feed, episodeKey: episode)?.status) == .downloading
         }
 
-        coordinator.pause(feedKey: feed, episodeKey: episode)
+        await coordinator.pause(feedKey: feed, episodeKey: episode)
         try await waitUntilThrowing(timeout: 2) {
             (try? await downloadStore.fetchJob(feedKey: feed, episodeKey: episode)?.status) == .paused
         }

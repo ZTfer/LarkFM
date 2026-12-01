@@ -45,10 +45,12 @@ struct DownloadsView: View {
                                     Spacer()
                                     if job.status == .downloading || job.status == .pending {
                                         Button("Pause") {
-                                            services.downloadCoordinator?.pause(
-                                                feedKey: job.feedKey,
-                                                episodeKey: job.episodeKey
-                                            )
+                                            Task {
+                                                await services.downloadCoordinator?.pause(
+                                                    feedKey: job.feedKey,
+                                                    episodeKey: job.episodeKey
+                                                )
+                                            }
                                         }
                                         .buttonStyle(.borderless)
                                     }

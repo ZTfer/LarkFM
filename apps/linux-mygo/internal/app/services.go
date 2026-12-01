@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -280,6 +281,9 @@ func (s *Services) Bootstrap() {
 	prefs := core.LoadPrefs(settings)
 	ctrl := playback.NewController(engine, store.EpisodeStates())
 	ctrl.AttachQueueHistory(queue, history)
+	ctrl.SetQueueRemoval(func(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
+		return s.removeFromQueue(store, feedKey, episodeKey)
+	})
 	ctrl.SetOnChange(func() { s.notify() })
 	ctrl.ApplyPrefs(prefs)
 	_, _ = ctrl.RestoreMostRecent()
@@ -442,26 +446,51 @@ func (s *Services) CancelFeed(feedKey core.FeedKey) error {
 
 // DeleteFeed explicitly removes podcast data and managed download files.
 func (s *Services) DeleteFeed(feedKey core.FeedKey) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
 	s.mu.Lock()
-	repo := s.subs
-	coord := s.downloads
-	eng := s.syncEngine
+	store, coord, eng, ctrl, settings, auth := s.store, s.downloads, s.syncEngine, s.playback, s.settings, s.auth
 	s.mu.Unlock()
-	if repo == nil {
+	if store == nil {
 		return fmt.Errorf("library not ready")
 	}
+	userID, err := syncLibraryUser(auth, settings)
+	if err != nil {
+		return err
+	}
+
+	if ctrl != nil {
+		if err := ctrl.StopFeed(feedKey); err != nil {
+			return err
+		}
+	}
+	if coord != nil {
+		coord.PauseFeed(feedKey)
+	}
+	var deletion persistence.PodcastDeletion
+	commit := func() error {
+		var err error
+		deletion, err = store.DeletePodcastForSync(feedKey, userID)
+		return err
+	}
 	if eng != nil {
-		_ = eng.RecordTombstoneIfMapped(core.TombstoneSubscription, feedKey, core.EpisodeKey{})
+		err = eng.WithLocalMutation(commit)
+	} else {
+		err = commit()
 	}
 	if coord != nil {
-		coord.RemoveFeedFiles(feedKey)
-	}
-	_, err := repo.DeletePodcast(feedKey)
-	if coord != nil {
-		_ = coord.ReloadSnapshots()
+		if err == nil {
+			err = coord.RemoveCommittedFiles(feedKey, deletion.AssetPaths, deletion.Jobs)
+			if err != nil {
+				err = fmt.Errorf("podcast removed; could not clean up all audio files: %w", err)
+			}
+			err = errors.Join(err, coord.FinishFeedRemoval(feedKey, true))
+		} else {
+			err = errors.Join(err, coord.FinishFeedRemoval(feedKey, false))
+		}
 	}
 	s.refreshCounts()
-	if err == nil {
+	if deletion.Result.FeedKey == feedKey {
 		s.requestSyncDebounced()
 	}
 	return err
@@ -1125,21 +1154,38 @@ func (s *Services) AddToEnd(ep core.EpisodeSnapshot) (core.QueueInsertResult, er
 
 // RemoveFromQueue removes a queue entry and records a sync tombstone when mapped.
 func (s *Services) RemoveFromQueue(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
+	return s.removeFromQueue(nil, feedKey, episodeKey)
+}
+
+func (s *Services) removeFromQueue(expectedStore *persistence.Store, feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
 	s.mu.Lock()
-	queue := s.queue
-	eng := s.syncEngine
+	store, auth, settings := s.store, s.auth, s.settings
 	s.mu.Unlock()
-	if queue == nil {
+	if store == nil || (expectedStore != nil && expectedStore != store) {
 		return fmt.Errorf("library not ready")
 	}
-	if eng != nil {
-		_ = eng.RecordTombstoneIfMapped(core.TombstoneQueue, feedKey, episodeKey)
+	userID, err := syncLibraryUser(auth, settings)
+	if err != nil {
+		return err
 	}
-	if err := queue.Remove(feedKey, episodeKey); err != nil {
+	if err := store.RemoveQueueEntryForSync(feedKey, episodeKey, userID); err != nil {
 		return err
 	}
 	s.requestSyncDebounced()
 	return nil
+}
+
+func syncLibraryUser(auth lfmsync.AuthClient, settings core.SettingsRepository) (string, error) {
+	if auth != nil {
+		if session := auth.Session(); session != nil {
+			return session.UserID, nil
+		}
+	}
+	if settings != nil {
+		userID, _, err := settings.Get(core.SettingLastUserID)
+		return userID, err
+	}
+	return "", nil
 }
 
 // RemoveFavorite removes a favorite and records a sync tombstone when mapped.

@@ -51,3 +51,41 @@ func (e *Engine) RecordTombstoneIfMapped(kind string, feedKey core.FeedKey, epis
 		return nil
 	}
 }
+
+// Relink outstanding deletes before merge can restore the corresponding row.
+func (e *Engine) remapLegacyTombstones(snapshot pullSnapshot, userID string) error {
+	for _, catalog := range []struct {
+		kind string
+		rows []map[string]any
+	}{
+		{core.TombstoneSubscription, snapshot.Podcasts},
+		{core.TombstoneFavorite, snapshot.Episodes},
+		{core.TombstoneQueue, snapshot.Episodes},
+	} {
+		aliases := map[string]string{}
+		for _, row := range catalog.rows {
+			oldID, id := asString(row["legacy_id"]), asString(row["id"])
+			if oldID != "" && id != "" && oldID != id {
+				aliases[oldID] = id
+			}
+		}
+		if len(aliases) == 0 {
+			continue
+		}
+		pending, err := e.store.PendingTombstones(catalog.kind, userID)
+		if err != nil {
+			return err
+		}
+		for _, oldID := range pending {
+			if id, ok := aliases[oldID]; ok {
+				if err := e.store.RecordTombstone(catalog.kind, id, userID); err != nil {
+					return err
+				}
+				if err := e.store.ResolveTombstones(catalog.kind, userID, []string{oldID}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}

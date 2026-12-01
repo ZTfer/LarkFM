@@ -2,6 +2,8 @@ package downloads
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -14,7 +16,9 @@ const MaxConcurrent = 2
 
 // Coordinator owns the download queue and file reconcile.
 type Coordinator struct {
-	mu sync.Mutex
+	mu        sync.Mutex
+	changes   sync.Mutex
+	snapshots sync.Mutex
 
 	store     core.DownloadRepository
 	files     *FileStore
@@ -24,10 +28,16 @@ type Coordinator struct {
 	jobs   []core.DownloadJobSnapshot
 	assets []core.DownloadAssetSnapshot
 
-	cancels        map[string]context.CancelFunc
+	transfers      map[string]downloadTransfer
+	blockedFeeds   map[string]bool
 	pauseRequested map[string]bool
 	cancelled      map[string]bool
-	active         int
+}
+
+type downloadTransfer struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	feed   core.FeedKey
 }
 
 // NewCoordinator builds a download coordinator.
@@ -39,7 +49,8 @@ func NewCoordinator(store core.DownloadRepository, files *FileStore, transport *
 		store:          store,
 		files:          files,
 		transport:      transport,
-		cancels:        make(map[string]context.CancelFunc),
+		transfers:      make(map[string]downloadTransfer),
+		blockedFeeds:   make(map[string]bool),
 		pauseRequested: make(map[string]bool),
 		cancelled:      make(map[string]bool),
 	}
@@ -81,6 +92,16 @@ func (c *Coordinator) Assets() []core.DownloadAssetSnapshot {
 
 // ReloadSnapshots refreshes in-memory lists from the repository.
 func (c *Coordinator) ReloadSnapshots() error {
+	err := c.loadSnapshots()
+	if err == nil {
+		c.notify()
+	}
+	return err
+}
+
+func (c *Coordinator) loadSnapshots() error {
+	c.snapshots.Lock()
+	defer c.snapshots.Unlock()
 	jobs, err := c.store.ListJobs()
 	if err != nil {
 		return err
@@ -93,7 +114,6 @@ func (c *Coordinator) ReloadSnapshots() error {
 	c.jobs = jobs
 	c.assets = assets
 	c.mu.Unlock()
-	c.notify()
 	return nil
 }
 
@@ -168,31 +188,47 @@ func (c *Coordinator) Enqueue(feedKey core.FeedKey, episodeKey core.EpisodeKey, 
 	if enclosureURL == "" {
 		return false, nil
 	}
-	c.clearCancelled(feedKey.Raw + "|" + episodeKey.Raw)
-	if asset, err := c.store.FetchAsset(feedKey, episodeKey); err == nil && asset != nil && asset.IsValid &&
-		asset.RelativePath != nil && c.files.FileExists(*asset.RelativePath) {
+	c.changes.Lock()
+	added, err := c.enqueue(feedKey, episodeKey, title, enclosureURL)
+	c.changes.Unlock()
+	if added {
+		_ = c.ReloadSnapshots()
+		c.pumpQueue()
+	}
+	return added, err
+}
+
+func (c *Coordinator) enqueue(feedKey core.FeedKey, episodeKey core.EpisodeKey, title, enclosureURL string) (bool, error) {
+	c.mu.Lock()
+	blocked := c.blockedFeeds[feedKey.Raw]
+	c.mu.Unlock()
+	if blocked {
 		return false, nil
 	}
-	if existing, err := c.store.FetchJob(feedKey, episodeKey); err == nil && existing != nil {
+	asset, err := c.store.FetchAsset(feedKey, episodeKey)
+	if err != nil {
+		return false, err
+	}
+	if asset != nil && asset.IsValid && asset.RelativePath != nil && c.files.FileExists(*asset.RelativePath) {
+		return false, nil
+	}
+	existing, err := c.store.FetchJob(feedKey, episodeKey)
+	if err != nil {
+		return false, err
+	}
+	if existing != nil {
 		switch existing.Status {
 		case core.DownloadPending, core.DownloadDownloading, core.DownloadPaused:
 			return false, nil
 		}
 	}
 	job := core.DownloadJobSnapshot{
-		FeedKey:      feedKey,
-		EpisodeKey:   episodeKey,
-		Title:        title,
-		EnclosureURL: enclosureURL,
-		Status:       core.DownloadPending,
-		Progress:     0,
-		UpdatedAt:    time.Now().UTC(),
+		FeedKey: feedKey, EpisodeKey: episodeKey, Title: title, EnclosureURL: enclosureURL,
+		Status: core.DownloadPending, UpdatedAt: time.Now().UTC(),
 	}
 	if err := c.store.UpsertJob(job); err != nil {
 		return false, err
 	}
-	_ = c.ReloadSnapshots()
-	c.pumpQueue()
 	return true, nil
 }
 
@@ -218,25 +254,69 @@ func (c *Coordinator) EnqueueBatch(episodes []core.EpisodeSnapshot) core.BatchDo
 	return result
 }
 
-// Pause requests pause for an active or pending job.
-func (c *Coordinator) Pause(feedKey core.FeedKey, episodeKey core.EpisodeKey) {
+// Pause requests cancellation of an active transfer or persists a waiting job as paused.
+func (c *Coordinator) Pause(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
 	key := feedKey.Raw + "|" + episodeKey.Raw
-	c.mu.Lock()
-	c.pauseRequested[key] = true
-	if cancel, ok := c.cancels[key]; ok {
-		cancel()
+	c.changes.Lock()
+	err := c.pause(feedKey, episodeKey, key)
+	c.changes.Unlock()
+	if err != nil {
+		return err
 	}
-	c.mu.Unlock()
+	return c.ReloadSnapshots()
 }
 
-// Resume moves paused/failed jobs back to pending.
+func (c *Coordinator) pause(feedKey core.FeedKey, episodeKey core.EpisodeKey, key string) error {
+	c.mu.Lock()
+	c.pauseRequested[key] = true
+	transfer, active := c.transfers[key]
+	c.mu.Unlock()
+	if active {
+		transfer.cancel()
+		return nil
+	}
+	job, err := c.store.FetchJob(feedKey, episodeKey)
+	if err == nil && job != nil && job.Status == core.DownloadPending {
+		job.Status = core.DownloadPaused
+		job.UpdatedAt = time.Now().UTC()
+		err = c.store.UpsertJob(*job)
+	}
+	if err != nil || job == nil {
+		c.mu.Lock()
+		delete(c.pauseRequested, key)
+		c.mu.Unlock()
+	}
+	return err
+}
+
+// Resume moves a paused or failed job back to pending.
 func (c *Coordinator) Resume(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
 	key := feedKey.Raw + "|" + episodeKey.Raw
+	c.changes.Lock()
 	c.mu.Lock()
-	delete(c.pauseRequested, key)
-	delete(c.cancelled, key)
+	transfer, active := c.transfers[key]
+	wait := active && c.pauseRequested[key]
+	blocked := c.blockedFeeds[feedKey.Raw]
 	c.mu.Unlock()
+	if wait {
+		<-transfer.done
+	}
+	var err error
+	if !blocked {
+		err = c.resume(feedKey, episodeKey, key)
+	}
+	c.changes.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := c.ReloadSnapshots(); err != nil {
+		return err
+	}
+	c.pumpQueue()
+	return nil
+}
 
+func (c *Coordinator) resume(feedKey core.FeedKey, episodeKey core.EpisodeKey, key string) error {
 	job, err := c.store.FetchJob(feedKey, episodeKey)
 	if err != nil || job == nil {
 		return err
@@ -248,43 +328,44 @@ func (c *Coordinator) Resume(feedKey core.FeedKey, episodeKey core.EpisodeKey) e
 		if err := c.store.UpsertJob(*job); err != nil {
 			return err
 		}
-		_ = c.ReloadSnapshots()
-		c.pumpQueue()
 	}
+	c.mu.Lock()
+	delete(c.pauseRequested, key)
+	c.mu.Unlock()
 	return nil
 }
 
-// Cancel removes the job and temporary file.
+// Cancel waits for an active transfer before removing its job and partial file.
 func (c *Coordinator) Cancel(feedKey core.FeedKey, episodeKey core.EpisodeKey) error {
 	key := feedKey.Raw + "|" + episodeKey.Raw
+	c.changes.Lock()
 	c.mu.Lock()
 	delete(c.pauseRequested, key)
 	c.cancelled[key] = true
-	if cancel, ok := c.cancels[key]; ok {
-		cancel()
-		delete(c.cancels, key)
-	}
+	transfer, active := c.transfers[key]
 	c.mu.Unlock()
-
-	c.files.RemoveTemporary(feedKey, episodeKey)
-	if err := c.store.DeleteJob(feedKey, episodeKey); err != nil {
-		return err
+	if active {
+		transfer.cancel()
+		<-transfer.done
 	}
-	_ = c.ReloadSnapshots()
+	err := c.store.DeleteJob(feedKey, episodeKey)
+	if err == nil {
+		c.files.RemoveTemporary(feedKey, episodeKey)
+		err = c.loadSnapshots()
+	}
+	c.mu.Lock()
+	delete(c.cancelled, key)
+	c.mu.Unlock()
+	c.changes.Unlock()
+	c.notify()
 	c.pumpQueue()
-	return nil
+	return err
 }
 
 func (c *Coordinator) wasCancelled(key string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.cancelled[key]
-}
-
-func (c *Coordinator) clearCancelled(key string) {
-	c.mu.Lock()
-	delete(c.cancelled, key)
-	c.mu.Unlock()
 }
 
 // Retry resumes a failed job.
@@ -339,38 +420,60 @@ func (c *Coordinator) ApplyAutoDownload(sub core.SubscriptionSnapshot, newly []c
 	_ = c.EnqueueBatch(eligible)
 }
 
-// RemoveFeedFiles deletes managed audio files for a feed (DB rows deleted separately).
-func (c *Coordinator) RemoveFeedFiles(feedKey core.FeedKey) {
-	assets, err := c.store.ListCompletedAssetsByFeed(feedKey)
-	if err != nil {
-		assets, _ = c.store.ListAssets()
-		var filtered []core.DownloadAssetSnapshot
-		for _, a := range assets {
-			if a.FeedKey.Raw == feedKey.Raw {
-				filtered = append(filtered, a)
+// PauseFeed blocks new transfers and drains all active jobs for this podcast.
+func (c *Coordinator) PauseFeed(feedKey core.FeedKey) {
+	c.changes.Lock()
+	c.mu.Lock()
+	c.blockedFeeds[feedKey.Raw] = true
+	var active []downloadTransfer
+	for key, transfer := range c.transfers {
+		if transfer.feed == feedKey {
+			c.pauseRequested[key] = true
+			active = append(active, transfer)
+		}
+	}
+	c.mu.Unlock()
+	c.changes.Unlock()
+	for _, transfer := range active {
+		transfer.cancel()
+	}
+	for _, transfer := range active {
+		<-transfer.done
+	}
+}
+
+// FinishFeedRemoval updates snapshots before opening the feed to new transfers.
+func (c *Coordinator) FinishFeedRemoval(feedKey core.FeedKey, removed bool) error {
+	err := c.ReloadSnapshots()
+	c.mu.Lock()
+	delete(c.blockedFeeds, feedKey.Raw)
+	if removed {
+		if err != nil {
+			c.jobs = slices.DeleteFunc(c.jobs, func(job core.DownloadJobSnapshot) bool { return job.FeedKey == feedKey })
+			c.assets = slices.DeleteFunc(c.assets, func(asset core.DownloadAssetSnapshot) bool { return asset.FeedKey == feedKey })
+		}
+		prefix := feedKey.Raw + "|"
+		for key := range c.pauseRequested {
+			if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
+				delete(c.pauseRequested, key)
 			}
 		}
-		assets = filtered
 	}
-	for _, a := range assets {
-		if a.RelativePath != nil {
-			_ = c.files.RemoveRelativePath(*a.RelativePath)
-		}
-		c.files.RemoveTemporary(a.FeedKey, a.EpisodeKey)
+	c.mu.Unlock()
+	c.pumpQueue()
+	return err
+}
+
+// RemoveCommittedFiles cleans up the paths captured by the committed transaction.
+func (c *Coordinator) RemoveCommittedFiles(feedKey core.FeedKey, assetPaths []string, jobs []core.EpisodeKey) error {
+	var failures []error
+	for _, path := range assetPaths {
+		failures = append(failures, c.files.RemoveRelativePath(path))
 	}
-	jobs, _ := c.store.ListJobs()
-	for _, j := range jobs {
-		if j.FeedKey.Raw == feedKey.Raw {
-			key := j.CompositeKey()
-			c.mu.Lock()
-			if cancel, ok := c.cancels[key]; ok {
-				cancel()
-				delete(c.cancels, key)
-			}
-			c.mu.Unlock()
-			c.files.RemoveTemporary(j.FeedKey, j.EpisodeKey)
-		}
+	for _, episodeKey := range jobs {
+		failures = append(failures, c.files.RemoveRelativePath(TemporaryRelativePath(feedKey, episodeKey)))
 	}
+	return errors.Join(failures...)
 }
 
 func (c *Coordinator) pumpQueue() {
@@ -387,24 +490,34 @@ func (c *Coordinator) pumpQueue() {
 func (c *Coordinator) start(job core.DownloadJobSnapshot) {
 	key := job.CompositeKey()
 	c.mu.Lock()
-	if c.active >= MaxConcurrent {
-		c.mu.Unlock()
+	defer c.mu.Unlock()
+	if len(c.transfers) >= MaxConcurrent || c.blockedFeeds[job.FeedKey.Raw] ||
+		c.pauseRequested[key] || c.cancelled[key] {
 		return
 	}
-	if _, busy := c.cancels[key]; busy {
-		c.mu.Unlock()
+	if _, busy := c.transfers[key]; busy {
+		return
+	}
+	// Jobs captured by a different pump may already have changed or completed.
+	found := false
+	for _, current := range c.jobs {
+		if current.CompositeKey() == key && current.Status == core.DownloadPending {
+			job, found = current, true
+			break
+		}
+	}
+	if !found {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	c.cancels[key] = cancel
-	c.active++
-	c.mu.Unlock()
-
+	transfer := downloadTransfer{cancel: cancel, done: make(chan struct{}), feed: job.FeedKey}
+	c.transfers[key] = transfer
 	go func() {
 		defer func() {
+			cancel()
 			c.mu.Lock()
-			delete(c.cancels, key)
-			c.active--
+			delete(c.transfers, key)
+			close(transfer.done)
 			c.mu.Unlock()
 			c.pumpQueue()
 		}()
@@ -414,7 +527,6 @@ func (c *Coordinator) start(job core.DownloadJobSnapshot) {
 
 func (c *Coordinator) run(ctx context.Context, job core.DownloadJobSnapshot) {
 	key := job.CompositeKey()
-	defer c.clearCancelled(key)
 
 	if c.wasCancelled(key) {
 		return
@@ -438,21 +550,18 @@ func (c *Coordinator) run(ctx context.Context, job core.DownloadJobSnapshot) {
 	})
 
 	if c.wasCancelled(key) {
-		c.files.RemoveTemporary(job.FeedKey, job.EpisodeKey)
-		_ = c.store.DeleteJob(job.FeedKey, job.EpisodeKey)
-		_ = c.ReloadSnapshots()
 		return
 	}
 
 	c.mu.Lock()
 	paused := c.pauseRequested[key]
-	if paused {
-		delete(c.pauseRequested, key)
-	}
 	c.mu.Unlock()
 
 	if err != nil {
 		if paused || ctx.Err() != nil {
+			if stored, err := c.store.FetchJob(job.FeedKey, job.EpisodeKey); err == nil && stored != nil {
+				job.Progress = stored.Progress
+			}
 			job.Status = core.DownloadPaused
 			job.UpdatedAt = time.Now().UTC()
 			_ = c.store.UpsertJob(job)
@@ -530,7 +639,7 @@ func (c *Coordinator) IsActiveJob(feedKey core.FeedKey, episodeKey core.EpisodeK
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	key := feedKey.Raw + "|" + episodeKey.Raw
-	if _, ok := c.cancels[key]; ok {
+	if _, ok := c.transfers[key]; ok {
 		return true
 	}
 	for _, j := range c.jobs {

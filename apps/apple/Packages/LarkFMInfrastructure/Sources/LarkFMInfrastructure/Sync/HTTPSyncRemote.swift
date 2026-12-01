@@ -2,7 +2,7 @@ import Foundation
 import LarkFMCore
 
 /// Live PostgREST client for sync/native-v1 (Flutter RemoteSyncDataSource parity).
-public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
+public final class HTTPSyncRemote: SnapshotSyncRemote, @unchecked Sendable {
     public static let pageSize = 1000
     public static let upsertChunkSize = 500
 
@@ -62,9 +62,33 @@ public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
         try await fetchAll(table: "queue_items", updatedColumn: nil, since: nil, userScoped: true)
     }
 
+    func fetchSnapshot(since: Date?) async throws -> SyncPullSnapshot {
+        var request = try restRequest(path: "/rest/v1/rpc/native_sync_snapshot", method: "POST")
+        request.httpBody = try JSONSerialization.data(withJSONObject: since.map { ["p_since": iso8601($0)] } ?? [:])
+        let (body, response) = try await urlSession.data(for: request)
+        try throwIfNeeded(response, body: body)
+        guard let object = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let capturedAt = SyncCloudCodec.parseDate(object["snapshot_at"] as? String),
+              let podcasts = object["podcasts"] as? [[String: Any]],
+              let episodes = object["episodes"] as? [[String: Any]],
+              let subscriptions = object["subscriptions"] as? [[String: Any]],
+              let history = object["history"] as? [[String: Any]],
+              let favorites = object["favorites"] as? [[String: Any]],
+              let queue = object["queue"] as? [[String: Any]] else {
+            throw SyncAuthError.decoding
+        }
+        return SyncPullSnapshot(
+            capturedAt: capturedAt, podcasts: stringifyRows(podcasts), episodes: stringifyRows(episodes),
+            subscriptions: stringifyRows(subscriptions), history: stringifyRows(history),
+            favorites: stringifyRows(favorites), queue: stringifyRows(queue)
+        )
+    }
+
     public func upsertPodcasts(_ rows: [[String: String]]) async throws -> [[String: String]] {
         guard !rows.isEmpty else { return [] }
-        return try await upsert(table: "podcasts", rows: rows, onConflict: "itunes_id", preferReturn: true)
+        let ownerID = try requireUserID()
+        let owned = rows.map { $0.merging(["owner_id": ownerID]) { _, owner in owner } }
+        return try await upsert(table: "podcasts", rows: owned, onConflict: "owner_id,itunes_id", preferReturn: true)
     }
 
     public func upsertEpisodes(_ rows: [[String: String]]) async throws -> [[String: String]] {
@@ -174,14 +198,14 @@ public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
         userScoped: Bool
     ) async throws -> [[String: String]] {
         var all: [[String: String]] = []
-        var offset = 0
+        var lastID: String?
         while true {
             var query: [URLQueryItem] = [
                 URLQueryItem(name: "select", value: "*"),
                 URLQueryItem(name: "order", value: "id.asc"),
-                URLQueryItem(name: "offset", value: "\(offset)"),
                 URLQueryItem(name: "limit", value: "\(Self.pageSize)"),
             ]
+            if let lastID { query.append(URLQueryItem(name: "id", value: "gt.\(lastID)")) }
             if userScoped {
                 let uid = try requireUserID()
                 query.append(URLQueryItem(name: "user_id", value: "eq.\(uid)"))
@@ -191,8 +215,11 @@ public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
             }
             let page = try await get(table: table, query: query)
             all.append(contentsOf: page)
-            if page.count < Self.pageSize { break }
-            offset += page.count
+            guard page.count == Self.pageSize else { break }
+            guard let nextID = page.last?["id"], !nextID.isEmpty, nextID != lastID else {
+                throw SyncAuthError.decoding
+            }
+            lastID = nextID
         }
         return all
     }
@@ -280,9 +307,13 @@ public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw SyncAuthError.decoding
         }
-        return json.map { row in
+        return stringifyRows(json)
+    }
+
+    private func stringifyRows(_ json: [[String: Any]]) -> [[String: String]] {
+        json.map { row in
             Dictionary(uniqueKeysWithValues: row.compactMap { key, value in
-                (key, SyncRemoteJSONCodec.stringify(value))
+                value is NSNull ? nil : (key, SyncRemoteJSONCodec.stringify(value))
             })
         }
     }

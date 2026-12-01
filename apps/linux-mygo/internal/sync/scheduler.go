@@ -145,6 +145,9 @@ func (s *Scheduler) runOnceBody() core.SyncResult {
 		return core.SyncResult{Status: core.SyncFailed, Error: "nil engine"}
 	}
 	result := s.engine.Sync()
+	if result.Status == core.SyncSkipped && result.Error == "" {
+		return result
+	}
 	s.mu.Lock()
 	fn := s.onDone
 	s.mu.Unlock()

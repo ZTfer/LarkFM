@@ -176,55 +176,115 @@ func (r *subscriptionRepository) Resubscribe(feedKey core.FeedKey) (core.Subscri
 }
 
 func (r *subscriptionRepository) DeletePodcast(feedKey core.FeedKey) (core.DeletePodcastResult, error) {
+	deletion, err := r.deletePodcast(feedKey, "")
+	return deletion.Result, err
+}
+
+type PodcastDeletion struct {
+	Result     core.DeletePodcastResult
+	AssetPaths []string
+	Jobs       []core.EpisodeKey
+}
+
+func (s *Store) DeletePodcastForSync(feedKey core.FeedKey, userID string) (PodcastDeletion, error) {
+	return (&subscriptionRepository{db: s.db}).deletePodcast(feedKey, userID)
+}
+
+func (r *subscriptionRepository) deletePodcast(feedKey core.FeedKey, userID string) (PodcastDeletion, error) {
 	tx, err := r.db.Begin()
 	if err != nil {
-		return core.DeletePodcastResult{}, err
+		return PodcastDeletion{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var episodeCount int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM episodes WHERE feed_key = ?`, feedKey.Raw).Scan(&episodeCount); err != nil {
-		return core.DeletePodcastResult{}, err
+	deletion := PodcastDeletion{Result: core.DeletePodcastResult{FeedKey: feedKey}}
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM episodes WHERE feed_key = ?`, feedKey.Raw).Scan(&deletion.Result.RemovedEpisodes); err != nil {
+		return PodcastDeletion{}, err
 	}
-	if _, err := tx.Exec(`DELETE FROM episode_states WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
+	paths, err := collectDeletionPaths(tx, `SELECT relative_path FROM download_assets WHERE feed_key = ?`, feedKey)
+	if err != nil {
+		return PodcastDeletion{}, err
 	}
-	if _, err := tx.Exec(`DELETE FROM queue_entries WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
+	deletion.Result.RemovedDownloads = len(paths)
+	for _, path := range paths {
+		if path.Valid {
+			deletion.AssetPaths = append(deletion.AssetPaths, path.String)
+		}
 	}
-	if _, err := tx.Exec(`DELETE FROM favorites WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
+	jobs, err := collectDeletionPaths(tx, `SELECT episode_key FROM download_jobs WHERE feed_key = ?`, feedKey)
+	if err != nil {
+		return PodcastDeletion{}, err
 	}
-	if _, err := tx.Exec(`DELETE FROM listening_history WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
+	for _, job := range jobs {
+		deletion.Jobs = append(deletion.Jobs, core.EpisodeKey{Raw: job.String})
 	}
-	var downloadCount int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM download_assets WHERE feed_key = ?`, feedKey.Raw).Scan(&downloadCount); err != nil {
-		return core.DeletePodcastResult{}, err
+
+	if userID != "" {
+		if err := recordPodcastDeletion(tx, feedKey, userID); err != nil {
+			return PodcastDeletion{}, err
+		}
 	}
-	if _, err := tx.Exec(`DELETE FROM download_jobs WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
+	for _, table := range []string{"episode_states", "queue_entries", "favorites", "download_jobs", "download_assets", "episodes", "subscriptions", "feeds"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE feed_key = ?`, feedKey.Raw); err != nil {
+			return PodcastDeletion{}, err
+		}
 	}
-	if _, err := tx.Exec(`DELETE FROM download_assets WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
-	}
-	if _, err := tx.Exec(`DELETE FROM episodes WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
-	}
-	if _, err := tx.Exec(`DELETE FROM subscriptions WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
-	}
-	if _, err := tx.Exec(`DELETE FROM feeds WHERE feed_key = ?`, feedKey.Raw); err != nil {
-		return core.DeletePodcastResult{}, err
+	if _, err := tx.Exec(`
+DELETE FROM listening_history
+WHERE feed_key = ? AND (? = '' OR composite_key NOT IN (SELECT composite_key FROM cloud_episode_map WHERE feed_key = ?))`,
+		feedKey.Raw, userID, feedKey.Raw); err != nil {
+		return PodcastDeletion{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return core.DeletePodcastResult{}, err
+		return PodcastDeletion{}, err
 	}
-	return core.DeletePodcastResult{
-		FeedKey:          feedKey,
-		RemovedEpisodes:  episodeCount,
-		RemovedDownloads: downloadCount,
-	}, nil
+	return deletion, nil
+}
+
+func collectDeletionPaths(tx *sql.Tx, query string, feedKey core.FeedKey) ([]sql.NullString, error) {
+	rows, err := tx.Query(query, feedKey.Raw)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var paths []sql.NullString
+	for rows.Next() {
+		var path sql.NullString
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
+}
+
+func recordPodcastDeletion(tx *sql.Tx, feedKey core.FeedKey, userID string) error {
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := tx.Exec(`
+INSERT OR IGNORE INTO sync_tombstones(kind, cloud_id, user_id, created_at)
+SELECT 'subscription', cloud_podcast_id, ?1, ?2 FROM cloud_podcast_map WHERE feed_key = ?3
+UNION ALL
+SELECT 'queue', m.cloud_episode_id, ?1, ?2 FROM queue_entries q
+JOIN cloud_episode_map m ON m.composite_key = q.composite_key WHERE q.feed_key = ?3
+UNION ALL
+SELECT 'favorite', m.cloud_episode_id, ?1, ?2 FROM favorites f
+JOIN cloud_episode_map m ON m.composite_key = f.composite_key WHERE f.feed_key = ?3`, userID, stamp, feedKey.Raw)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`
+INSERT INTO listening_history(composite_key, feed_key, episode_key, identity_source, title, last_listened_at, is_deleted)
+SELECT s.composite_key, s.feed_key, s.episode_key, s.identity_source, s.title, ?2, 1
+FROM episode_states s JOIN cloud_episode_map m ON m.composite_key = s.composite_key WHERE s.feed_key = ?1
+ON CONFLICT(composite_key) DO NOTHING`, feedKey.Raw, stamp)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`
+UPDATE listening_history
+SET is_deleted = 1, last_listened_at = CASE WHEN julianday(last_listened_at) > julianday(?2) THEN last_listened_at ELSE ?2 END
+WHERE feed_key = ?1 AND composite_key IN (SELECT composite_key FROM cloud_episode_map WHERE feed_key = ?1)`, feedKey.Raw, stamp)
+	return err
 }
 
 func (r *subscriptionRepository) FetchSubscription(feedKey core.FeedKey) (*core.SubscriptionSnapshot, error) {

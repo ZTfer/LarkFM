@@ -13,9 +13,12 @@ type favoriteRepository struct {
 
 func (r *favoriteRepository) ListFavorites() ([]core.FavoriteSnapshot, error) {
 	rows, err := r.db.Query(`
-SELECT feed_key, episode_key, identity_source, title, enclosure_url, duration_ms, favorited_at
-FROM favorites
-ORDER BY favorited_at DESC`)
+SELECT f.feed_key, f.episode_key, COALESCE(e.identity_source, f.identity_source),
+	COALESCE(NULLIF(e.title, ''), f.title), COALESCE(NULLIF(e.enclosure_url, ''), f.enclosure_url),
+	COALESCE(e.duration_ms, f.duration_ms), f.favorited_at
+FROM favorites f
+LEFT JOIN episodes e ON e.composite_key = f.composite_key
+ORDER BY f.favorited_at DESC`)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -80,8 +81,32 @@ func (r *PostgRESTRemote) FetchQueueItems() ([]map[string]any, error) {
 	return r.fetchPaged("queue_items", "user_id=eq."+url.QueryEscape(userID), nil, "")
 }
 
+func (r *PostgRESTRemote) fetchSnapshot(since *time.Time) (pullSnapshot, error) {
+	args := map[string]string{}
+	if since != nil {
+		args["p_since"] = since.UTC().Format(time.RFC3339Nano)
+	}
+	var result pullSnapshot
+	if err := r.do(http.MethodPost, "rpc/native_sync_snapshot", args, &result); err != nil {
+		return result, err
+	}
+	if result.CapturedAt.IsZero() || result.Podcasts == nil || result.Episodes == nil ||
+		result.Subscriptions == nil || result.History == nil || result.Favorites == nil || result.Queue == nil {
+		return result, fmt.Errorf("incomplete native sync snapshot")
+	}
+	return result, nil
+}
+
 func (r *PostgRESTRemote) UpsertPodcasts(rows []map[string]any) ([]map[string]any, error) {
-	return r.upsert("podcasts", "itunes_id", rows)
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	owner, err := r.requireUserID()
+	if err != nil {
+		return nil, err
+	}
+	owned := stampRows(rows, "owner_id", owner)
+	return r.upsert("podcasts", "owner_id,itunes_id", owned)
 }
 
 func (r *PostgRESTRemote) UpsertEpisodes(rows []map[string]any) ([]map[string]any, error) {
@@ -93,10 +118,7 @@ func (r *PostgRESTRemote) UpsertSubscriptions(rows []map[string]any) error {
 	if err != nil {
 		return err
 	}
-	for i := range rows {
-		rows[i]["user_id"] = userID
-	}
-	_, err = r.upsert("user_podcast_subscriptions", "user_id,podcast_id", rows)
+	_, err = r.upsert("user_podcast_subscriptions", "user_id,podcast_id", stampRows(rows, "user_id", userID))
 	return err
 }
 
@@ -105,10 +127,7 @@ func (r *PostgRESTRemote) UpsertPlaybackHistory(rows []map[string]any) ([]map[st
 	if err != nil {
 		return nil, err
 	}
-	for i := range rows {
-		rows[i]["user_id"] = userID
-	}
-	return r.upsert("playback_history", "user_id,episode_id", rows)
+	return r.upsert("playback_history", "user_id,episode_id", stampRows(rows, "user_id", userID))
 }
 
 func (r *PostgRESTRemote) UpsertFavorites(rows []map[string]any) ([]map[string]any, error) {
@@ -116,10 +135,7 @@ func (r *PostgRESTRemote) UpsertFavorites(rows []map[string]any) ([]map[string]a
 	if err != nil {
 		return nil, err
 	}
-	for i := range rows {
-		rows[i]["user_id"] = userID
-	}
-	return r.upsert("favorites", "user_id,episode_id", rows)
+	return r.upsert("favorites", "user_id,episode_id", stampRows(rows, "user_id", userID))
 }
 
 func (r *PostgRESTRemote) UpsertQueueItems(rows []map[string]any) ([]map[string]any, error) {
@@ -127,10 +143,16 @@ func (r *PostgRESTRemote) UpsertQueueItems(rows []map[string]any) ([]map[string]
 	if err != nil {
 		return nil, err
 	}
-	for i := range rows {
-		rows[i]["user_id"] = userID
+	return r.upsert("queue_items", "user_id,episode_id", stampRows(rows, "user_id", userID))
+}
+
+func stampRows(rows []map[string]any, column, value string) []map[string]any {
+	stamped := make([]map[string]any, len(rows))
+	for i, row := range rows {
+		stamped[i] = maps.Clone(row)
+		stamped[i][column] = value
 	}
-	return r.upsert("queue_items", "user_id,episode_id", rows)
+	return stamped
 }
 
 func (r *PostgRESTRemote) DeleteSubscription(podcastCloudID string) error {
@@ -173,12 +195,14 @@ func (r *PostgRESTRemote) requireUserID() (string, error) {
 
 func (r *PostgRESTRemote) fetchPaged(table, filter string, since *time.Time, sinceCol string) ([]map[string]any, error) {
 	var all []map[string]any
-	offset := 0
+	var lastID string
 	for {
 		q := url.Values{}
 		q.Set("select", "*")
 		q.Set("order", "id.asc")
-		q.Set("offset", strconv.Itoa(offset))
+		if lastID != "" {
+			q.Set("id", "gt."+lastID)
+		}
 		q.Set("limit", strconv.Itoa(PageSize))
 		path := table + "?" + q.Encode()
 		if filter != "" {
@@ -195,7 +219,11 @@ func (r *PostgRESTRemote) fetchPaged(table, filter string, since *time.Time, sin
 		if len(page) < PageSize {
 			return all, nil
 		}
-		offset += len(page)
+		nextID := asString(page[len(page)-1]["id"])
+		if nextID == "" || nextID == lastID {
+			return nil, fmt.Errorf("invalid PostgREST page for %s", table)
+		}
+		lastID = nextID
 	}
 }
 
@@ -263,14 +291,22 @@ func (r *PostgRESTRemote) do(method, path string, body any, dest any) error {
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Prefer", "resolution=merge-duplicates,return=representation")
+		if !strings.HasPrefix(path, "rpc/") {
+			req.Header.Set("Prefer", "resolution=merge-duplicates,return=representation")
+		}
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && strings.HasPrefix(path, "rpc/") {
+		return json.NewDecoder(resp.Body).Decode(dest)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("postgrest %s %s: HTTP %d: %s", method, path, resp.StatusCode, string(data))
 	}

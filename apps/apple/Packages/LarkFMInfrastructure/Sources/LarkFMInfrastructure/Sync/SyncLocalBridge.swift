@@ -283,7 +283,7 @@ public actor SyncLocalBridge: SyncLocalActions {
     // MARK: - Push
 
     public func podcastPushRows(since: Date?) async throws -> [[String: String]] {
-        let subs = try await subscriptions.listSubscriptions(includingCancelled: false)
+        let subs = try await subscriptions.listSubscriptions(includingCancelled: true)
         var rows: [[String: String]] = []
         for sub in subs {
             guard let feed = sub.feed else { continue }

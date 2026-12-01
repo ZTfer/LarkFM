@@ -19,14 +19,24 @@ All must hold or the cycle returns `skipped`:
 | Table | Role |
 |-------|------|
 | `profiles` | Ensure row for current user (`_ensureUserProfile`) |
-| `podcasts` | Catalog rows (upsert conflict: `itunes_id`) |
+| `podcasts` | Account-owned catalog rows (upsert conflict: `owner_id,itunes_id`) |
 | `episodes` | Episode rows (upsert conflict: `guid,podcast_id`) |
 | `user_podcast_subscriptions` | Per-user subscriptions (`user_id,podcast_id`) |
 | `playback_history` | Progress / history |
 | `favorites` | Favorites |
 | `queue_items` | Play queue |
 
-Paging: fetch pages of 1000; upsert chunks of 500.
+Native HTTP clients pull one account snapshot with `native_sync_snapshot(p_since)`. Subscriptions,
+favorites, and queue are complete sets captured in the same database statement. Podcasts include
+the account's subscriptions and the parents of referenced episodes. Episodes include the rows
+referenced by the returned favorites, queue, and history, plus the catalog of newly subscribed
+feeds and changed catalog rows from existing subscriptions. Upserts are chunked at 500 rows.
+
+The incremental window uses server observation time (`sync_changed_at`), while conflict resolution
+uses the original device content timestamp. The cursor is the last successful server snapshot
+time and retains the 2-minute overlap. A missing or malformed snapshot fails the pull.
+RSS and enclosure URLs stay in the owning account catalog. Legacy references keep their user
+rows and return a catalog alias so clients can rekey pending deletions before the merge.
 
 ## Cycle order
 
@@ -94,7 +104,7 @@ stringified as JSON text and re-parsed by the HTTP client.
 
 | Table | Push key fields | Conflict / LWW |
 |-------|-----------------|----------------|
-| `podcasts` | `title`, `author`, `description`, `itunes_id`, `rss_urls`, `last_updated`, `updated_at`, optional artwork | upsert on `itunes_id`; merge LWW via `last_updated` (fallback `updated_at`) |
+| `podcasts` | `title`, `author`, `description`, `itunes_id`, `rss_urls`, `last_updated`, `updated_at`, optional artwork | upsert on `owner_id,itunes_id`; merge LWW via `last_updated` (fallback `updated_at`) |
 | `episodes` | `title`, `guid`, `podcast_id`, `audio_url`, `duration` (seconds; native clients convert to ms), `pub_date`, `updated_at`, `podcast_itunes_id` | upsert on `guid,podcast_id`; merge LWW via `updated_at` |
 | `user_podcast_subscriptions` | `podcast_id`, `subscribed_at` | skip pending tombstones; unsubscribe locals in `last_pushed` but absent from pull |
 | `playback_history` | `episode_id`, progress fields (`last_played_position_ms`, `play_progress`, `is_played`, `status`, …), `last_update_time` | LWW via `last_update_time`; Apple also writes `EpisodeState` |

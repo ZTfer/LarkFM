@@ -14,6 +14,9 @@ public actor SyncEngine {
     private var syncing = false
     private var suspended = false
     private var stopWaiters: [CheckedContinuation<Void, Never>] = []
+    private var cursorKey: String {
+        remote is any SnapshotSyncRemote ? "native_snapshot_timestamp" : SyncMetaKey.lastSyncTimestamp
+    }
     private let logger = Logger(subsystem: "studio.mellowbit.larkfm", category: "sync")
 
     public init(
@@ -63,11 +66,19 @@ public actor SyncEngine {
         try? await remote.ensureProfile(userID: sess.userID, email: sess.email)
 
         var since: Date?
-        if let raw = try? await store.getMeta(userID: sess.userID, key: SyncMetaKey.lastSyncTimestamp),
+        if let raw = try? await store.getMeta(userID: sess.userID, key: cursorKey),
            let last = parseTimestamp(raw)
         {
             since = last.addingTimeInterval(-Self.cursorOverlap)
             result.pullSince = since
+        }
+
+        let snapshot: SyncPullSnapshot?
+        do {
+            snapshot = try await (remote as? any SnapshotSyncRemote)?.fetchSnapshot(since: since)
+            if let snapshot { try await remapLegacyTombstones(snapshot, userID: sess.userID) }
+        } catch {
+            return pullFailed(&result, step: "pull_snapshot", error: error)
         }
 
         do {
@@ -78,7 +89,7 @@ public actor SyncEngine {
 
         do {
             result.stepsExecuted.append("pull_podcasts")
-            let rows = try await remote.fetchPodcasts(updatedAfter: since)
+            let rows = if let snapshot { snapshot.podcasts } else { try await remote.fetchPodcasts(updatedAfter: since) }
             await runStep(name: "merge_podcasts", into: &result, recordExecution: false) {
                 try await self.local.mergePodcasts(rows)
             }
@@ -88,7 +99,7 @@ public actor SyncEngine {
 
         do {
             result.stepsExecuted.append("pull_episodes")
-            let rows = try await remote.fetchEpisodes(updatedAfter: since)
+            let rows = if let snapshot { snapshot.episodes } else { try await remote.fetchEpisodes(updatedAfter: since) }
             await runStep(name: "merge_episodes", into: &result, recordExecution: false) {
                 try await self.local.mergeEpisodes(rows)
             }
@@ -98,7 +109,7 @@ public actor SyncEngine {
 
         do {
             result.stepsExecuted.append("pull_subscriptions")
-            let rows = try await remote.fetchSubscriptions()
+            let rows = if let snapshot { snapshot.subscriptions } else { try await remote.fetchSubscriptions() }
             await runStep(name: "merge_subscriptions", into: &result, recordExecution: false) {
                 try await self.local.mergeSubscriptions(rows)
             }
@@ -108,7 +119,7 @@ public actor SyncEngine {
 
         do {
             result.stepsExecuted.append("pull_playback_history")
-            let rows = try await remote.fetchPlaybackHistory(updatedAfter: since)
+            let rows = if let snapshot { snapshot.history } else { try await remote.fetchPlaybackHistory(updatedAfter: since) }
             await runStep(name: "merge_playback_history", into: &result, recordExecution: false) {
                 try await self.local.mergePlaybackHistory(rows)
             }
@@ -118,7 +129,7 @@ public actor SyncEngine {
 
         do {
             result.stepsExecuted.append("pull_favorites")
-            let rows = try await remote.fetchFavorites(updatedAfter: since)
+            let rows = if let snapshot { snapshot.favorites } else { try await remote.fetchFavorites(updatedAfter: since) }
             await runStep(name: "merge_favorites", into: &result, recordExecution: false) {
                 try await self.local.mergeFavorites(rows)
             }
@@ -128,7 +139,7 @@ public actor SyncEngine {
 
         do {
             result.stepsExecuted.append("pull_queue_items")
-            let rows = try await remote.fetchQueueItems()
+            let rows = if let snapshot { snapshot.queue } else { try await remote.fetchQueueItems() }
             await runStep(name: "merge_queue_items", into: &result, recordExecution: false) {
                 try await self.local.mergeQueueItems(rows)
             }
@@ -178,8 +189,8 @@ public actor SyncEngine {
             do {
                 try await store.setMeta(
                     userID: sess.userID,
-                    key: SyncMetaKey.lastSyncTimestamp,
-                    value: formatTimestamp(cycleStartedAt)
+                    key: cursorKey,
+                    value: formatTimestamp(snapshot?.capturedAt ?? cycleStartedAt)
                 )
                 result.completedAt = Date()
                 result.status = .success
@@ -206,7 +217,7 @@ public actor SyncEngine {
 
     public func lastSyncTime() async -> Date? {
         guard let sess = auth.session else { return nil }
-        guard let raw = try? await store.getMeta(userID: sess.userID, key: SyncMetaKey.lastSyncTimestamp) else {
+        guard let raw = try? await store.getMeta(userID: sess.userID, key: cursorKey) else {
             return nil
         }
         return parseTimestamp(raw)
@@ -256,6 +267,24 @@ public actor SyncEngine {
             result.failedSteps.append(name)
             if result.error == nil { result.error = String(describing: error) }
             result.status = .partial
+        }
+    }
+
+    private func remapLegacyTombstones(_ snapshot: SyncPullSnapshot, userID: String) async throws {
+        let catalog = [(SyncTombstoneKind.subscription, snapshot.podcasts),
+                       (.favorite, snapshot.episodes), (.queue, snapshot.episodes)]
+        for (kind, rows) in catalog {
+            let aliases = Dictionary(rows.compactMap { row -> (String, String)? in
+                guard let oldID = row["legacy_id"], let id = row["id"], oldID != id else { return nil }
+                return (oldID, id)
+            }, uniquingKeysWith: { first, _ in first })
+            guard !aliases.isEmpty else { continue }
+            let pending = try await store.pendingTombstones(kind: kind, userID: userID)
+            for oldID in pending {
+                guard let id = aliases[oldID] else { continue }
+                try await store.recordTombstone(kind: kind, cloudID: id, userID: userID)
+                try await store.resolveTombstones(kind: kind, userID: userID, cloudIDs: [oldID])
+            }
         }
     }
 

@@ -13,7 +13,7 @@ values ('deda0000-0000-4000-8000-000000000003', 'rls-policy-test', 'Latest title
 
 insert into public.podcasts (itunes_id, title, last_updated, updated_at)
 values ('rls-policy-test', 'Older title', '2026-01-01', '2026-01-01')
-on conflict (itunes_id) do update set title = excluded.title, last_updated = excluded.last_updated;
+on conflict (owner_id, itunes_id) do update set title = excluded.title, last_updated = excluded.last_updated;
 
 insert into public.episodes (id, podcast_id, guid)
 values ('deda0000-0000-4000-8000-000000000004', 'deda0000-0000-4000-8000-000000000003', '00042');
@@ -40,6 +40,25 @@ begin
     if (select is_deleted from public.playback_history where user_id = auth.uid()) is distinct from true then
         raise exception 'stale writer restored a deleted history row';
     end if;
+    if jsonb_array_length(public.native_sync_snapshot()->'episodes') <> 1
+        or jsonb_array_length(public.native_sync_snapshot()->'queue') <> 1
+        or jsonb_array_length(public.native_sync_snapshot('2026-01-03')->'history') <> 1 then
+        raise exception 'snapshot is missing account rows or uses the device timestamp as a cursor';
+    end if;
+end;
+$$;
+
+insert into public.episodes (podcast_id, guid)
+select 'deda0000-0000-4000-8000-000000000003', 'bulk-' || n from generate_series(1, 1001) n;
+insert into public.queue_items (user_id, episode_id)
+select auth.uid(), id from public.episodes where guid like 'bulk-%';
+
+do $$
+begin
+    if jsonb_array_length(public.native_sync_snapshot()->'queue') <> 1002
+        or jsonb_array_length(public.native_sync_snapshot()->'episodes') <> 1002 then
+        raise exception 'snapshot did not include the full membership set';
+    end if;
 end;
 $$;
 
@@ -47,8 +66,9 @@ select set_config('request.jwt.claim.sub', 'deda0000-0000-4000-8000-000000000002
 
 do $$
 begin
-    if not exists (select 1 from public.episodes where guid = '00042') then
-        raise exception 'signed-in clients must be able to read the shared catalog';
+    if exists (select 1 from public.episodes) or exists (select 1 from public.podcasts)
+        or jsonb_array_length(public.native_sync_snapshot()->'episodes') <> 0 then
+        raise exception 'another account can see the catalog';
     end if;
 
     if exists (select 1 from public.profiles)
@@ -71,6 +91,19 @@ begin
     exception when insufficient_privilege then
         null;
     end;
+    begin
+        insert into public.queue_items (user_id, episode_id)
+        values (auth.uid(), 'deda0000-0000-4000-8000-000000000004');
+        raise exception 'account can use another account''s episode';
+    exception when insufficient_privilege then
+        null;
+    end;
+
+    insert into public.podcasts (itunes_id, title) values ('rls-policy-test', 'Independent account');
+    if (select count(*) from public.podcasts) <> 1
+        or jsonb_array_length(public.native_sync_snapshot()->'podcasts') <> 0 then
+        raise exception 'account catalog upsert or reference scoping failed';
+    end if;
 end;
 $$;
 
@@ -82,6 +115,12 @@ begin
     begin
         perform 1 from public.podcasts;
         raise exception 'unsigned clients have catalog access';
+    exception when insufficient_privilege then
+        null;
+    end;
+    begin
+        perform public.native_sync_snapshot();
+        raise exception 'unsigned clients have snapshot access';
     exception when insufficient_privilege then
         null;
     end;

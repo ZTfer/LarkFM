@@ -32,3 +32,17 @@ type Remote interface {
 	DeleteFavorite(episodeCloudID string) error
 	DeleteQueueItem(episodeCloudID string) error
 }
+
+type snapshotRemote interface {
+	fetchSnapshot(since *time.Time) (pullSnapshot, error)
+}
+
+type pullSnapshot struct {
+	CapturedAt    time.Time        `json:"snapshot_at"`
+	Podcasts      []map[string]any `json:"podcasts"`
+	Episodes      []map[string]any `json:"episodes"`
+	Subscriptions []map[string]any `json:"subscriptions"`
+	History       []map[string]any `json:"history"`
+	Favorites     []map[string]any `json:"favorites"`
+	Queue         []map[string]any `json:"queue"`
+}

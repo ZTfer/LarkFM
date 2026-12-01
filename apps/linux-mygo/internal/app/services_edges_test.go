@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -46,20 +48,10 @@ func TestServicesSignUpLastSyncResultRefreshAll(t *testing.T) {
 	if s.AuthSession() == nil {
 		t.Fatal("session")
 	}
-	result := s.SyncNow()
-	if result.Status != core.SyncSuccess {
+	if result := s.SyncNow(); result.Status != core.SyncSuccess && result.Status != core.SyncSkipped {
 		t.Fatalf("%#v", result)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if s.LastSyncResult().Status == core.SyncSuccess {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if s.LastSyncResult().Status != core.SyncSuccess {
-		t.Fatalf("LastSyncResult %#v", s.LastSyncResult())
-	}
+	waitForSuccessfulSync(t, s)
 
 	preview, err := s.PreviewFeed(ctx, feedSrv.URL+"/f.xml")
 	if err != nil {
@@ -71,6 +63,18 @@ func TestServicesSignUpLastSyncResultRefreshAll(t *testing.T) {
 	if err := s.refreshAllActive(ctx); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func waitForSuccessfulSync(t *testing.T, s *Services) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if s.LastSyncResult().Status == core.SyncSuccess {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("LastSyncResult %#v", s.LastSyncResult())
 }
 
 type syncDuringBootstrapRemote struct {
@@ -143,5 +147,68 @@ func TestRetryDrainsSyncCompletionBeforeReplacingStore(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("retry deadlocked waiting on its sync completion callback")
+	}
+}
+
+func TestDeleteFeedCommitsBeforeRemovingFilesOrRecordingTombstones(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "library.sqlite")
+	s := NewServices(WithStorePath(path), WithAudioDir(filepath.Join(dir, "audio")), WithEngine(playback.NewFakeEngine()))
+	s.Bootstrap()
+	defer s.Close()
+	if s.Phase() != PhaseReady {
+		t.Fatal(s.LastError())
+	}
+	sub, err := s.store.Subscriptions().UpsertFeedAndSubscribe("https://example.test/feed", "Example", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const userID, cloudID = "user", "podcast"
+	if err := s.settings.Set(core.SettingLastUserID, userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Sync().UpsertPodcastMap(core.CloudPodcastMap{FeedKey: sub.FeedKey, CloudPodcastID: cloudID}); err != nil {
+		t.Fatal(err)
+	}
+	relative := "managed.audio"
+	audioPath := s.downloads.Files().AbsolutePath(relative)
+	if err := os.WriteFile(audioPath, []byte("downloaded audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Downloads().UpsertAsset(core.DownloadAssetSnapshot{
+		FeedKey: sub.FeedKey, EpisodeKey: core.EpisodeKey{Raw: "episode"},
+		Title: "Episode", EnclosureURL: "https://example.test/audio", IsValid: true, RelativePath: &relative,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TRIGGER reject_removal BEFORE DELETE ON feeds
+		BEGIN SELECT RAISE(ABORT, 'simulated failed delete'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteFeed(sub.FeedKey); err == nil {
+		t.Fatal("expected transaction to fail")
+	}
+	if _, err := os.Stat(audioPath); err != nil {
+		t.Fatalf("file missing after rollback: %v", err)
+	}
+	if pending, err := s.store.Sync().PendingTombstones(core.TombstoneSubscription, userID); err != nil || len(pending) != 0 {
+		t.Fatalf("tombstones after rollback: %v, %v", pending, err)
+	}
+	if _, err := db.Exec("DROP TRIGGER reject_removal"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteFeed(sub.FeedKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(audioPath); !os.IsNotExist(err) {
+		t.Fatalf("file remains after commit: %v", err)
+	}
+	if pending, err := s.store.Sync().PendingTombstones(core.TombstoneSubscription, userID); err != nil || len(pending) != 1 || pending[0] != cloudID {
+		t.Fatalf("tombstones after commit: %v, %v", pending, err)
 	}
 }

@@ -169,15 +169,28 @@ public final class DownloadCoordinator {
         return BatchDownloadResult(added: added, alreadyPresent: already, failed: failed)
     }
 
-    public func pause(feedKey: FeedKey, episodeKey: EpisodeKey) {
+    public func pause(feedKey: FeedKey, episodeKey: EpisodeKey) async {
         let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
-        pauseRequested.insert(key)
-        inFlight[key]?.cancel()
+        guard pauseRequested.insert(key).inserted else { return }
+        if let task = inFlight[key] {
+            task.cancel()
+            await task.value
+        } else {
+            do {
+                try await store.pausePendingJob(feedKey: feedKey, episodeKey: episodeKey)
+                await reloadSnapshots()
+            } catch {
+                lastErrorMessage = error.localizedDescription
+                pauseRequested.remove(key)
+            }
+        }
     }
 
     public func resume(feedKey: FeedKey, episodeKey: EpisodeKey) async {
         guard !isSuspended, !stoppingFeeds.contains(feedKey) else { return }
         let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
+        if let task = inFlight[key], pauseRequested.contains(key) { await task.value }
+        guard !isSuspended, !stoppingFeeds.contains(feedKey), !cancelling.contains(key) else { return }
         pauseRequested.remove(key)
         guard var job = try? await store.fetchJob(feedKey: feedKey, episodeKey: episodeKey),
               !isSuspended, !stoppingFeeds.contains(feedKey) else { return }
@@ -291,7 +304,9 @@ public final class DownloadCoordinator {
         let slots = Self.maxConcurrent - activeCount
         guard slots > 0 else { return }
         let pending = jobs.filter {
-            $0.status == .pending && !stoppingFeeds.contains($0.feedKey) && !cancelling.contains($0.compositeKey)
+            $0.status == .pending && inFlight[$0.compositeKey] == nil &&
+                !stoppingFeeds.contains($0.feedKey) && !cancelling.contains($0.compositeKey) &&
+                !pauseRequested.contains($0.compositeKey)
         }.prefix(slots)
         for job in pending {
             start(job)

@@ -11,7 +11,7 @@ func (e *Engine) pushPodcasts(cursor ...*time.Time) error {
 		_, err := e.remote.UpsertPodcasts(nil)
 		return err
 	}
-	subs, err := e.lib.ListSubscriptions(false)
+	subs, err := e.lib.ListSubscriptions(true)
 	if err != nil {
 		return err
 	}

@@ -65,3 +65,40 @@ func TestPauseResumeAndRetry(t *testing.T) {
 	}
 	_ = coord.ReloadSnapshots()
 }
+
+func TestPendingDownloadStaysPausedWhenSlotOpens(t *testing.T) {
+	store, err := persistence.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	files, err := NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := store.Downloads()
+	coord := NewCoordinator(repo, files, &Transport{Client: server.Client(), AllowPrivate: true})
+	feed := core.FeedKey{Raw: "pending-pause"}
+	keys := []core.EpisodeKey{{Raw: "one"}, {Raw: "two"}, {Raw: "three"}}
+	for _, key := range keys {
+		if added, err := coord.Enqueue(feed, key, key.Raw, server.URL); err != nil || !added {
+			t.Fatalf("enqueue %s: %v", key.Raw, err)
+		}
+		key := key
+		defer func() { _ = coord.Cancel(feed, key) }()
+	}
+	if err := coord.Pause(feed, keys[2]); err != nil {
+		t.Fatal(err)
+	}
+	if err := coord.Cancel(feed, keys[0]); err != nil {
+		t.Fatal(err)
+	}
+	job, err := repo.FetchJob(feed, keys[2])
+	if err != nil || job == nil || job.Status != core.DownloadPaused {
+		t.Fatalf("waiting job = %+v, %v", job, err)
+	}
+}

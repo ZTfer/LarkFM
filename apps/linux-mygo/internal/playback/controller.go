@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -12,25 +13,29 @@ const PreviousRestartMs = 3000
 
 // Controller is the global player: load/play/pause/seek + progress + queue/sleep.
 type Controller struct {
-	mu sync.Mutex
+	mu     sync.Mutex
+	loadMu sync.Mutex
 
-	engine  Engine
-	states  core.EpisodeStateRepository
-	queue   core.QueueRepository
-	history core.ListeningHistoryRepository
+	engine          Engine
+	states          core.EpisodeStateRepository
+	queue           core.QueueRepository
+	history         core.ListeningHistoryRepository
+	removeQueueItem func(core.FeedKey, core.EpisodeKey) error
 
-	current         *core.EpisodePlaybackIdentity
-	status          core.PlaybackStatus
-	lastError       string
-	lastPersisted   *time.Time
-	continuousPlay  bool
-	rate            float64
-	skipBackSec     int
-	skipForwardSec  int
-	sleep           *core.SleepTimer
-	handlingEnd     bool
-	gen             int
-	onChange        func()
+	current        *core.EpisodePlaybackIdentity
+	status         core.PlaybackStatus
+	lastError      string
+	lastPersisted  *time.Time
+	continuousPlay bool
+	rate           float64
+	skipBackSec    int
+	skipForwardSec int
+	sleep          *core.SleepTimer
+	handlingEnd    bool
+	gen            int
+	closed         bool
+	cancelLoad     context.CancelFunc
+	onChange       func()
 }
 
 // NewController wires an engine and progress store.
@@ -56,6 +61,12 @@ func (c *Controller) AttachQueueHistory(queue core.QueueRepository, history core
 	c.mu.Lock()
 	c.queue = queue
 	c.history = history
+	c.mu.Unlock()
+}
+
+func (c *Controller) SetQueueRemoval(remove func(core.FeedKey, core.EpisodeKey) error) {
+	c.mu.Lock()
+	c.removeQueueItem = remove
 	c.mu.Unlock()
 }
 
@@ -242,6 +253,13 @@ func (c *Controller) Buffering() bool {
 // scheduled; check Status / LastError for the outcome.
 func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil
+	}
+	c.cancelPendingLoad()
+	loadContext, cancel := context.WithCancel(context.Background())
+	c.cancelLoad = cancel
 	c.status = core.PlaybackLoading
 	c.lastError = ""
 	c.sleep.ClearFiredFlag()
@@ -255,7 +273,21 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 	c.notify()
 
 	go func() {
-		if err := engine.Load(ep.PlaybackURL()); err != nil {
+		c.loadMu.Lock()
+		defer c.loadMu.Unlock()
+		c.mu.Lock()
+		current := gen == c.gen
+		c.mu.Unlock()
+		if !current {
+			return
+		}
+		load := func(_ context.Context, url string) error { return engine.Load(url) }
+		if cancellable, ok := engine.(interface {
+			load(context.Context, string) error
+		}); ok {
+			load = cancellable.load
+		}
+		if err := load(loadContext, ep.PlaybackURL()); err != nil {
 			c.finishLoad(gen, ep, err, false)
 			return
 		}
@@ -265,14 +297,18 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 				startMs = st.PositionMs
 			}
 		}
+		c.mu.Lock()
+		if gen != c.gen {
+			c.mu.Unlock()
+			return
+		}
 		if startMs > 0 {
 			_ = engine.SeekMs(startMs)
 		}
-		c.mu.Lock()
-		rate := c.rate
+		engine.SetRate(c.rate)
+		err := engine.Play()
 		c.mu.Unlock()
-		engine.SetRate(rate)
-		if err := engine.Play(); err != nil {
+		if err != nil {
 			c.finishLoad(gen, ep, err, false)
 			return
 		}
@@ -288,12 +324,15 @@ func (c *Controller) finishLoad(gen int, ep core.EpisodePlaybackIdentity, err er
 		return
 	}
 	if err != nil {
+		c.cancelPendingLoad()
 		c.status = core.PlaybackFailed
 		c.lastError = err.Error()
 		c.mu.Unlock()
 		c.notify()
 		return
 	}
+	// The loaded stream belongs to the engine until replacement or Close.
+	c.cancelLoad = nil
 	cp := ep
 	c.current = &cp
 	if playing {
@@ -302,9 +341,9 @@ func (c *Controller) finishLoad(gen int, ep core.EpisodePlaybackIdentity, err er
 		c.status = core.PlaybackPaused
 	}
 	c.lastError = ""
+	_ = c.persistCurrentLocked(false)
+	_ = c.recordHistoryLocked(ep)
 	c.mu.Unlock()
-	_ = c.persistNow(false)
-	_ = c.recordHistory(ep)
 	c.maybeWarmNext()
 	c.notify()
 }
@@ -317,20 +356,22 @@ func (c *Controller) Pause() error {
 		return nil
 	}
 	engine := c.engine
-	c.mu.Unlock()
-
-	if err := engine.Pause(); err != nil {
-		c.fail(err)
-		return err
+	loading := c.status == core.PlaybackLoading
+	c.gen++
+	c.cancelPendingLoad()
+	err := engine.Pause()
+	if err == nil {
+		c.status = core.PlaybackPaused
+		if !loading {
+			err = c.persistCurrentLocked(true)
+		}
+	} else {
+		c.status = core.PlaybackFailed
+		c.lastError = err.Error()
 	}
-	c.mu.Lock()
-	c.status = core.PlaybackPaused
 	c.mu.Unlock()
-	if err := c.persistNow(true); err != nil {
-		return err
-	}
 	c.notify()
-	return nil
+	return err
 }
 
 // SeekMs seeks; persists immediately when not playing.
@@ -394,6 +435,7 @@ func (c *Controller) HandleEnded() {
 	sleep := c.sleep
 	continuous := c.continuousPlay
 	queue := c.queue
+	removeQueueItem := c.removeQueueItem
 	states := c.states
 	engine := c.engine
 	c.mu.Unlock()
@@ -418,11 +460,16 @@ func (c *Controller) HandleEnded() {
 	}
 
 	if continuous && queue != nil {
-		next, err := queue.DequeueFront()
+		if removeQueueItem == nil {
+			removeQueueItem = queue.Remove
+		}
+		next, err := queue.PeekFront()
 		if err == nil && next != nil {
 			if identity, ok := next.PlaybackIdentity(); ok {
-				_ = c.Play(identity)
-				return
+				if err := removeQueueItem(next.FeedKey, next.EpisodeKey); err == nil {
+					_ = c.Play(identity)
+					return
+				}
 			}
 		}
 	}
@@ -506,6 +553,8 @@ func (c *Controller) RestoreMostRecent() (*core.EpisodeStateSnapshot, error) {
 func (c *Controller) Close() error {
 	c.mu.Lock()
 	c.gen++ // invalidate in-flight loads
+	c.closed = true
+	c.cancelPendingLoad()
 	engine := c.engine
 	c.mu.Unlock()
 	if engine == nil {
@@ -515,15 +564,41 @@ func (c *Controller) Close() error {
 	return engine.Close()
 }
 
+// StopFeed invalidates playback before a podcast and its files are removed.
+func (c *Controller) StopFeed(feedKey core.FeedKey) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.current == nil || c.current.FeedKey != feedKey {
+		return nil
+	}
+	c.gen++
+	c.cancelPendingLoad()
+	c.current = nil
+	c.status = core.PlaybackIdle
+	c.lastError = ""
+	c.lastPersisted = nil
+	return c.engine.Close()
+}
+
+func (c *Controller) cancelPendingLoad() {
+	if c.cancelLoad != nil {
+		c.cancelLoad()
+		c.cancelLoad = nil
+	}
+}
+
 func (c *Controller) recordHistory(ep core.EpisodePlaybackIdentity) error {
 	c.mu.Lock()
-	history := c.history
-	c.mu.Unlock()
-	if history == nil {
+	defer c.mu.Unlock()
+	return c.recordHistoryLocked(ep)
+}
+
+func (c *Controller) recordHistoryLocked(ep core.EpisodePlaybackIdentity) error {
+	if c.history == nil {
 		return nil
 	}
 	enc := ep.EnclosureURL
-	return history.UpsertHistory(core.ListeningHistorySnapshot{
+	return c.history.UpsertHistory(core.ListeningHistorySnapshot{
 		FeedKey:        ep.FeedKey,
 		EpisodeKey:     ep.EpisodeKey,
 		Title:          ep.Title,
@@ -535,12 +610,16 @@ func (c *Controller) recordHistory(ep core.EpisodePlaybackIdentity) error {
 
 func (c *Controller) persistNow(force bool) error {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.persistCurrentLocked(force)
+}
+
+func (c *Controller) persistCurrentLocked(force bool) error {
 	cur := c.current
 	states := c.states
 	last := c.lastPersisted
 	engine := c.engine
-	c.mu.Unlock()
-	if cur == nil || states == nil || engine == nil {
+	if cur == nil || states == nil || engine == nil || c.status == core.PlaybackLoading {
 		return nil
 	}
 	now := time.Now()
@@ -569,18 +648,8 @@ func (c *Controller) persistNow(force bool) error {
 	if err := states.UpsertProgress(snap); err != nil {
 		return err
 	}
-	c.mu.Lock()
 	c.lastPersisted = &now
-	c.mu.Unlock()
 	return nil
-}
-
-func (c *Controller) fail(err error) {
-	c.mu.Lock()
-	c.status = core.PlaybackFailed
-	c.lastError = err.Error()
-	c.mu.Unlock()
-	c.notify()
 }
 
 func (c *Controller) notify() {

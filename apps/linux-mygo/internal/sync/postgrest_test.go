@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
 func TestPostgRESTRemoteCRUDAndPaging(t *testing.T) {
@@ -24,10 +26,13 @@ func TestPostgRESTRemoteCRUDAndPaging(t *testing.T) {
 		}
 		switch {
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "podcasts"):
-			offset := r.URL.Query().Get("offset")
-			if offset == "0" {
+			cursor := r.URL.Query().Get("id")
+			if cursor == "" {
 				_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 1}, {"id": 2}})
 				return
+			}
+			if cursor != "gt.2" {
+				t.Errorf("unexpected keyset cursor: %s", cursor)
 			}
 			_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 3}})
 		case r.Method == http.MethodPost:
@@ -118,5 +123,72 @@ func TestPostgRESTRemoteAuthAndConfigErrors(t *testing.T) {
 	})
 	if _, err := remote2.FetchSubscriptions(); err == nil {
 		t.Fatal("expected unauthenticated")
+	}
+}
+
+func TestAccountSnapshotUsesServerCursorAndRemapsPendingDeletes(t *testing.T) {
+	snapshotAt := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	empty := []map[string]any{}
+	deleted := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rest/v1/profiles":
+			_, _ = w.Write([]byte("[]"))
+		case "/rest/v1/rpc/native_sync_snapshot":
+			var args map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&args); err != nil {
+				t.Error(err)
+			}
+			if since := args["p_since"]; since != "" {
+				if since != snapshotAt.Add(-CursorOverlap).Format(time.RFC3339Nano) {
+					t.Errorf("unexpected cursor %s", since)
+				}
+				_, _ = w.Write([]byte(`{"snapshot_at":"2026-12-01T12:05:00Z"}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(pullSnapshot{
+				CapturedAt: snapshotAt, Podcasts: empty,
+				Episodes:      []map[string]any{{"id": "new-episode", "legacy_id": "old-episode"}},
+				Subscriptions: empty, History: empty, Favorites: empty, Queue: empty,
+			})
+		case "/rest/v1/favorites":
+			if r.Method != http.MethodDelete {
+				t.Errorf("unexpected favorites request: %s", r.Method)
+				http.Error(w, "unexpected request", http.StatusBadRequest)
+				return
+			}
+			deleted <- r.URL.Query().Get("episode_id")
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("individual table pull: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	engine, auth, store := newTestEngine(t, &MockRemote{})
+	uid := auth.Session().UserID
+	engine.remote = NewPostgRESTRemote(Config{URL: server.URL, AnonKey: "anon"}, func() (string, string, bool) {
+		return "token", uid, true
+	})
+	if err := store.RecordTombstone(core.TombstoneFavorite, "old-episode", uid); err != nil {
+		t.Fatal(err)
+	}
+	if result := engine.Sync(); result.Status != core.SyncSuccess {
+		t.Fatalf("sync: %+v", result)
+	}
+	select {
+	case id := <-deleted:
+		if id != "eq.new-episode" {
+			t.Fatalf("delete used %s", id)
+		}
+	default:
+		t.Fatal("missing delete request")
+	}
+	if result := engine.Sync(); result.Status != core.SyncPullFailed || result.PushStarted {
+		t.Fatalf("accepted incomplete snapshot: %+v", result)
+	}
+	if last, err := engine.LastSyncTime(); err != nil || last == nil || !last.Equal(snapshotAt) {
+		t.Fatalf("cursor: %v, %v", last, err)
 	}
 }

@@ -81,6 +81,10 @@ func (e *MyGoEngine) SetCacheDir(dir string) {
 }
 
 func (e *MyGoEngine) Load(url string) error {
+	return e.load(context.Background(), url)
+}
+
+func (e *MyGoEngine) load(parent context.Context, url string) error {
 	isRemote := strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://")
 	if isRemote && !e.allowPrivate {
 		if err := netpolicy.Validate(url); err != nil {
@@ -89,9 +93,13 @@ func (e *MyGoEngine) Load(url string) error {
 	}
 
 	e.mu.Lock()
+	if err := parent.Err(); err != nil {
+		e.mu.Unlock()
+		return err
+	}
 	e.cancelLoadLocked()
 	_ = e.closeCurrentLocked()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	e.loadCancel = cancel
 	gen := e.loadGen
 	cache := e.cache

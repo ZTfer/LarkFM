@@ -106,6 +106,13 @@ func TestMergeAndPushRoundTripWithLibrary(t *testing.T) {
 	if len(q) != 1 {
 		t.Fatalf("queue %#v", q)
 	}
+	if identity, ok := q[0].PlaybackIdentity(); !ok || identity.Title != "Episode 1" || identity.EnclosureURL != enc {
+		t.Fatalf("synced queue is missing catalog metadata: %+v", q[0])
+	}
+	favorites, err := lib.ListFavorites()
+	if err != nil || len(favorites) != 1 || favorites[0].EnclosureURL == nil || *favorites[0].EnclosureURL != enc {
+		t.Fatalf("synced favorites missing catalog metadata: %+v, %v", favorites, err)
+	}
 }
 
 func TestClearUserStateRemovesSubscriptions(t *testing.T) {
@@ -188,6 +195,12 @@ func TestPushUsesUUIDsAndPreservesCatalogConflictKeys(t *testing.T) {
 			_, _ = w.Write([]byte("[]"))
 			return
 		}
+		if table == "rpc/native_sync_snapshot" {
+			empty := []map[string]any{}
+			_ = json.NewEncoder(w).Encode(pullSnapshot{CapturedAt: time.Now(), Podcasts: empty, Episodes: empty,
+				Subscriptions: empty, History: empty, Favorites: empty, Queue: empty})
+			return
+		}
 		seen <- table
 		var rows []map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&rows); err != nil {
@@ -197,7 +210,13 @@ func TestPushUsesUUIDsAndPreservesCatalogConflictKeys(t *testing.T) {
 		}
 		switch table {
 		case "podcasts":
+			if r.URL.Query().Get("on_conflict") != "owner_id,itunes_id" {
+				t.Error("podcast conflict key must include the account")
+			}
 			for _, row := range rows {
+				if row["owner_id"] != "test-user" {
+					t.Errorf("missing podcast owner: %v", row)
+				}
 				switch row["itunes_id"] {
 				case legacyItunesID:
 					row["id"] = legacyPodID
