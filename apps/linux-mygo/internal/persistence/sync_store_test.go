@@ -1,11 +1,54 @@
 package persistence
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
+
+func TestSyncSchemaV7KeepsMappingsAndPendingDeletes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v6.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(schemaV6 + `
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+INSERT INTO schema_migrations VALUES (6, datetime('now'));
+INSERT INTO cloud_podcast_map VALUES ('feed', 'podcast', 'https://example.test/feed', '2025-01-01T00:00:00Z');
+INSERT INTO sync_meta VALUES ('user', 'last_sync_timestamp', '2025-01-01T00:00:00Z');
+INSERT INTO sync_meta VALUES ('user', 'pushed_subscription_ids', 'podcast');
+INSERT INTO sync_tombstones VALUES ('subscription', 'podcast', 'user', '2025-01-01T00:00:00Z');
+`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	sync := store.Sync()
+	mapping, err := sync.FetchPodcastMapByCloudID("podcast")
+	if err != nil || mapping == nil || mapping.FeedKey.Raw != "feed" || mapping.ItunesID != "" {
+		t.Fatalf("v6 podcast mapping: %v, %v", mapping, err)
+	}
+	if _, ok, err := sync.GetMeta("user", core.SyncMetaLastSync); err != nil || ok {
+		t.Fatalf("first catalog pull needs an empty cursor: %v, %v", ok, err)
+	}
+	if pushed, ok, err := sync.GetMeta("user", core.SyncMetaPushedSubs); err != nil || !ok || pushed != "podcast" {
+		t.Fatalf("v6 pushed subscriptions: %q, %v, %v", pushed, ok, err)
+	}
+	if pending, err := sync.PendingTombstones(core.TombstoneSubscription, "user"); err != nil || len(pending) != 1 || pending[0] != "podcast" {
+		t.Fatalf("v6 pending deletes: %v, %v", pending, err)
+	}
+}
 
 func TestSyncStoreMapsMetaTombstones(t *testing.T) {
 	store, err := OpenMemory()

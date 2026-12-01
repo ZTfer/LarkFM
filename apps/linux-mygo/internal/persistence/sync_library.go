@@ -187,7 +187,6 @@ func (l *SyncLibrary) ClearUserState() error {
 		`DELETE FROM listening_history`,
 		`DELETE FROM cloud_podcast_map`,
 		`DELETE FROM cloud_episode_map`,
-		`DELETE FROM sync_tombstones`,
 		`DELETE FROM sync_meta`,
 	}
 	for _, s := range stmts {

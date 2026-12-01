@@ -1,7 +1,7 @@
 package persistence
 
 // SchemaVersion is the latest applied migration version.
-const SchemaVersion = 6
+const SchemaVersion = 7
 
 const schemaV1 = `
 CREATE TABLE IF NOT EXISTS feeds (
@@ -185,4 +185,10 @@ CREATE TABLE IF NOT EXISTS sync_meta (
 	value TEXT NOT NULL,
 	PRIMARY KEY (user_id, key)
 );
+`
+
+// Existing mappings need one full catalog pull to discover their conflict keys.
+const schemaV7 = `
+ALTER TABLE cloud_podcast_map ADD COLUMN itunes_id TEXT NOT NULL DEFAULT '';
+DELETE FROM sync_meta WHERE key = 'last_sync_timestamp';
 `

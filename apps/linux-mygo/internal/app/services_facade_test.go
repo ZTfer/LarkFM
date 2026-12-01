@@ -214,7 +214,12 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Logout keeps the local library (native-v1); only session/sync meta clear.
+	// A failed sync must leave pending deletes available at the next login.
+	s.syncSched.StopPeriodic()
+	userID := s.AuthSession().UserID
+	if err := s.store.Sync().RecordTombstone(core.TombstoneQueue, "pending-episode", userID); err != nil {
+		t.Fatal(err)
+	}
 	beforeOut := s.SubscriptionCount()
 	if err := s.SignOut(ctx); err != nil {
 		t.Fatal(err)
@@ -224,6 +229,10 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 	}
 	if s.SubscriptionCount() != beforeOut {
 		t.Fatalf("logout must not wipe library: before=%d after=%d", beforeOut, s.SubscriptionCount())
+	}
+	pending, err := s.store.Sync().PendingTombstones(core.TombstoneQueue, userID)
+	if err != nil || len(pending) != 1 || pending[0] != "pending-episode" {
+		t.Fatalf("logout discarded pending deletes: %v, %v", pending, err)
 	}
 	if err := s.DeleteFeed(snap2.FeedKey); err != nil {
 		t.Fatal(err)

@@ -23,8 +23,9 @@ public enum SyncConflictPolicy: Sendable {
     }
 
     public static func feedKey(fromSyntheticItunesID raw: String) -> FeedKey? {
-        guard raw.hasPrefix("fk:") else { return nil }
-        let key = String(raw.dropFirst(3))
+        let prefix = raw.hasPrefix("lfm:") ? "lfm:" : "fk:"
+        guard raw.hasPrefix(prefix) else { return nil }
+        let key = String(raw.dropFirst(prefix.count))
         guard !key.isEmpty else { return nil }
         return FeedKey(rawValue: key)
     }

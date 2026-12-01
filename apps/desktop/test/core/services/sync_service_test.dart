@@ -767,6 +767,126 @@ void main() {
             .thenAnswer((_) async => <Map<String, dynamic>>[]);
       }
 
+      test('pull keeps the same GUID in different podcasts separate', () async {
+        final first = await seedPodcast(itunesId: 'first');
+        final second = await seedPodcast(
+          itunesId: 'second',
+          rssUrl: 'https://example.com/second.xml',
+          supabaseId: 'podcast-second',
+        );
+        final firstEpisode = await seedEpisode(podcastId: first.id);
+        final secondEpisode = await seedEpisode(podcastId: second.id);
+        stubEmptyCloudResponses();
+        when(mockRemoteDataSource.fetchPodcastsUpdatedAfter(any)).thenAnswer(
+          (_) async => [
+            {
+              'id': 'podcast-first',
+              'itunes_id': 'first',
+              'last_updated': '2024-12-31T00:00:00Z',
+            },
+          ],
+        );
+        when(mockRemoteDataSource.fetchEpisodesUpdatedAfter(any)).thenAnswer(
+          (_) async => [
+            {
+              'id': 'episode-second',
+              'podcast_id': 'podcast-second',
+              'guid': secondEpisode.guid,
+              'title': 'Second episode',
+              'updated_at': '2025-01-02T00:00:00Z',
+            },
+            {
+              'id': 'episode-first',
+              'podcast_id': 'podcast-first',
+              'guid': firstEpisode.guid,
+              'title': 'First episode',
+              'updated_at': '2025-01-02T00:00:00Z',
+            },
+          ],
+        );
+
+        expect((await buildService().sync()).status, SyncResultStatus.success);
+        final savedFirst = await isarEnv.isar.episodes.get(firstEpisode.id);
+        final savedSecond = await isarEnv.isar.episodes.get(secondEpisode.id);
+        expect(savedFirst?.title, 'First episode');
+        expect(savedFirst?.supabaseId, 'episode-first');
+        expect(savedSecond?.title, 'Second episode');
+        expect(savedSecond?.supabaseId, 'episode-second');
+        expect(await isarEnv.isar.episodes.count(), 2);
+      });
+
+      test('push maps GUIDs by podcast and sends progress written during sync', () async {
+        final first = await seedPodcast(
+          itunesId: 'first',
+          supabaseId: 'podcast-first',
+        );
+        final second = await seedPodcast(
+          itunesId: 'second',
+          rssUrl: 'https://example.com/second.xml',
+          supabaseId: 'podcast-second',
+        );
+        final firstEpisode = await seedEpisode(podcastId: first.id);
+        final secondEpisode = await seedEpisode(podcastId: second.id);
+        final history = PlayHistory()
+          ..episodeId = firstEpisode.id
+          ..podcastId = first.id
+          ..title = firstEpisode.title
+          ..lastPlayedPositionMs = 1
+          ..lastUpdateTime = DateTime.utc(2025, 1, 1);
+        final isar = isarEnv.isar;
+        await isar.writeTxn(() => isar.playHistorys.put(history));
+        stubEmptyCloudResponses();
+        when(mockRemoteDataSource.upsertEpisodes(any)).thenAnswer(
+          (_) async => [
+            {
+              'id': 'episode-second',
+              'podcast_id': 'podcast-second',
+              'guid': secondEpisode.guid,
+            },
+            {
+              'id': 'episode-first',
+              'podcast_id': 'podcast-first',
+              'guid': firstEpisode.guid,
+            },
+          ],
+        );
+        final pushedPositions = <int>[];
+        when(mockRemoteDataSource.upsertPlaybackHistory(any)).thenAnswer((
+          invocation,
+        ) async {
+          final rows = invocation.positionalArguments.single
+              as List<Map<String, dynamic>>;
+          pushedPositions.add(rows.single['last_played_position_ms'] as int);
+          if (pushedPositions.length == 1) {
+            await isar.writeTxn(() async {
+              final current = (await isar.playHistorys.get(history.id))!;
+              current.lastPlayedPositionMs = 12345;
+              current.lastUpdateTime = DateTime.now();
+              await isar.playHistorys.put(current);
+            });
+          }
+          return [
+            {'id': 'history-first', 'episode_id': 'episode-first'},
+          ];
+        });
+
+        final service = buildService();
+        expect((await service.sync()).status, SyncResultStatus.success);
+        expect(
+          (await isar.episodes.get(firstEpisode.id))?.supabaseId,
+          'episode-first',
+        );
+        expect(
+          (await isar.episodes.get(secondEpisode.id))?.supabaseId,
+          'episode-second',
+        );
+        final savedHistory = await isar.playHistorys.get(history.id);
+        expect(savedHistory?.supabaseId, 'history-first');
+        expect(savedHistory?.lastPlayedPositionMs, 12345);
+        expect((await service.sync()).status, SyncResultStatus.success);
+        expect(pushedPositions, [1, 12345]);
+      });
+
       test('SS-014: 拉取游标应为 UTC 并带重叠窗口', () async {
         final storedCursor = DateTime.utc(2025, 1, 15, 10, 30);
         final prefs = await SharedPreferences.getInstance();

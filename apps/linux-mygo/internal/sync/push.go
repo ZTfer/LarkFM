@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
@@ -17,61 +16,43 @@ func (e *Engine) pushPodcasts() error {
 		return err
 	}
 	var rows []map[string]any
-	var feedKeys []core.FeedKey
+	feedsByItunesID := make(map[string]core.SubscriptionSnapshot)
 	for _, sub := range subs {
 		if sub.Feed == nil || sub.Feed.CanonicalURL == "" {
 			continue
 		}
 		itunesID := SyntheticItunesID(sub.FeedKey)
-		if m, _ := e.store.FetchPodcastMapByFeed(sub.FeedKey); m != nil && m.CloudPodcastID != "" {
-			// Prefer existing cloud id on upsert via id field when numeric.
-			if id, err := strconv.Atoi(m.CloudPodcastID); err == nil {
-				row := podcastRow(sub, itunesID)
-				row["id"] = id
-				rows = append(rows, row)
-				feedKeys = append(feedKeys, sub.FeedKey)
+		mapping, err := e.store.FetchPodcastMapByFeed(sub.FeedKey)
+		if err != nil {
+			return err
+		}
+		if mapping != nil {
+			if mapping.ItunesID == "" {
+				// An older mapping can still be used by child rows. Wait for its
+				// catalog conflict key to be pulled before upserting the podcast.
 				continue
 			}
+			itunesID = mapping.ItunesID
 		}
 		rows = append(rows, podcastRow(sub, itunesID))
-		feedKeys = append(feedKeys, sub.FeedKey)
+		feedsByItunesID[itunesID] = sub
 	}
 	results, err := e.remote.UpsertPodcasts(rows)
 	if err != nil {
 		return err
 	}
-	for _, r := range results {
-		cloudID := asString(r["id"])
-		itunes := asString(r["itunes_id"])
-		if cloudID == "" {
+	for _, row := range results {
+		cloudID := asString(row["id"])
+		itunesID := asString(row["itunes_id"])
+		sub, ok := feedsByItunesID[itunesID]
+		if cloudID == "" || !ok {
 			continue
 		}
-		for i, fk := range feedKeys {
-			if i >= len(rows) {
-				break
-			}
-			if asString(rows[i]["itunes_id"]) == itunes || SyntheticItunesID(fk) == itunes {
-				_ = e.store.UpsertPodcastMap(core.CloudPodcastMap{
-					FeedKey:        fk,
-					CloudPodcastID: cloudID,
-					FeedURL:        asString(rows[i]["rss_urls"]),
-				})
-				break
-			}
-		}
-		// rss_urls may be array — also match by synthetic id alone
-		for _, fk := range feedKeys {
-			if SyntheticItunesID(fk) == itunes {
-				feedURL := ""
-				if sub := findSub(subs, fk); sub != nil && sub.Feed != nil {
-					feedURL = sub.Feed.CanonicalURL
-				}
-				_ = e.store.UpsertPodcastMap(core.CloudPodcastMap{
-					FeedKey:        fk,
-					CloudPodcastID: cloudID,
-					FeedURL:        feedURL,
-				})
-			}
+		if err := e.store.UpsertPodcastMap(core.CloudPodcastMap{
+			FeedKey: sub.FeedKey, CloudPodcastID: cloudID,
+			FeedURL: sub.Feed.CanonicalURL, ItunesID: itunesID,
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -116,15 +97,6 @@ func podcastRow(sub core.SubscriptionSnapshot, itunesID string) map[string]any {
 	return row
 }
 
-func findSub(subs []core.SubscriptionSnapshot, key core.FeedKey) *core.SubscriptionSnapshot {
-	for i := range subs {
-		if subs[i].FeedKey.Raw == key.Raw {
-			return &subs[i]
-		}
-	}
-	return nil
-}
-
 func (e *Engine) pushEpisodes() error {
 	if e.lib == nil {
 		_, err := e.remote.UpsertEpisodes(nil)
@@ -135,16 +107,20 @@ func (e *Engine) pushEpisodes() error {
 		return err
 	}
 	var rows []map[string]any
-	var locals []core.CatalogEpisode
+	type episodeIdentity struct {
+		podcastID string
+		guid      string
+	}
+	locals := make(map[episodeIdentity]core.EpisodeSnapshot)
 	for _, sub := range subs {
-		pm, _ := e.store.FetchPodcastMapByFeed(sub.FeedKey)
+		pm, err := e.store.FetchPodcastMapByFeed(sub.FeedKey)
+		if err != nil {
+			return err
+		}
 		if pm == nil || pm.CloudPodcastID == "" {
 			continue
 		}
-		podcastID, err := strconv.Atoi(pm.CloudPodcastID)
-		if err != nil {
-			continue
-		}
+		podcastID := pm.CloudPodcastID
 		eps, err := e.lib.ListEpisodes(sub.FeedKey, 5000, 0)
 		if err != nil {
 			return err
@@ -172,20 +148,8 @@ func (e *Engine) pushEpisodes() error {
 			if ep.DurationMs != nil {
 				row["duration"] = *ep.DurationMs / 1000
 			}
-			if em, _ := e.store.FetchEpisodeMapByComposite(ep.FeedKey.Raw + "|" + ep.EpisodeKey.Raw); em != nil {
-				if id, err := strconv.Atoi(em.CloudEpisodeID); err == nil {
-					row["id"] = id
-				}
-			}
 			rows = append(rows, row)
-			guidCopy := guid
-			locals = append(locals, core.CatalogEpisode{
-				FeedKey:      ep.FeedKey,
-				EpisodeKey:   ep.EpisodeKey,
-				Title:        ep.Title,
-				GUID:         &guidCopy,
-				EnclosureURL: ep.EnclosureURL,
-			})
+			locals[episodeIdentity{podcastID: podcastID, guid: guid}] = ep
 		}
 	}
 	results, err := e.remote.UpsertEpisodes(rows)
@@ -196,22 +160,15 @@ func (e *Engine) pushEpisodes() error {
 		cloudID := asString(r["id"])
 		guid := asString(r["guid"])
 		podcastID := asString(r["podcast_id"])
-		if cloudID == "" || guid == "" {
+		local, ok := locals[episodeIdentity{podcastID: podcastID, guid: guid}]
+		if cloudID == "" || !ok {
 			continue
 		}
-		for _, local := range locals {
-			localGUID := ""
-			if local.GUID != nil {
-				localGUID = *local.GUID
-			}
-			if localGUID == guid {
-				_ = e.store.UpsertEpisodeMap(core.CloudEpisodeMap{
-					FeedKey:        local.FeedKey,
-					EpisodeKey:     local.EpisodeKey,
-					CloudEpisodeID: cloudID,
-					CloudPodcastID: podcastID,
-				})
-			}
+		if err := e.store.UpsertEpisodeMap(core.CloudEpisodeMap{
+			FeedKey: local.FeedKey, EpisodeKey: local.EpisodeKey,
+			CloudEpisodeID: cloudID, CloudPodcastID: podcastID,
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -232,14 +189,14 @@ func (e *Engine) pushSubscriptions(userID string) error {
 	var rows []map[string]any
 	var pushedIDs []string
 	for _, sub := range subs {
-		pm, _ := e.store.FetchPodcastMapByFeed(sub.FeedKey)
+		pm, err := e.store.FetchPodcastMapByFeed(sub.FeedKey)
+		if err != nil {
+			return err
+		}
 		if pm == nil || pm.CloudPodcastID == "" {
 			continue
 		}
-		podcastID, err := strconv.Atoi(pm.CloudPodcastID)
-		if err != nil {
-			continue
-		}
+		podcastID := pm.CloudPodcastID
 		rows = append(rows, map[string]any{
 			"podcast_id": podcastID,
 		})
@@ -273,14 +230,14 @@ func (e *Engine) pushPlaybackHistory() error {
 	}
 	var rows []map[string]any
 	for _, st := range states {
-		em, _ := e.store.FetchEpisodeMapByComposite(st.CompositeKey())
+		em, err := e.store.FetchEpisodeMapByComposite(st.CompositeKey())
+		if err != nil {
+			return err
+		}
 		if em == nil || em.CloudEpisodeID == "" {
 			continue
 		}
-		epID, err := strconv.Atoi(em.CloudEpisodeID)
-		if err != nil {
-			continue
-		}
+		epID := em.CloudEpisodeID
 		rows = append(rows, map[string]any{
 			"episode_id":              epID,
 			"title":                   st.Title,
@@ -307,22 +264,26 @@ func (e *Engine) pushFavorites(userID string) error {
 		return err
 	}
 	var rows []map[string]any
+	var pushedIDs []string
 	for _, f := range favs {
-		em, _ := e.store.FetchEpisodeMapByComposite(f.CompositeKey())
+		em, err := e.store.FetchEpisodeMapByComposite(f.CompositeKey())
+		if err != nil {
+			return err
+		}
 		if em == nil || em.CloudEpisodeID == "" {
 			continue
 		}
-		epID, err := strconv.Atoi(em.CloudEpisodeID)
-		if err != nil {
-			continue
-		}
+		epID := em.CloudEpisodeID
+		pushedIDs = append(pushedIDs, epID)
 		rows = append(rows, map[string]any{
 			"episode_id":   epID,
 			"episode_guid": f.EpisodeKey.Raw,
 		})
 	}
-	_, err = e.remote.UpsertFavorites(rows)
-	return err
+	if _, err := e.remote.UpsertFavorites(rows); err != nil {
+		return err
+	}
+	return e.store.SetMeta(userID, core.SyncMetaPushedFavs, joinCSV(pushedIDs))
 }
 
 func (e *Engine) pushQueueItems(userID string) error {
@@ -338,15 +299,17 @@ func (e *Engine) pushQueueItems(userID string) error {
 		return err
 	}
 	var rows []map[string]any
+	var pushedIDs []string
 	for i, item := range items {
-		em, _ := e.store.FetchEpisodeMapByComposite(item.CompositeKey())
+		em, err := e.store.FetchEpisodeMapByComposite(item.CompositeKey())
+		if err != nil {
+			return err
+		}
 		if em == nil || em.CloudEpisodeID == "" {
 			continue
 		}
-		epID, err := strconv.Atoi(em.CloudEpisodeID)
-		if err != nil {
-			continue
-		}
+		epID := em.CloudEpisodeID
+		pushedIDs = append(pushedIDs, epID)
 		rows = append(rows, map[string]any{
 			"episode_id":   epID,
 			"episode_guid": item.EpisodeKey.Raw,
@@ -354,6 +317,8 @@ func (e *Engine) pushQueueItems(userID string) error {
 			"added_at":     time.Now().UTC().Format(time.RFC3339Nano),
 		})
 	}
-	_, err = e.remote.UpsertQueueItems(rows)
-	return err
+	if _, err := e.remote.UpsertQueueItems(rows); err != nil {
+		return err
+	}
+	return e.store.SetMeta(userID, core.SyncMetaPushedQueue, joinCSV(pushedIDs))
 }

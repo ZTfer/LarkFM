@@ -9,41 +9,56 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
 )
 
-func TestClearUserSyncStateKeepsLibrary(t *testing.T) {
+func TestPendingQueueDeleteSurvivesUntilPush(t *testing.T) {
 	store, err := persistence.OpenMemory()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
+	const userID = "user-a"
+	const episodeID = "59fa0251-07fe-4a13-8be5-dfd75c224fca"
+	syncStore := store.Sync()
 	lib := persistence.NewSyncLibrary(store)
-	key, err := lib.EnsureFeed("https://example.com/keep.xml", "Keep", nil, nil, nil)
-	if err != nil {
+	feed := core.FeedKey{Raw: "test-feed"}
+	episode := core.EpisodeKey{Raw: "test-episode", Source: core.IdentityGUID}
+	if err := syncStore.UpsertEpisodeMap(core.CloudEpisodeMap{
+		FeedKey: feed, EpisodeKey: episode, CloudEpisodeID: episodeID, CloudPodcastID: "podcast",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.EnsureActiveSubscription(key); err != nil {
+	if err := syncStore.RecordTombstone(core.TombstoneQueue, episodeID, userID); err != nil {
 		t.Fatal(err)
 	}
-	uid := "user-a"
-	_ = store.Sync().SetMeta(uid, core.SyncMetaLastSync, time.Now().UTC().Format(time.RFC3339Nano))
-	_ = store.Sync().RecordTombstone(core.TombstoneFavorite, "ep-1", uid)
 
-	auth := &FakeAuth{}
-	_, _ = auth.SignInEmail(context.Background(), "a@b.c", "x")
-	eng := NewEngine(auth, &MockRemote{}, store.Sync(), lib)
-	if err := eng.ClearUserSyncState(uid); err != nil {
+	merge := &LibraryMerge{Store: syncStore, Lib: lib}
+	if err := merge.MergeQueueItems([]map[string]any{{"episode_id": episodeID}}, userID); err != nil {
 		t.Fatal(err)
 	}
-	subs, _ := lib.ListSubscriptions(true)
-	if len(subs) != 1 {
-		t.Fatalf("library wiped on logout: %#v", subs)
+	if queue, err := lib.ListQueue(); err != nil || len(queue) != 0 {
+		t.Fatalf("pending delete must not be pulled back: %v, %v", queue, err)
 	}
-	if _, ok, _ := store.Sync().GetMeta(uid, core.SyncMetaLastSync); ok {
-		t.Fatal("meta should clear")
+	if pending, err := syncStore.PendingTombstones(core.TombstoneQueue, userID); err != nil || len(pending) != 1 {
+		t.Fatalf("missing pending delete: %v, %v", pending, err)
 	}
-	pending, _ := store.Sync().PendingTombstones(core.TombstoneFavorite, uid)
-	if len(pending) != 0 {
-		t.Fatalf("tombstones %#v", pending)
+	engine := NewEngine(nil, &MockRemote{}, syncStore, lib)
+	if err := engine.pushQueueItems(userID); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := syncStore.PendingTombstones(core.TombstoneQueue, userID); err != nil || len(pending) != 0 {
+		t.Fatalf("acknowledged delete is still pending: %v, %v", pending, err)
+	}
+	if err := merge.MergeQueueItems([]map[string]any{{"episode_id": episodeID}}, userID); err != nil {
+		t.Fatal(err)
+	}
+	if queue, err := lib.ListQueue(); err != nil || len(queue) != 1 {
+		t.Fatalf("remote re-add: %v, %v", queue, err)
+	}
+	if err := merge.MergeQueueItems(nil, userID); err != nil {
+		t.Fatal(err)
+	}
+	if queue, err := lib.ListQueue(); err != nil || len(queue) != 0 {
+		t.Fatalf("previously observed item should mirror remote removal: %v, %v", queue, err)
 	}
 }
 
@@ -56,6 +71,9 @@ func TestClearUserLibraryStateWipesSubscriptions(t *testing.T) {
 	lib := persistence.NewSyncLibrary(store)
 	key, _ := lib.EnsureFeed("https://example.com/wipe.xml", "Wipe", nil, nil, nil)
 	_ = lib.EnsureActiveSubscription(key)
+	if err := store.Sync().RecordTombstone(core.TombstoneSubscription, "p1", "old-user"); err != nil {
+		t.Fatal(err)
+	}
 	eng := NewEngine(&FakeAuth{}, &MockRemote{}, store.Sync(), lib)
 	if err := eng.ClearUserLibraryState(); err != nil {
 		t.Fatal(err)
@@ -63,6 +81,10 @@ func TestClearUserLibraryStateWipesSubscriptions(t *testing.T) {
 	subs, _ := lib.ListSubscriptions(true)
 	if len(subs) != 0 {
 		t.Fatalf("left %#v", subs)
+	}
+	pending, err := store.Sync().PendingTombstones(core.TombstoneSubscription, "old-user")
+	if err != nil || len(pending) != 1 || pending[0] != "p1" {
+		t.Fatalf("account switch discarded previous user outbox: %v, %v", pending, err)
 	}
 }
 
@@ -87,7 +109,10 @@ func TestMergeFavoritesMirrorDelete(t *testing.T) {
 	})
 
 	m := &LibraryMerge{Store: store.Sync(), Lib: lib}
-	// Empty cloud favorites → remove mapped local favorite.
+	if err := store.Sync().SetMeta("user-1", core.SyncMetaPushedFavs, "201"); err != nil {
+		t.Fatal(err)
+	}
+	// Empty cloud favorites remove an acknowledged favorite.
 	if err := m.MergeFavorites(nil, "user-1"); err != nil {
 		t.Fatal(err)
 	}

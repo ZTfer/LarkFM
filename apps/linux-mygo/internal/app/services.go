@@ -716,26 +716,21 @@ func (s *Services) SignUpEmail(ctx context.Context, email, password string) erro
 	return nil
 }
 
-// SignOut stops sync and clears session + that user's sync cursor/tombstones.
-// Local library content is retained (native-v1 logout); account switch clears it.
+// SignOut stops sync and clears the session. The local library and its
+// account-scoped sync bookkeeping are retained for the next sign-in.
 func (s *Services) SignOut(ctx context.Context) error {
 	s.mu.Lock()
 	auth := s.auth
 	sched := s.syncSched
-	eng := s.syncEngine
 	s.mu.Unlock()
 	if sched != nil {
 		sched.StopPeriodic()
 	}
-	var userID string
 	if auth != nil {
-		if sess := auth.Session(); sess != nil {
-			userID = sess.UserID
+		if err := auth.SignOut(ctx); err != nil {
+			s.notify()
+			return err
 		}
-		_ = auth.SignOut(ctx)
-	}
-	if eng != nil && userID != "" {
-		_ = eng.ClearUserSyncState(userID)
 	}
 	s.notify()
 	return nil
@@ -764,7 +759,6 @@ func (s *Services) prepareAccountLocked(userID string) error {
 		if err := s.syncEngine.ClearUserLibraryState(); err != nil {
 			return err
 		}
-		_ = s.syncEngine.ClearUserSyncState(prev)
 		if s.subs != nil {
 			if list, err := s.subs.ListSubscriptions(true); err == nil {
 				s.subCount = len(list)

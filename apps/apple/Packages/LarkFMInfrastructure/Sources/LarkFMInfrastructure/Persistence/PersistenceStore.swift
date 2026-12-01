@@ -50,10 +50,15 @@ public struct PersistenceStoreConfiguration: Sendable {
 public final class PersistenceStore: Sendable {
     public let configuration: PersistenceStoreConfiguration
     public let container: ModelContainer
+    private let catalogAndDownloadExecutor: DefaultSerialModelExecutor
 
     private init(configuration: PersistenceStoreConfiguration, container: ModelContainer) {
         self.configuration = configuration
         self.container = container
+        // Enqueue, refresh identity upgrades, and podcast deletion share a writer.
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        catalogAndDownloadExecutor = DefaultSerialModelExecutor(modelContext: context)
     }
 
     public static func open(
@@ -120,7 +125,7 @@ public final class PersistenceStore: Sendable {
     }
 
     public func makeSubscriptionRepository() -> SubscriptionStore {
-        SubscriptionStore(modelContainer: container)
+        SubscriptionStore(modelContainer: container, modelExecutor: catalogAndDownloadExecutor)
     }
 
     public func makeEpisodeStateRepository() -> EpisodeStateStore {
@@ -140,7 +145,7 @@ public final class PersistenceStore: Sendable {
     }
 
     public func makeDownloadRepository() -> DownloadStore {
-        DownloadStore(modelContainer: container)
+        DownloadStore(modelContainer: container, modelExecutor: catalogAndDownloadExecutor)
     }
 
     public func makeSyncStore() -> SyncBookkeepingStore {

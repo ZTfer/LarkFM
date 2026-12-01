@@ -5,8 +5,16 @@ public struct RefreshApplyResult: Hashable, Sendable {
     /// Newly inserted episode identities (GUID upgrades are excluded).
     public let newlyInsertedEpisodes: [EpisodeSnapshot]
 
-    public init(subscription: SubscriptionSnapshot, newlyInsertedEpisodes: [EpisodeSnapshot] = []) {
+    /// A future refresh still needs the feed body to retry a deferred GUID upgrade.
+    public let hasDeferredIdentityUpgrades: Bool
+
+    public init(
+        subscription: SubscriptionSnapshot,
+        newlyInsertedEpisodes: [EpisodeSnapshot] = [],
+        hasDeferredIdentityUpgrades: Bool = false
+    ) {
         self.subscription = subscription
         self.newlyInsertedEpisodes = newlyInsertedEpisodes
+        self.hasDeferredIdentityUpgrades = hasDeferredIdentityUpgrades
     }
 }

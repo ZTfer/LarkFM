@@ -101,6 +101,8 @@ export SUPABASE_ANON_KEY="YOUR_ANON_KEY"
 
 占位 / 空值时跳过 Auth 初始化（设置页显示「未配置」）。会话存 OS keyring；契约与黄金用例见 [`packages/contracts/sync/native-v1`](../../packages/contracts/sync/native-v1/SPEC.md)。
 
+退出保留本地资料和该账号的待发送删除记录。同一账号再次登录时继续发送，直到服务端确认。新版 SQLite 迁移会重置增量游标，让首次同步拉取现有播客的云端键。既有云端映射和待发送删除记录会保留。
+
 ## 文档
 
 - 功能迁移计划：[Linux MyGo 功能迁移计划](../../docs/superpowers/plans/2026-11-16_linux_mygo_migration_plan.md)

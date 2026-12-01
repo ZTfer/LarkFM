@@ -107,17 +107,7 @@ public actor SyncBookkeepingStore: SyncStore {
     }
 
     public func recordTombstone(kind: SyncTombstoneKind, cloudID: String, userID: String) async throws {
-        let kindRaw = kind.rawValue
-        var descriptor = FetchDescriptor<SyncTombstoneRecord>(
-            predicate: #Predicate {
-                $0.kindRaw == kindRaw && $0.cloudID == cloudID && $0.userID == userID
-            }
-        )
-        descriptor.fetchLimit = 1
-        if try modelContext.fetch(descriptor).first != nil { return }
-        modelContext.insert(
-            SyncTombstoneRecord(kindRaw: kindRaw, cloudID: cloudID, userID: userID)
-        )
+        try insertTombstoneIfNeeded(kind: kind, cloudID: cloudID, userID: userID)
         try saveOrRollback()
     }
 
@@ -212,5 +202,19 @@ public actor SyncBookkeepingStore: SyncStore {
             modelContext.rollback()
             throw PersistenceError.saveFailed(String(describing: error))
         }
+    }
+}
+
+extension ModelActor {
+    func insertTombstoneIfNeeded(kind: SyncTombstoneKind, cloudID: String, userID: String) throws {
+        let kindRaw = kind.rawValue
+        var descriptor = FetchDescriptor<SyncTombstoneRecord>(
+            predicate: #Predicate {
+                $0.kindRaw == kindRaw && $0.cloudID == cloudID && $0.userID == userID
+            }
+        )
+        descriptor.fetchLimit = 1
+        guard try modelContext.fetch(descriptor).isEmpty else { return }
+        modelContext.insert(SyncTombstoneRecord(kindRaw: kindRaw, cloudID: cloudID, userID: userID))
     }
 }

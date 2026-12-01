@@ -1,6 +1,10 @@
 package sync
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +126,133 @@ func TestClearUserStateRemovesSubscriptions(t *testing.T) {
 	subs, _ := lib.ListSubscriptions(true)
 	if len(subs) != 0 {
 		t.Fatalf("left %#v", subs)
+	}
+}
+
+func TestPushUsesUUIDsAndPreservesCatalogConflictKeys(t *testing.T) {
+	const legacyPodID = "0b438884-d2e7-4b80-9ce7-caa116df91c4"
+	const newPodID = "e44afe69-77ad-4b59-9cb4-002a7d51fa37"
+	const legacyEpisodeID = "0b438884-d2e7-4b80-9ce7-caa116df91c5"
+	const newEpisodeID = "e44afe69-77ad-4b59-9cb4-002a7d51fa38"
+
+	store, err := persistence.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	lib := persistence.NewSyncLibrary(store)
+	legacyURL := "https://example.test/legacy"
+	legacyFeed, err := lib.EnsureFeed(legacyURL, "Legacy", nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newFeed, err := lib.EnsureFeed("https://example.test/new", "New", nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guid := "shared-guid"
+	episodeKey := *core.ResolveEpisodeKey(&guid, nil, nil, nil, nil)
+	for _, feed := range []core.FeedKey{legacyFeed, newFeed} {
+		if err := lib.EnsureActiveSubscription(feed); err != nil {
+			t.Fatal(err)
+		}
+		if err := lib.UpsertEpisode(core.CatalogEpisode{
+			FeedKey: feed, EpisodeKey: episodeKey, Title: "Episode", GUID: &guid,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merge := &LibraryMerge{Store: store.Sync(), Lib: lib}
+	legacyItunesID := "lfm:" + legacyFeed.Raw
+	if err := merge.MergePodcasts([]map[string]any{{
+		"id": legacyPodID, "itunes_id": legacyItunesID, "title": "Legacy", "rss_urls": []string{legacyURL},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.UpsertProgress(core.EpisodeStateSnapshot{
+		FeedKey: legacyFeed, EpisodeKey: episodeKey, PositionMs: 1200, Title: "Episode", LastPlayedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.AddFavorite(core.FavoriteSnapshot{FeedKey: legacyFeed, EpisodeKey: episodeKey, Title: "Episode"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.ReplaceQueue([]core.QueueEntrySnapshot{{FeedKey: legacyFeed, EpisodeKey: episodeKey, Title: "Episode"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := make(chan string, 12)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		table := strings.TrimPrefix(r.URL.Path, "/rest/v1/")
+		if r.Method == http.MethodGet || table == "profiles" {
+			_, _ = w.Write([]byte("[]"))
+			return
+		}
+		seen <- table
+		var rows []map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&rows); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid payload", http.StatusBadRequest)
+			return
+		}
+		switch table {
+		case "podcasts":
+			for _, row := range rows {
+				switch row["itunes_id"] {
+				case legacyItunesID:
+					row["id"] = legacyPodID
+				case "fk:" + newFeed.Raw:
+					row["id"] = newPodID
+				default:
+					t.Errorf("unexpected catalog conflict key: %v", row)
+				}
+			}
+		case "episodes":
+			for _, row := range rows {
+				switch row["podcast_id"] {
+				case legacyPodID:
+					row["id"] = legacyEpisodeID
+				case newPodID:
+					row["id"] = newEpisodeID
+				default:
+					t.Errorf("unexpected podcast ID: %v", row)
+				}
+			}
+		case "user_podcast_subscriptions":
+			if len(rows) != 2 {
+				t.Errorf("subscriptions: %v", rows)
+			}
+			for _, row := range rows {
+				if row["podcast_id"] != legacyPodID && row["podcast_id"] != newPodID {
+					t.Errorf("unexpected subscription ID: %v", row)
+				}
+			}
+		case "playback_history", "favorites", "queue_items":
+			if len(rows) != 1 || rows[0]["episode_id"] != legacyEpisodeID {
+				t.Errorf("%s: %v", table, rows)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(rows)
+	}))
+	defer srv.Close()
+	remote := NewPostgRESTRemote(Config{URL: srv.URL, AnonKey: "anon"}, func() (string, string, bool) {
+		return "token", "test-user", true
+	})
+	auth := &FakeAuth{}
+	if _, err := auth.SignInEmail(nil, "a@b.c", "x"); err != nil {
+		t.Fatal(err)
+	}
+	engine := NewEngine(auth, remote, store.Sync(), lib)
+	if result := engine.Sync(); result.Status != core.SyncSuccess {
+		t.Fatalf("sync: %#v", result)
+	}
+	if len(seen) != 6 {
+		t.Fatalf("some tables were skipped: got %d requests", len(seen))
+	}
+	for feed, want := range map[core.FeedKey]string{legacyFeed: legacyEpisodeID, newFeed: newEpisodeID} {
+		row, err := store.Sync().FetchEpisodeMapByComposite(feed.Raw + "|" + episodeKey.Raw)
+		if err != nil || row == nil || row.CloudEpisodeID != want {
+			t.Fatalf("mapping for %s: %v, %v", feed, row, err)
+		}
 	}
 }

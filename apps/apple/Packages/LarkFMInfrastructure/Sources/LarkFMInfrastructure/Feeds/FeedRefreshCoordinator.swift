@@ -320,7 +320,8 @@ public final class FeedRefreshCoordinator {
                 feedKey: feedKey, parsed: parsed, finalURL: finalURL, matching: subscription
             )
             try checkCurrent(feedKey, generation: generation)
-            let body = applied.subscription.lastRefreshedAt.map {
+            // A 304 cannot retry GUID upgrades that are waiting for a download job.
+            let body = applied.hasDeferredIdentityUpgrades ? nil : applied.subscription.lastRefreshedAt.map {
                 FeedRefreshMetadata.Body(finalURL: finalURL, validators: validators, refreshedAt: $0)
             }
             metadataStore.set(FeedRefreshMetadata(subscription: applied.subscription, body: body), for: feedKey)

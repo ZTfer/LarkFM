@@ -186,6 +186,11 @@ private final class Bridge: NSObject, URLSessionDownloadDelegate, @unchecked Sen
         didFinishDownloadingTo location: URL
     ) {
         guard let transfer = transfer(for: downloadTask.taskIdentifier) else { return }
+        if let response = downloadTask.response as? HTTPURLResponse,
+           !(200..<300).contains(response.statusCode) {
+            transfer.stage(.failure(DownloadTransportError.network("HTTP \(response.statusCode)")))
+            return
+        }
         let destination = transfer.destination
         do {
             let fm = FileManager.default

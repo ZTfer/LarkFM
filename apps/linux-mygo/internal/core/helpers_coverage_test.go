@@ -42,7 +42,7 @@ func TestCompositeKeysAndSyncHelpers(t *testing.T) {
 	if HashMaterialDate(time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)) != "2024-01-02T03:04:05Z" {
 		t.Fatal(HashMaterialDate(time.Now()))
 	}
-	if SyntheticItunesID(feed) != "lfm:f" {
+	if SyntheticItunesID(feed) != "fk:f" {
 		t.Fatal(SyntheticItunesID(feed))
 	}
 	if !(SyncResult{Status: SyncSuccess}).CursorAdvanced() {

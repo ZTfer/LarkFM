@@ -152,7 +152,7 @@ func (e *Engine) Sync() core.SyncResult {
 				return err
 			}
 			if e.merge != nil {
-				if err := e.merge.MergeQueueItems(rows); err != nil {
+				if err := e.merge.MergeQueueItems(rows, sess.UserID); err != nil {
 					result.FailedSteps = append(result.FailedSteps, "merge_queue_items")
 				}
 			}
@@ -226,18 +226,6 @@ func (e *Engine) LastSyncTime() (*time.Time, error) {
 		return nil, err
 	}
 	return &t, nil
-}
-
-// ClearUserSyncState clears that user's tombstones and sync cursor (logout).
-// It does not wipe the local library; account switch uses ClearUserLibraryState.
-func (e *Engine) ClearUserSyncState(userID string) error {
-	if e.store == nil || userID == "" {
-		return nil
-	}
-	if err := e.store.ClearTombstonesForUser(userID); err != nil {
-		return err
-	}
-	return e.store.ClearMetaForUser(userID)
 }
 
 // ClearUserLibraryState wipes local user-scoped library rows (account switch).

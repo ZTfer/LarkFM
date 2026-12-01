@@ -44,8 +44,7 @@ class SyncResult {
   const SyncResult.pullFailed(Object error)
     : this._(status: SyncResultStatus.pullFailed, error: error);
 
-  const SyncResult.skipped()
-    : this._(status: SyncResultStatus.skipped);
+  const SyncResult.skipped() : this._(status: SyncResultStatus.skipped);
 
   const SyncResult.failed(Object error)
     : this._(status: SyncResultStatus.failed, error: error);
@@ -195,6 +194,7 @@ class SyncService {
       return const SyncResult.skipped();
     }
 
+    final cycleStartedAt = DateTime.now().toUtc();
     try {
       Logger.info('🔄 [SYNC] Starting sync...');
       _notifyProgress(const SyncProgress(currentTable: 'preparing'));
@@ -232,7 +232,8 @@ class SyncService {
 
       final now = DateTime.now();
       if (_failedSteps.isEmpty) {
-        await _saveLastSyncTime(now);
+        // Local writes can arrive after this cycle has read a table for push.
+        await _saveLastSyncTime(cycleStartedAt);
         Logger.info('✅ [SYNC] Sync completed at $now');
       } else {
         Logger.warning(
@@ -504,9 +505,7 @@ class SyncService {
     await _safeStep('push_playback_history', () async {
       final localHistory = await isar.playHistorys.where().findAll();
       final changedHistory = localHistory
-          .where(
-            (h) => _changedSince(h.supabaseId, h.lastUpdateTime, since),
-          )
+          .where((h) => _changedSince(h.supabaseId, h.lastUpdateTime, since))
           .toList();
       if (changedHistory.isNotEmpty) {
         final historyMaps = <Map<String, dynamic>>[];
@@ -678,9 +677,11 @@ class SyncService {
             final cloudContentUpdatedAt =
                 _parseDateTime(cloudPodcast['last_updated']) ??
                 _parseDateTime(cloudPodcast['updated_at']);
-            final acceptContent = cloudContentUpdatedAt != null &&
+            final acceptContent =
+                cloudContentUpdatedAt != null &&
                 cloudContentUpdatedAt.isAfter(local.lastUpdated);
-            if (acceptContent || (local.supabaseId == null && cloudId != null)) {
+            if (acceptContent ||
+                (local.supabaseId == null && cloudId != null)) {
               if (acceptContent) _updatePodcastFromCloud(local, cloudPodcast);
               local.supabaseId ??= cloudId;
               await isar.podcasts.put(local);
@@ -737,9 +738,10 @@ class SyncService {
       for (final episode in storedEpisodes) {
         final guid = episode.guid;
         if (guid != null && guid.isNotEmpty) {
-          episodesByPodcastAndGuid.putIfAbsent(
-            (episode.podcastId, guid), () => episode,
-          );
+          episodesByPodcastAndGuid.putIfAbsent((
+            episode.podcastId,
+            guid,
+          ), () => episode);
         }
         final cloudId = episode.supabaseId;
         if (cloudId != null && cloudId.isNotEmpty) {
@@ -766,9 +768,11 @@ class SyncService {
 
           if (local != null) {
             final cloudUpdatedAt = _parseDateTime(cloudEpisode['updated_at']);
-            final acceptContent = cloudUpdatedAt != null &&
+            final acceptContent =
+                cloudUpdatedAt != null &&
                 cloudUpdatedAt.isAfter(local.updatedAt);
-            if (acceptContent || (cloudId != null && local.supabaseId != cloudId)) {
+            if (acceptContent ||
+                (cloudId != null && local.supabaseId != cloudId)) {
               if (acceptContent) _updateEpisodeFromCloud(local, cloudEpisode);
               local.supabaseId = cloudId ?? local.supabaseId;
               await isar.episodes.put(local);
@@ -940,7 +944,10 @@ class SyncService {
               if (cloudId != null && cloudId.isNotEmpty) {
                 historyByCloud.putIfAbsent(cloudId, () => newHistory);
               }
-              historyByEpisode.putIfAbsent(newHistory.episodeId, () => newHistory);
+              historyByEpisode.putIfAbsent(
+                newHistory.episodeId,
+                () => newHistory,
+              );
             }
           }
         } catch (e) {
@@ -1217,8 +1224,11 @@ class SyncService {
       };
       for (final snapshot in locals) {
         final local = await isar.episodes.get(snapshot.id);
-        if (local == null || local.guid != snapshot.guid ||
-            local.podcastId != snapshot.podcastId) continue;
+        if (local == null ||
+            local.guid != snapshot.guid ||
+            local.podcastId != snapshot.podcastId) {
+          continue;
+        }
         final guid = local.guid;
         final podcastID = podcastCloudIDs[local.podcastId];
         if (guid == null || podcastID == null) continue;
@@ -1238,8 +1248,7 @@ class SyncService {
     if (results.isEmpty) return;
     final isar = _isar;
     final cloudIdByEpisodeId = {
-      for (final r in results)
-        r['episode_id']?.toString(): r['id']?.toString(),
+      for (final r in results) r['episode_id']?.toString(): r['id']?.toString(),
     };
     await isar.writeTxn(() async {
       final episodes = await isar.episodes.getAll(
@@ -1271,8 +1280,7 @@ class SyncService {
     if (results.isEmpty) return;
     final isar = _isar;
     final cloudIdByEpisodeId = {
-      for (final r in results)
-        r['episode_id']?.toString(): r['id']?.toString(),
+      for (final r in results) r['episode_id']?.toString(): r['id']?.toString(),
     };
     await isar.writeTxn(() async {
       final episodes = await isar.episodes.getAll(
@@ -1304,8 +1312,7 @@ class SyncService {
     if (results.isEmpty) return;
     final isar = _isar;
     final cloudIdByEpisodeId = {
-      for (final r in results)
-        r['episode_id']?.toString(): r['id']?.toString(),
+      for (final r in results) r['episode_id']?.toString(): r['id']?.toString(),
     };
     await isar.writeTxn(() async {
       final episodes = await isar.episodes.getAll(
@@ -1332,8 +1339,7 @@ class SyncService {
 
   // ========== Convert local models to cloud maps ==========
 
-  Map<String, dynamic> _podcastToCloudMap(Podcast p) =>
-      podcastToCloudMap(p);
+  Map<String, dynamic> _podcastToCloudMap(Podcast p) => podcastToCloudMap(p);
 
   Map<String, dynamic> _episodeToCloudMap(Episode e) {
     final map = episodeToCloudMap(e);
@@ -1551,7 +1557,10 @@ class SyncService {
     local.updatedAt = _parseDateTime(cloud['updated_at']) ?? local.updatedAt;
   }
 
-  PlayHistory _playHistoryFromCloud(Map<String, dynamic> cloud, Episode episode) {
+  PlayHistory _playHistoryFromCloud(
+    Map<String, dynamic> cloud,
+    Episode episode,
+  ) {
     return PlayHistory()
       ..supabaseId = cloud['id']?.toString()
       ..episodeId = episode.id

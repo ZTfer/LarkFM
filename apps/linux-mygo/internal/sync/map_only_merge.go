@@ -28,6 +28,7 @@ func (m *MapOnlyMerge) MergePodcasts(rows []map[string]any) error {
 		if err := m.Store.UpsertPodcastMap(core.CloudPodcastMap{
 			FeedKey:        feedKey,
 			CloudPodcastID: cloudID,
+			ItunesID:       asString(row["itunes_id"]),
 			FeedURL:        canonical,
 		}); err != nil {
 			log.Printf("[SYNC] merge podcast map failed: %v", err)
@@ -72,4 +73,4 @@ func (m *MapOnlyMerge) MergeEpisodes(rows []map[string]any) error {
 func (m *MapOnlyMerge) MergeSubscriptions([]map[string]any, string) error { return nil }
 func (m *MapOnlyMerge) MergePlaybackHistory([]map[string]any) error       { return nil }
 func (m *MapOnlyMerge) MergeFavorites([]map[string]any, string) error     { return nil }
-func (m *MapOnlyMerge) MergeQueueItems([]map[string]any) error            { return nil }
+func (m *MapOnlyMerge) MergeQueueItems([]map[string]any, string) error    { return nil }

@@ -50,7 +50,8 @@ Paging: fetch pages of 1000; upsert chunks of 500.
 
 Local deletes of subscriptions / favorites / queue items record cloud ids as
 tombstones (scoped by user id). Push applies explicit deletes then resolves
-tombstones. Do not infer deletes by mirroring snapshot diffs alone.
+tombstones. Keep unacknowledged tombstones across sign-outs and account switches.
+Only mirror remote deletions for items previously observed or successfully pushed.
 
 ## Triggers (client)
 
@@ -74,9 +75,9 @@ Cloud rows use UUID primary keys. Linux maps:
 
 Maps persist locally; missing map rows are created on successful push/pull.
 
-Apple additionally stores `itunes_id` on the podcast map. Native-originated feeds
-use synthetic `itunes_id = fk:<feed_key>` so PostgREST conflict `itunes_id` works
-without a real iTunes listing.
+Apple and Linux store `itunes_id` on the podcast map. New native-originated feeds
+use synthetic `itunes_id = fk:<feed_key>` as the PostgREST conflict key. Clients
+retain the existing key for mapped rows, including historical Linux `lfm:` keys.
 
 ## Field map (Flutter `sync_mappers.dart` parity)
 

@@ -31,6 +31,7 @@ struct SyncConflictAndCodecTests {
         let itunes = SyncConflictPolicy.syntheticItunesID(for: key)
         #expect(itunes == "fk:abc123")
         #expect(SyncConflictPolicy.feedKey(fromSyntheticItunesID: itunes) == key)
+        #expect(SyncConflictPolicy.feedKey(fromSyntheticItunesID: "lfm:\(key.rawValue)") == key)
         #expect(SyncConflictPolicy.feedKey(fromSyntheticItunesID: "real-itunes") == nil)
     }
 

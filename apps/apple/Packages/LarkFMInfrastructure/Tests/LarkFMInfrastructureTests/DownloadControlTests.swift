@@ -483,7 +483,7 @@ struct DownloadControlTests {
 }
 
 @MainActor
-private func waitUntilThrowing(timeout: TimeInterval, condition: @escaping @MainActor () async -> Bool) async throws {
+func waitUntilThrowing(timeout: TimeInterval, condition: @escaping @MainActor () async -> Bool) async throws {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
         if await condition() { return }

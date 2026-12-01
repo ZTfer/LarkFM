@@ -23,26 +23,27 @@ func (r *syncStore) UpsertPodcastMap(m core.CloudPodcastMap) error {
 		now = time.Now().UTC()
 	}
 	_, err := r.db.Exec(`
-INSERT INTO cloud_podcast_map(feed_key, cloud_podcast_id, feed_url, updated_at)
-VALUES (?, ?, ?, ?)
+INSERT INTO cloud_podcast_map(feed_key, cloud_podcast_id, feed_url, updated_at, itunes_id)
+VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(feed_key) DO UPDATE SET
 	cloud_podcast_id = excluded.cloud_podcast_id,
 	feed_url = excluded.feed_url,
+	itunes_id = excluded.itunes_id,
 	updated_at = excluded.updated_at
-`, m.FeedKey.Raw, m.CloudPodcastID, m.FeedURL, now.Format(time.RFC3339Nano))
+`, m.FeedKey.Raw, m.CloudPodcastID, m.FeedURL, now.Format(time.RFC3339Nano), m.ItunesID)
 	return err
 }
 
 func (r *syncStore) FetchPodcastMapByFeed(feedKey core.FeedKey) (*core.CloudPodcastMap, error) {
 	row := r.db.QueryRow(`
-SELECT feed_key, cloud_podcast_id, feed_url, updated_at FROM cloud_podcast_map WHERE feed_key = ?
+SELECT feed_key, cloud_podcast_id, feed_url, updated_at, itunes_id FROM cloud_podcast_map WHERE feed_key = ?
 `, feedKey.Raw)
 	return scanPodcastMap(row)
 }
 
 func (r *syncStore) FetchPodcastMapByCloudID(cloudID string) (*core.CloudPodcastMap, error) {
 	row := r.db.QueryRow(`
-SELECT feed_key, cloud_podcast_id, feed_url, updated_at FROM cloud_podcast_map WHERE cloud_podcast_id = ?
+SELECT feed_key, cloud_podcast_id, feed_url, updated_at, itunes_id FROM cloud_podcast_map WHERE cloud_podcast_id = ?
 `, cloudID)
 	return scanPodcastMap(row)
 }
@@ -149,9 +150,9 @@ func (r *syncStore) ClearMetaForUser(userID string) error {
 }
 
 func scanPodcastMap(row scannable) (*core.CloudPodcastMap, error) {
-	var feedKey, cloudID, updated string
+	var feedKey, cloudID, updated, itunesID string
 	var feedURL sql.NullString
-	if err := row.Scan(&feedKey, &cloudID, &feedURL, &updated); err != nil {
+	if err := row.Scan(&feedKey, &cloudID, &feedURL, &updated, &itunesID); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -164,6 +165,7 @@ func scanPodcastMap(row scannable) (*core.CloudPodcastMap, error) {
 	return &core.CloudPodcastMap{
 		FeedKey:        core.FeedKey{Raw: feedKey},
 		CloudPodcastID: cloudID,
+		ItunesID:       itunesID,
 		FeedURL:        nullStringValue(feedURL),
 		UpdatedAt:      upd,
 	}, nil

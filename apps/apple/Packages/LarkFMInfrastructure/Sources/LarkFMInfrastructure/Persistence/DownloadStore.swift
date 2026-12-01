@@ -4,6 +4,11 @@ import SwiftData
 
 @ModelActor
 public actor DownloadStore: DownloadRepository {
+    init(modelContainer: ModelContainer, modelExecutor: DefaultSerialModelExecutor) {
+        self.modelContainer = modelContainer
+        self.modelExecutor = modelExecutor
+    }
+
     public func listAssets() async throws -> [DownloadAssetSnapshot] {
         let descriptor = FetchDescriptor<DownloadAssetRecord>(
             sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]

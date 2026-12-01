@@ -173,9 +173,11 @@ public final class DownloadCoordinator {
     }
 
     public func resume(feedKey: FeedKey, episodeKey: EpisodeKey) async {
+        guard !isSuspended, !stoppingFeeds.contains(feedKey) else { return }
         let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
         pauseRequested.remove(key)
-        guard var job = try? await store.fetchJob(feedKey: feedKey, episodeKey: episodeKey) else { return }
+        guard var job = try? await store.fetchJob(feedKey: feedKey, episodeKey: episodeKey),
+              !isSuspended, !stoppingFeeds.contains(feedKey) else { return }
         if job.status == .paused || job.status == .failed {
             job = DownloadJobSnapshot(
                 feedKey: job.feedKey,
@@ -196,12 +198,20 @@ public final class DownloadCoordinator {
         try? await cancelJob(feedKey: feedKey, episodeKey: episodeKey)
     }
 
-    func discardJobs(for feedKey: FeedKey) async throws {
+    func pauseTransfersForRemoval(feedKey: FeedKey) async {
         stoppingFeeds.insert(feedKey)
-        defer { stoppingFeeds.remove(feedKey) }
-        for job in try await store.listJobs() where job.feedKey == feedKey {
-            try await cancelJob(feedKey: feedKey, episodeKey: job.episodeKey)
+        let prefix = "\(feedKey.rawValue)|"
+        let active = inFlight.filter { $0.key.hasPrefix(prefix) }
+        for (key, task) in active {
+            pauseRequested.insert(key)
+            task.cancel()
         }
+        for task in active.values { await task.value }
+    }
+
+    func finishPodcastRemoval(feedKey: FeedKey) {
+        stoppingFeeds.remove(feedKey)
+        pumpQueue()
     }
 
     func suspend() async {

@@ -363,6 +363,7 @@ public final class ApplicationServices {
     }
 
     public func refresh(feedKey: FeedKey) {
+        guard !removingFeeds.contains(feedKey) else { return }
         _ = refreshCoordinator?.refresh(feedKey: feedKey)
     }
 
@@ -385,7 +386,7 @@ public final class ApplicationServices {
     public func resubscribe(feedKey: FeedKey) async throws {
         guard beginLibraryWrite() else { return }
         defer { endLibraryWrite() }
-        guard let repository = subscriptionRepository else { return }
+        guard !removingFeeds.contains(feedKey), let repository = subscriptionRepository else { return }
         _ = try await repository.resubscribe(feedKey: feedKey)
         libraryRevision &+= 1
         refresh(feedKey: feedKey)
@@ -394,7 +395,7 @@ public final class ApplicationServices {
     public func deletePodcast(feedKey: FeedKey) async throws -> DeletePodcastResult {
         guard beginLibraryWrite() else { throw PersistenceError.notFound }
         defer { endLibraryWrite() }
-        guard let repository = subscriptionRepository else {
+        guard let repository = subscriptionRepository as? SubscriptionStore else {
             return DeletePodcastResult(
                 feedKey: feedKey,
                 removedEpisodes: 0,
@@ -409,69 +410,42 @@ public final class ApplicationServices {
                 incompleteMessage: "This podcast is already being removed."
             )
         }
-        defer { removingFeeds.remove(feedKey) }
+        let downloads = downloadCoordinator
+        defer {
+            downloads?.finishPodcastRemoval(feedKey: feedKey)
+            removingFeeds.remove(feedKey)
+            libraryRevision &+= 1
+            queueRevision &+= 1
+            downloadRevision &+= 1
+        }
         await refreshCoordinator?.cancelAndWait(feedKey: feedKey)
         if playback?.current?.feedKey == feedKey {
             playback?.stopAndClear(checksCompletion: false)
             await playback?.waitForPendingCommands()
         }
-        // Capture cloud ids before local rows disappear. Write tombstones only
-        // after the local delete succeeds, so a failed cleanup does not unsubscribe
-        // a podcast the user still has.
-        let syncStore = store?.makeSyncStore()
-        let podcastCloudID = try? await syncStore?.fetchPodcastMap(feedKey: feedKey)?.cloudPodcastID
-        let queueItems = (try? await queueRepository?.listQueue()) ?? []
-        let favoriteItems = (try? await favoriteRepository?.listFavorites()) ?? []
-        var queueCloudIDs: [String] = []
-        var favoriteCloudIDs: [String] = []
-        for item in queueItems where item.feedKey == feedKey {
-            if let map = try? await syncStore?.fetchEpisodeMap(compositeKey: item.compositeKey) {
-                queueCloudIDs.append(map.cloudEpisodeID)
-            }
-        }
-        for item in favoriteItems where item.feedKey == feedKey {
-            if let map = try? await syncStore?.fetchEpisodeMap(compositeKey: item.compositeKey) {
-                favoriteCloudIDs.append(map.cloudEpisodeID)
-            }
-        }
-        defer {
-            libraryRevision &+= 1
-            queueRevision &+= 1
-            downloadRevision &+= 1
-        }
-        try await downloadCoordinator?.discardJobs(for: feedKey)
-        let cleanup = await cleanupService?.perform(.podcast(feedKey))
-        let errors = cleanup?.failures ?? []
-        if !errors.isEmpty || (cleanup?.skippedProtected ?? 0) > 0 {
-            refresh(feedKey: feedKey)
-            return DeletePodcastResult(
-                feedKey: feedKey, removedEpisodes: 0, removedStates: 0, removedAliases: 0,
-                incompleteMessage: errors.first ?? "Some downloads are in use. Try again."
-            )
-        }
+        await downloads?.pauseTransfersForRemoval(feedKey: feedKey)
+        let syncUserID = syncEngine == nil ? nil : authClient?.session?.userID
+        let deletion = await repository.deletePodcast(feedKey: feedKey, syncUserID: syncUserID)
+        guard deletion.result.isComplete else { return deletion.result }
+
         refreshCoordinator?.clearMetadata(for: feedKey)
-        try await queueRepository?.removeAll(forFeedKey: feedKey)
-        try await favoriteRepository?.removeAll(forFeedKey: feedKey)
-        try await historyRepository?.removeAll(forFeedKey: feedKey)
-        let removed = try await repository.deletePodcast(feedKey: feedKey)
-        guard removed.incompleteMessage == nil else { return removed }
-        if let podcastCloudID {
-            try? await syncEngine?.recordSubscriptionTombstone(cloudPodcastID: podcastCloudID)
+        // Launch reconciliation retries managed files left orphaned after the commit.
+        for path in deletion.files {
+            do {
+                try downloadFileStore?.removeRelativePath(path)
+            } catch {
+                lastErrorMessage = error.localizedDescription
+            }
         }
-        for cloudID in queueCloudIDs {
-            try? await syncEngine?.recordQueueTombstone(cloudEpisodeID: cloudID)
-        }
-        for cloudID in favoriteCloudIDs {
-            try? await syncEngine?.recordFavoriteTombstone(cloudEpisodeID: cloudID)
-        }
+        await downloads?.reloadSnapshots()
         syncScheduler?.requestSync()
-        return removed
+        return deletion.result
     }
 
     public func playNext(_ episode: EpisodeSnapshot) async {
         guard beginLibraryWrite() else { return }
         defer { endLibraryWrite() }
-        guard let queueRepository else { return }
+        guard !removingFeeds.contains(episode.feedKey), let queueRepository else { return }
         let entry = QueueEntrySnapshot(
             feedKey: episode.feedKey,
             episodeKey: episode.episodeKey,
@@ -487,7 +461,7 @@ public final class ApplicationServices {
     public func addToEnd(_ episode: EpisodeSnapshot) async {
         guard beginLibraryWrite() else { return }
         defer { endLibraryWrite() }
-        guard let queueRepository else { return }
+        guard !removingFeeds.contains(episode.feedKey), let queueRepository else { return }
         let entry = QueueEntrySnapshot(
             feedKey: episode.feedKey,
             episodeKey: episode.episodeKey,
@@ -510,11 +484,12 @@ public final class ApplicationServices {
     public func toggleFavorite(_ episode: EpisodeSnapshot) async {
         guard beginLibraryWrite() else { return }
         defer { endLibraryWrite() }
-        guard let favoriteRepository else { return }
+        guard !removingFeeds.contains(episode.feedKey), let favoriteRepository else { return }
         let isFav = (try? await favoriteRepository.isFavorite(
             feedKey: episode.feedKey,
             episodeKey: episode.episodeKey
         )) ?? false
+        guard !removingFeeds.contains(episode.feedKey) else { return }
         if isFav {
             if let syncStore = store?.makeSyncStore(),
                let map = try? await syncStore.fetchEpisodeMap(

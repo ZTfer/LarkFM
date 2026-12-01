@@ -4,6 +4,11 @@ import SwiftData
 
 @ModelActor
 public actor SubscriptionStore: SubscriptionRepository {
+    init(modelContainer: ModelContainer, modelExecutor: DefaultSerialModelExecutor) {
+        self.modelContainer = modelContainer
+        self.modelExecutor = modelExecutor
+    }
+
     public func upsertFeedAndSubscribe(
         url: URL,
         title: String,
@@ -50,6 +55,8 @@ public actor SubscriptionStore: SubscriptionRepository {
         let key = try aliasedKey ?? resolveFeedKeyForNormalizedURL(normalized).rawValue
         let feedKey = FeedKey(rawValue: key)
         let previous = try fetchSubscriptionRecord(feedKey: key)
+        var committed = false
+        defer { if !committed { modelContext.rollback() } }
 
         try ensureAlias(aliasURL: normalized.absoluteString, feedKey: key)
         if let alias { try ensureAlias(aliasURL: alias.absoluteString, feedKey: key) }
@@ -91,6 +98,7 @@ public actor SubscriptionStore: SubscriptionRepository {
 
         try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
         try saveOrRollback()
+        committed = true
 
         guard let snapshot = try makeSubscriptionSnapshot(feedKey: feedKey) else {
             throw PersistenceError.notFound
@@ -210,7 +218,7 @@ public actor SubscriptionStore: SubscriptionRepository {
                 }
             }
 
-            let inserted = try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
+            let upsert = try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
             let checkedAt = Date()
             feed.title = parsed.title
             feed.author = parsed.author
@@ -221,7 +229,10 @@ public actor SubscriptionStore: SubscriptionRepository {
             subscription.lastRefreshError = nil
             try Task.checkCancellation()
             try saveOrRollback()
-            return RefreshApplyResult(subscription: makeSnapshot(from: subscription), newlyInsertedEpisodes: inserted)
+            return RefreshApplyResult(
+                subscription: makeSnapshot(from: subscription), newlyInsertedEpisodes: upsert.inserted,
+                hasDeferredIdentityUpgrades: upsert.hasDeferredIdentityUpgrades
+            )
         } catch {
             modelContext.rollback()
             throw error
@@ -304,62 +315,99 @@ public actor SubscriptionStore: SubscriptionRepository {
     }
 
     public func deletePodcast(feedKey: FeedKey) async throws -> DeletePodcastResult {
+        deletePodcast(feedKey: feedKey, syncUserID: nil).result
+    }
+
+    func deletePodcast(feedKey: FeedKey, syncUserID: String?) -> (result: DeletePodcastResult, files: Set<String>) {
         let key = feedKey.rawValue
-        var removedEpisodes = 0
-        var removedStates = 0
-        var removedAliases = 0
-
         do {
-            let episodeDescriptor = FetchDescriptor<EpisodeRecord>(
-                predicate: #Predicate { $0.feedKey == key }
+            let episodes = try modelContext.fetch(
+                FetchDescriptor<EpisodeRecord>(predicate: #Predicate { $0.feedKey == key })
             )
-            let episodes = try modelContext.fetch(episodeDescriptor)
-            removedEpisodes = episodes.count
-            for episode in episodes {
-                modelContext.delete(episode)
-            }
-
-            let stateDescriptor = FetchDescriptor<EpisodeStateRecord>(
-                predicate: #Predicate { $0.feedKey == key }
+            let states = try modelContext.fetch(
+                FetchDescriptor<EpisodeStateRecord>(predicate: #Predicate { $0.feedKey == key })
             )
-            let states = try modelContext.fetch(stateDescriptor)
-            removedStates = states.count
-            for state in states {
-                modelContext.delete(state)
-            }
-
-            let aliasDescriptor = FetchDescriptor<FeedAliasRecord>(
-                predicate: #Predicate { $0.feedKey == key }
+            let aliases = try modelContext.fetch(
+                FetchDescriptor<FeedAliasRecord>(predicate: #Predicate { $0.feedKey == key })
             )
-            let aliases = try modelContext.fetch(aliasDescriptor)
-            removedAliases = aliases.count
-            for alias in aliases {
-                modelContext.delete(alias)
+            let queue = try modelContext.fetch(
+                FetchDescriptor<QueueEntryRecord>(predicate: #Predicate { $0.feedKey == key })
+            )
+            let favorites = try modelContext.fetch(
+                FetchDescriptor<FavoriteRecord>(predicate: #Predicate { $0.feedKey == key })
+            )
+            let history = try modelContext.fetch(
+                FetchDescriptor<ListeningHistoryRecord>(predicate: #Predicate { $0.feedKey == key })
+            )
+            let jobs = try modelContext.fetch(
+                FetchDescriptor<DownloadJobRecord>(predicate: #Predicate { $0.feedKey == key })
+            )
+            let assets = try modelContext.fetch(
+                FetchDescriptor<DownloadAssetRecord>(predicate: #Predicate { $0.feedKey == key })
+            )
+            var files = Set(assets.compactMap(\.relativePath))
+            for job in jobs {
+                files.insert(DownloadFileNaming.temporaryRelativePath(
+                    feedKey: feedKey, episodeKey: EpisodeKey(rawValue: job.episodeKey, source: .guid)
+                ))
+            }
+            if let syncUserID {
+                try recordPodcastDeletionTombstones(
+                    key: key, userID: syncUserID, queue: queue, favorites: favorites
+                )
             }
 
-            if let subscription = try fetchSubscriptionRecord(feedKey: key) {
-                modelContext.delete(subscription)
+            for row in episodes { modelContext.delete(row) }
+            for row in states { modelContext.delete(row) }
+            for row in aliases { modelContext.delete(row) }
+            for row in queue { modelContext.delete(row) }
+            for row in favorites { modelContext.delete(row) }
+            for row in history { modelContext.delete(row) }
+            for row in jobs { modelContext.delete(row) }
+            for row in assets { modelContext.delete(row) }
+            if !queue.isEmpty {
+                let remaining = try modelContext.fetch(FetchDescriptor<QueueEntryRecord>(
+                    predicate: #Predicate { $0.feedKey != key },
+                    sortBy: [SortDescriptor(\.sortIndex), SortDescriptor(\.compositeKey)]
+                ))
+                for (index, row) in remaining.enumerated() { row.sortIndex = index }
             }
-            if let feed = try fetchFeed(feedKey: key) {
-                modelContext.delete(feed)
-            }
+            if let subscription = try fetchSubscriptionRecord(feedKey: key) { modelContext.delete(subscription) }
+            if let feed = try fetchFeed(feedKey: key) { modelContext.delete(feed) }
 
+            try Task.checkCancellation()
             try modelContext.save()
-            return DeletePodcastResult(
-                feedKey: feedKey,
-                removedEpisodes: removedEpisodes,
-                removedStates: removedStates,
-                removedAliases: removedAliases
-            )
+            return (DeletePodcastResult(
+                feedKey: feedKey, removedEpisodes: episodes.count, removedStates: states.count,
+                removedAliases: aliases.count
+            ), files)
         } catch {
             modelContext.rollback()
-            return DeletePodcastResult(
-                feedKey: feedKey,
-                removedEpisodes: 0,
-                removedStates: 0,
-                removedAliases: 0,
+            return (DeletePodcastResult(
+                feedKey: feedKey, removedEpisodes: 0, removedStates: 0, removedAliases: 0,
                 incompleteMessage: String(describing: error)
-            )
+            ), [])
+        }
+    }
+
+    private func recordPodcastDeletionTombstones(
+        key: String, userID: String, queue: [QueueEntryRecord], favorites: [FavoriteRecord]
+    ) throws {
+        let podcast = try modelContext.fetch(FetchDescriptor<CloudPodcastMapRecord>(
+            predicate: #Predicate { $0.feedKey == key }
+        )).first
+        if let cloudID = podcast?.cloudPodcastID {
+            try insertTombstoneIfNeeded(kind: .subscription, cloudID: cloudID, userID: userID)
+        }
+        for row in queue {
+            if let cloudID = try fetchCloudEpisodeMap(compositeKey: row.compositeKey)?.cloudEpisodeID {
+                try insertTombstoneIfNeeded(kind: .queue, cloudID: cloudID, userID: userID)
+            }
+        }
+        for row in favorites {
+            if let cloudID = try fetchCloudEpisodeMap(compositeKey: row.compositeKey)?.cloudEpisodeID {
+                try insertTombstoneIfNeeded(kind: .favorite, cloudID: cloudID, userID: userID)
+            }
         }
     }
 
@@ -555,7 +603,9 @@ public actor SubscriptionStore: SubscriptionRepository {
     // MARK: - Episode upsert + identity upgrade
 
     @discardableResult
-    private func upsertEpisodes(feedKey: String, episodes: [ParsedEpisode]) throws -> [EpisodeSnapshot] {
+    private func upsertEpisodes(
+        feedKey: String, episodes: [ParsedEpisode]
+    ) throws -> (inserted: [EpisodeSnapshot], hasDeferredIdentityUpgrades: Bool) {
         let existingDescriptor = FetchDescriptor<EpisodeRecord>(
             predicate: #Predicate { $0.feedKey == feedKey }
         )
@@ -576,17 +626,24 @@ public actor SubscriptionStore: SubscriptionRepository {
         }
 
         var inserted: [EpisodeSnapshot] = []
+        var hasDeferredIdentityUpgrades = false
         for episode in episodes {
             if let upgrade = EpisodeIdentityUpgrade.uniqueUpgradeCandidate(
                 incoming: episode,
                 existing: existingViews.map(\.1)
             ),
                let pair = existingViews.first(where: { $0.1.episodeKey == upgrade.episodeKey }) {
-                try migrateEpisodeIdentity(
-                    record: pair.0,
-                    feedKey: feedKey,
-                    to: episode
-                )
+                let record = pair.0
+                let newComposite = "\(feedKey)|\(episode.episodeKey.rawValue)"
+                if let existing = try fetchEpisode(compositeKey: newComposite) {
+                    applyEpisodeFields(existing, from: episode)
+                } else if try fetchDownloadJob(compositeKey: record.compositeKey) != nil {
+                    // A download job may still own a transfer or resume data under the old key.
+                    applyEpisodeFields(record, from: episode)
+                    hasDeferredIdentityUpgrades = true
+                } else {
+                    try migrateEpisodeIdentity(record: record, feedKey: feedKey, to: episode)
+                }
                 continue
             }
 
@@ -611,7 +668,7 @@ public actor SubscriptionStore: SubscriptionRepository {
                 inserted.append(makeEpisodeSnapshot(from: record))
             }
         }
-        return inserted
+        return (inserted, hasDeferredIdentityUpgrades)
     }
 
     private func migrateEpisodeIdentity(
@@ -621,20 +678,11 @@ public actor SubscriptionStore: SubscriptionRepository {
     ) throws {
         let oldComposite = record.compositeKey
         let newComposite = "\(feedKey)|\(episode.episodeKey.rawValue)"
-        if oldComposite == newComposite {
-            applyEpisodeFields(record, from: episode)
-            return
-        }
-        if try fetchEpisode(compositeKey: newComposite) != nil {
-            // Conflict: keep both; just update fields on old row.
-            applyEpisodeFields(record, from: episode)
-            return
-        }
-
         record.compositeKey = newComposite
         record.episodeKey = episode.episodeKey.rawValue
         record.identitySourceRaw = episode.episodeKey.source.rawValue
         applyEpisodeFields(record, from: episode)
+        record.contentUpdatedAt = Date()
         try retargetEpisodeReferences(from: oldComposite, feedKey: feedKey, to: episode)
 
         var stateDescriptor = FetchDescriptor<EpisodeStateRecord>(
@@ -699,16 +747,6 @@ public actor SubscriptionStore: SubscriptionRepository {
         }
         if let row = try fetchDownloadAsset(compositeKey: oldComposite) {
             if try fetchDownloadAsset(compositeKey: newComposite) != nil {
-                modelContext.delete(row)
-            } else {
-                row.compositeKey = newComposite
-                row.episodeKey = newEpisodeKey
-                if !episode.title.isEmpty { row.title = episode.title }
-                if let enclosure = episode.enclosureURL { row.enclosureURL = enclosure }
-            }
-        }
-        if let row = try fetchDownloadJob(compositeKey: oldComposite) {
-            if try fetchDownloadJob(compositeKey: newComposite) != nil {
                 modelContext.delete(row)
             } else {
                 row.compositeKey = newComposite
@@ -784,7 +822,6 @@ public actor SubscriptionStore: SubscriptionRepository {
             || record.durationMs != episode.durationMs
             || record.summary != episode.summary
             || record.author != episode.author
-            || record.identitySourceRaw != episode.episodeKey.source.rawValue
         record.title = episode.title
         record.guid = episode.guid
         record.link = episode.link
@@ -793,7 +830,6 @@ public actor SubscriptionStore: SubscriptionRepository {
         record.durationMs = episode.durationMs
         record.summary = episode.summary
         record.author = episode.author
-        record.identitySourceRaw = episode.episodeKey.source.rawValue
         if changed {
             record.contentUpdatedAt = Date()
         }

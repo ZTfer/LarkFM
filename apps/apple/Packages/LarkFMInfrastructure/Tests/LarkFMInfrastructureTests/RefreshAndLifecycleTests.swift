@@ -101,18 +101,58 @@ private func fixtureData(_ relative: String) throws -> Data {
     #expect(again.status == .active)
 }
 
-@Test func deletePodcastRemovesCatalogAndState() async throws {
+@Test @MainActor func deletePodcastCommitsLibraryAndTombstonesTogether() async throws {
     let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
     let repo = store.makeSubscriptionRepository()
     let data = try fixtureData("packages/contracts/feeds/native-v1/fixtures/feed-basic-rss20/input.xml")
-    let parsed = try RSSFeedParser.parse(data: data)
     let feedURL = URL(string: "https://example.com/delete-me.xml")!
-    let subscribed = try await repo.confirmSubscribe(feedURL: feedURL, parsed: parsed)
-    let result = try await repo.deletePodcast(feedKey: subscribed.feedKey)
-    #expect(result.isComplete)
-    #expect(result.removedEpisodes == 2)
-    #expect(try await repo.fetchSubscription(feedKey: subscribed.feedKey) == nil)
-    #expect(try await repo.listEpisodes(feedKey: subscribed.feedKey, limit: 10, offset: 0).isEmpty)
+    let subscribed = try await repo.confirmSubscribe(feedURL: feedURL, parsed: RSSFeedParser.parse(data: data))
+    let feedKey = subscribed.feedKey
+    let episode = try #require(await repo.listEpisodes(feedKey: feedKey, limit: 1, offset: 0).first)
+    let episodeKey = episode.episodeKey
+    let queue = store.makeQueueRepository()
+    let favorites = store.makeFavoriteRepository()
+    let history = store.makeListeningHistoryRepository()
+    let states = store.makeEpisodeStateRepository()
+    let downloads = store.makeDownloadRepository()
+    let sync = store.makeSyncStore()
+    _ = try await queue.addToEnd(QueueEntrySnapshot(feedKey: feedKey, episodeKey: episodeKey, title: episode.title, sortIndex: 0))
+    try await favorites.addFavorite(FavoriteSnapshot(feedKey: feedKey, episodeKey: episodeKey, title: episode.title))
+    try await history.upsertHistory(ListeningHistorySnapshot(feedKey: feedKey, episodeKey: episodeKey, title: episode.title))
+    try await states.upsertProgress(EpisodeStateSnapshot(feedKey: feedKey, episodeKey: episodeKey, positionMs: 42))
+    try await downloads.upsertAsset(DownloadAssetSnapshot(
+        feedKey: feedKey, episodeKey: episodeKey, title: episode.title,
+        enclosureURL: "https://example.test/one.mp3", relativePath: "one.audio", isValid: true
+    ))
+    try await sync.upsertPodcastMap(CloudPodcastMap(feedKey: feedKey, cloudPodcastID: "podcast-id", feedURL: feedURL.absoluteString))
+    try await sync.upsertEpisodeMap(CloudEpisodeMap(
+        feedKey: feedKey, episodeKey: episodeKey, cloudEpisodeID: "episode-id", cloudPodcastID: "podcast-id"
+    ))
+
+    let cancelled = Task { await repo.deletePodcast(feedKey: feedKey, syncUserID: "user") }
+    cancelled.cancel()
+    #expect(!(await cancelled.value.result.isComplete))
+    #expect(try await repo.fetchSubscription(feedKey: feedKey) != nil)
+    #expect(try await queue.listQueue().count == 1)
+    #expect(try await favorites.listFavorites().count == 1)
+    #expect(try await history.listHistory(limit: 5).count == 1)
+    #expect(try await downloads.listAssets().count == 1)
+    #expect(try await sync.pendingTombstones(kind: .subscription, userID: "user").isEmpty)
+
+    let deletion = await repo.deletePodcast(feedKey: feedKey, syncUserID: "user")
+    #expect(deletion.result.isComplete)
+    #expect(deletion.result.removedEpisodes == 2)
+    #expect(deletion.result.removedStates == 1)
+    #expect(deletion.files == ["one.audio"])
+    #expect(try await repo.fetchSubscription(feedKey: feedKey) == nil)
+    #expect(try await repo.listEpisodes(feedKey: feedKey, limit: 10, offset: 0).isEmpty)
+    #expect(try await queue.listQueue().isEmpty)
+    #expect(try await favorites.listFavorites().isEmpty)
+    #expect(try await history.listHistory(limit: 5).isEmpty)
+    #expect(try await downloads.listAssets().isEmpty)
+    #expect(try await sync.pendingTombstones(kind: .subscription, userID: "user") == ["podcast-id"])
+    #expect(try await sync.pendingTombstones(kind: .queue, userID: "user") == ["episode-id"])
+    #expect(try await sync.pendingTombstones(kind: .favorite, userID: "user") == ["episode-id"])
 }
 
 @Test func refreshDoesNotReviveCancelled() async throws {

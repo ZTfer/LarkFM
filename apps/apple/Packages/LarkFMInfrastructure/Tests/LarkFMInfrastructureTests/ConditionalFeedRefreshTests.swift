@@ -55,6 +55,65 @@ struct ConditionalFeedRefreshTests {
         #expect(await fetcher.requests(for: url).map(\.validators) == [nil, original, original])
     }
 
+    @Test func guidUpgradeWaitsForDownloadAndRetriesWithTheFeedBody() async throws {
+        let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+        let repository = store.makeSubscriptionRepository()
+        let downloadStore = store.makeDownloadRepository()
+        let transport = SwitchableDownloadTransport(mode: .hangCarryingResume(Data([1, 2, 3])))
+        let files = try DownloadFileStore.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: files.rootURL) }
+        let downloads = DownloadCoordinator(store: downloadStore, files: files, transport: transport)
+        func feedWithGUID(_ guid: String?) -> Data {
+            let tag = guid.map { "<guid>\($0)</guid>" } ?? ""
+            return Data("""
+                <rss version="2.0"><channel><title>Test feed</title><item><title>One</title>
+                <link>https://example.test/one</link>
+                <enclosure url="https://example.test/one.mp3" type="audio/mpeg" length="3"/>
+                \(tag)</item></channel></rss>
+                """.utf8)
+        }
+        let subscription = try await repository.confirmSubscribe(
+            feedURL: url, parsed: RSSFeedParser.parse(data: feedWithGUID(nil))
+        )
+        let key = subscription.feedKey
+        let before = try #require(await repository.listEpisodes(feedKey: key, limit: 1, offset: 0).first)
+        #expect(await downloads.enqueue(
+            feedKey: key, episodeKey: before.episodeKey, title: before.title,
+            enclosureURL: try #require(before.enclosureURL)
+        ))
+        await transport.waitUntilStarted()
+
+        let fetcher = ConditionalFeedStub()
+        let refresh = FeedRefreshCoordinator(fetcher: fetcher, repository: repository, interval: .off)
+        let updated = FeedFetchResponse.body(feedWithGUID("publisher-guid"), finalURL: url, validators: .init(etag: "v2"))
+        await fetcher.enqueue(updated, for: url)
+        #expect(await refresh.refresh(feedKey: key).value.phase == .succeeded)
+        #expect(try await repository.listEpisodes(feedKey: key, limit: 5, offset: 0).map(\.episodeKey) == [before.episodeKey])
+
+        downloads.pause(feedKey: key, episodeKey: before.episodeKey)
+        try await waitUntilThrowing(timeout: 2) {
+            (try? await downloadStore.fetchJob(feedKey: key, episodeKey: before.episodeKey)?.status) == .paused
+        }
+        #expect(try await downloadStore.listJobs().map(\.status) == [.paused])
+        #expect(try await downloadStore.fetchResumeData(feedKey: key, episodeKey: before.episodeKey) == Data([1, 2, 3]))
+
+        transport.setMode(.script(.resumeThenSucceed(Data([4, 5, 6]))))
+        await downloads.resume(feedKey: key, episodeKey: before.episodeKey)
+        try await waitUntilThrowing(timeout: 2) {
+            (try? await downloadStore.listJobs().isEmpty) == true
+        }
+        let oldPath = try #require(await downloadStore.fetchAsset(feedKey: key, episodeKey: before.episodeKey)?.relativePath)
+        await fetcher.enqueue(updated, for: url)
+        #expect(await refresh.refresh(feedKey: key).value.phase == .succeeded)
+        #expect(await fetcher.requests(for: url).map(\.validators) == [nil, nil])
+        let episodes = try await repository.listEpisodes(feedKey: key, limit: 5, offset: 0)
+        #expect(episodes.count == 1)
+        let after = try #require(episodes.first)
+        #expect(after.episodeKey.source == .guid)
+        #expect(try await downloadStore.fetchAsset(feedKey: key, episodeKey: after.episodeKey)?.relativePath == oldPath)
+        #expect(files.fileExists(relativePath: oldPath))
+    }
+
     @Test func mismatchedSourceAndUnsolicitedNotModifiedRecoverWithoutValidators() async throws {
         let repository = try memoryRepository()
         let subscribed = try await seed(repository, url: url)

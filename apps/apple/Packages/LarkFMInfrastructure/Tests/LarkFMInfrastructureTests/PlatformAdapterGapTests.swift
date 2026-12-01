@@ -59,8 +59,7 @@ func silentWAV(sampleCount: Int = 1_600) -> Data {
 }
 
 private final class CancelProbeProtocol: URLProtocol, @unchecked Sendable {
-    static let lock = NSLock()
-    static var stopped = false
+    static let stopped = OSAllocatedUnfairLock(initialState: false)
 
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.scheme == "larkfm-cancel"
@@ -71,17 +70,13 @@ private final class CancelProbeProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {}
 
     override func stopLoading() {
-        Self.lock.lock()
-        Self.stopped = true
-        Self.lock.unlock()
+        Self.stopped.withLock { $0 = true }
         client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
     }
 }
 
 @Test func urlSessionDownloadTransportCancelStopsTheTask() async throws {
-    CancelProbeProtocol.lock.lock()
-    CancelProbeProtocol.stopped = false
-    CancelProbeProtocol.lock.unlock()
+    CancelProbeProtocol.stopped.withLock { $0 = false }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [CancelProbeProtocol.self]
     let transport = URLSessionDownloadTransport(configuration: configuration)
@@ -104,10 +99,47 @@ private final class CancelProbeProtocol: URLProtocol, @unchecked Sendable {
         return
     }
     #expect(error is CancellationError || (error as? DownloadTransportError) == .cancelled)
-    CancelProbeProtocol.lock.lock()
-    let stopped = CancelProbeProtocol.stopped
-    CancelProbeProtocol.lock.unlock()
+    let stopped = CancelProbeProtocol.stopped.withLock { $0 }
     #expect(stopped)
+}
+
+private final class MissingDownloadProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "missing-download.example.test"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("Not found".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+@Test func urlSessionDownloadRejectsHTTPErrorBody() async throws {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [MissingDownloadProtocol.self]
+    let transport = URLSessionDownloadTransport(configuration: configuration)
+    let destination = FileManager.default.temporaryDirectory
+        .appendingPathComponent("larkfm-http-error-\(UUID().uuidString).partial")
+    defer { try? FileManager.default.removeItem(at: destination) }
+
+    await #expect(throws: DownloadTransportError.network("HTTP 404")) {
+        try await transport.download(
+            from: URL(string: "https://missing-download.example.test/audio.mp3")!,
+            destination: destination,
+            resumeData: nil
+        ) { _ in }
+    }
+    #expect(!FileManager.default.fileExists(atPath: destination.path))
 }
 
 @Test func urlSessionDownloadTransportCopiesFileAndRejectsBadResumeData() async throws {

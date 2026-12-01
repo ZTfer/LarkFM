@@ -3,6 +3,7 @@ package sync
 import (
 	"fmt"
 	"log"
+	"sort"
 	"strconv"
 	"time"
 
@@ -16,7 +17,7 @@ type MergeHook interface {
 	MergeSubscriptions(rows []map[string]any, userID string) error
 	MergePlaybackHistory(rows []map[string]any) error
 	MergeFavorites(rows []map[string]any, userID string) error
-	MergeQueueItems(rows []map[string]any) error
+	MergeQueueItems(rows []map[string]any, userID string) error
 }
 
 // LibraryMerge applies pulled remote rows into local library + cloud maps.
@@ -57,6 +58,7 @@ func (m *LibraryMerge) MergePodcasts(rows []map[string]any) error {
 		if err := m.Store.UpsertPodcastMap(core.CloudPodcastMap{
 			FeedKey:        feedKey,
 			CloudPodcastID: cloudID,
+			ItunesID:       asString(row["itunes_id"]),
 			FeedURL:        feedURL,
 		}); err != nil {
 			failures++
@@ -143,7 +145,10 @@ func (m *LibraryMerge) MergeSubscriptions(rows []map[string]any, userID string) 
 	if m == nil || m.Lib == nil || m.Store == nil {
 		return nil
 	}
-	pending := pendingSet(m.Store, core.TombstoneSubscription, userID)
+	pending, err := pendingSet(m.Store, core.TombstoneSubscription, userID)
+	if err != nil {
+		return err
+	}
 	pulled := map[string]struct{}{}
 	for _, row := range rows {
 		podcastID := asString(row["podcast_id"])
@@ -233,7 +238,14 @@ func (m *LibraryMerge) MergeFavorites(rows []map[string]any, userID string) erro
 	if m == nil || m.Lib == nil || m.Store == nil {
 		return nil
 	}
-	pending := pendingSet(m.Store, core.TombstoneFavorite, userID)
+	pending, err := pendingSet(m.Store, core.TombstoneFavorite, userID)
+	if err != nil {
+		return err
+	}
+	known, err := m.knownEpisodeIDs(userID, core.SyncMetaPushedFavs)
+	if err != nil {
+		return err
+	}
 	cloudEpisodeIDs := map[string]struct{}{}
 	for _, row := range rows {
 		epCloud := asString(row["episode_id"])
@@ -252,14 +264,17 @@ func (m *LibraryMerge) MergeFavorites(rows []map[string]any, userID string) erro
 		if title == "" {
 			title = epCloud
 		}
-		_ = m.Lib.AddFavorite(core.FavoriteSnapshot{
+		if err := m.Lib.AddFavorite(core.FavoriteSnapshot{
 			FeedKey:     em.FeedKey,
 			EpisodeKey:  em.EpisodeKey,
 			Title:       title,
 			FavoritedAt: time.Now().UTC(),
-		})
+		}); err != nil {
+			return err
+		}
 	}
-	// Mirror-delete: mapped local favorites absent from the full cloud list.
+	// A catalog episode map does not establish remote favorite membership.
+	// Only remove absent items that this account previously pulled or pushed.
 	favs, err := m.Lib.ListFavorites()
 	if err != nil {
 		return err
@@ -269,58 +284,112 @@ func (m *LibraryMerge) MergeFavorites(rows []map[string]any, userID string) erro
 		if err != nil || em == nil || em.CloudEpisodeID == "" {
 			continue
 		}
+		if _, synced := known[em.CloudEpisodeID]; !synced {
+			continue
+		}
 		if _, keep := cloudEpisodeIDs[em.CloudEpisodeID]; keep {
 			continue
 		}
 		if _, skip := pending[em.CloudEpisodeID]; skip {
 			continue
 		}
-		_ = m.Lib.RemoveFavorite(f.FeedKey, f.EpisodeKey)
+		if err := m.Lib.RemoveFavorite(f.FeedKey, f.EpisodeKey); err != nil {
+			return err
+		}
 	}
-	return nil
+	return m.savePulledEpisodeIDs(userID, core.SyncMetaPushedFavs, cloudEpisodeIDs)
 }
 
-func (m *LibraryMerge) MergeQueueItems(rows []map[string]any) error {
+func (m *LibraryMerge) MergeQueueItems(rows []map[string]any, userID string) error {
 	if m == nil || m.Lib == nil || m.Store == nil {
 		return nil
 	}
-	// Sort by position if present.
-	type scored struct {
-		pos  int
-		item core.QueueEntrySnapshot
+	pending, err := pendingSet(m.Store, core.TombstoneQueue, userID)
+	if err != nil {
+		return err
 	}
-	var scoredItems []scored
+	known, err := m.knownEpisodeIDs(userID, core.SyncMetaPushedQueue)
+	if err != nil {
+		return err
+	}
+	cloudEpisodeIDs := map[string]struct{}{}
+	var pulled []core.QueueEntrySnapshot
 	for _, row := range rows {
-		epCloud := asString(row["episode_id"])
-		if epCloud == "" {
+		episodeID := asString(row["episode_id"])
+		if episodeID == "" {
 			continue
 		}
-		em, err := m.Store.FetchEpisodeMapByCloudID(epCloud)
-		if err != nil || em == nil {
+		cloudEpisodeIDs[episodeID] = struct{}{}
+		if _, skip := pending[episodeID]; skip {
 			continue
 		}
-		scoredItems = append(scoredItems, scored{
-			pos: asInt(row["position"]),
-			item: core.QueueEntrySnapshot{
-				FeedKey:    em.FeedKey,
-				EpisodeKey: em.EpisodeKey,
-				Title:      asString(row["episode_guid"]),
-				SortIndex:  asInt(row["position"]),
-			},
+		mapping, err := m.Store.FetchEpisodeMapByCloudID(episodeID)
+		if err != nil {
+			return err
+		}
+		if mapping == nil {
+			continue
+		}
+		pulled = append(pulled, core.QueueEntrySnapshot{
+			FeedKey: mapping.FeedKey, EpisodeKey: mapping.EpisodeKey,
+			Title: asString(row["episode_guid"]), SortIndex: asInt(row["position"]),
 		})
 	}
-	for i := 0; i < len(scoredItems); i++ {
-		for j := i + 1; j < len(scoredItems); j++ {
-			if scoredItems[j].pos < scoredItems[i].pos {
-				scoredItems[i], scoredItems[j] = scoredItems[j], scoredItems[i]
+	sort.SliceStable(pulled, func(i, j int) bool { return pulled[i].SortIndex < pulled[j].SortIndex })
+
+	local, err := m.Lib.ListQueue()
+	if err != nil {
+		return err
+	}
+	items := make([]core.QueueEntrySnapshot, 0, len(local)+len(pulled))
+	seen := make(map[string]struct{}, len(local)+len(pulled))
+	for _, item := range local {
+		mapping, err := m.Store.FetchEpisodeMapByComposite(item.CompositeKey())
+		if err != nil {
+			return err
+		}
+		if mapping != nil {
+			_, synced := known[mapping.CloudEpisodeID]
+			_, stillInCloud := cloudEpisodeIDs[mapping.CloudEpisodeID]
+			if synced && !stillInCloud {
+				continue
 			}
 		}
+		items = append(items, item)
+		seen[item.CompositeKey()] = struct{}{}
 	}
-	items := make([]core.QueueEntrySnapshot, 0, len(scoredItems))
-	for _, s := range scoredItems {
-		items = append(items, s.item)
+	for _, item := range pulled {
+		if _, exists := seen[item.CompositeKey()]; exists {
+			continue
+		}
+		items = append(items, item)
+		seen[item.CompositeKey()] = struct{}{}
 	}
-	return m.Lib.ReplaceQueue(items)
+	if err := m.Lib.ReplaceQueue(items); err != nil {
+		return err
+	}
+	return m.savePulledEpisodeIDs(userID, core.SyncMetaPushedQueue, cloudEpisodeIDs)
+}
+
+func (m *LibraryMerge) knownEpisodeIDs(userID, key string) (map[string]struct{}, error) {
+	raw, _, err := m.Store.GetMeta(userID, key)
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]struct{}{}
+	for _, id := range splitCSV(raw) {
+		known[id] = struct{}{}
+	}
+	return known, nil
+}
+
+func (m *LibraryMerge) savePulledEpisodeIDs(userID, key string, pulled map[string]struct{}) error {
+	ids := make([]string, 0, len(pulled))
+	for id := range pulled {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return m.Store.SetMeta(userID, key, joinCSV(ids))
 }
 
 func firstRSSURL(row map[string]any) string {
@@ -408,19 +477,16 @@ func parseAnyTime(v any) *time.Time {
 	return nil
 }
 
-func pendingSet(store core.SyncStore, kind, userID string) map[string]struct{} {
-	out := map[string]struct{}{}
-	if store == nil || userID == "" {
-		return out
-	}
+func pendingSet(store core.SyncStore, kind, userID string) (map[string]struct{}, error) {
 	ids, err := store.PendingTombstones(kind, userID)
 	if err != nil {
-		return out
+		return nil, err
 	}
+	out := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		out[id] = struct{}{}
 	}
-	return out
+	return out, nil
 }
 
 func splitCSV(raw string) []string {

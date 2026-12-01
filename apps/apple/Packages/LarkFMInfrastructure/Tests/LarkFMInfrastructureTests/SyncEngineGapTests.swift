@@ -72,8 +72,7 @@ struct SyncEngineGapTests {
             periodicInterval: 0.05
         )
         scheduler.startPeriodic()
-        try await Task.sleep(nanoseconds: 180_000_000)
-        scheduler.stopPeriodic()
-        #expect(scheduler.syncInvocationCount >= 2)
+        defer { scheduler.stopPeriodic() }
+        try await waitUntilThrowing(timeout: 2) { scheduler.syncInvocationCount >= 2 }
     }
 }

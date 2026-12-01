@@ -9,6 +9,8 @@ const (
 	TombstoneQueue        = "queue"
 	SyncMetaLastSync      = "last_sync_timestamp"
 	SyncMetaPushedSubs    = "pushed_subscription_ids"
+	SyncMetaPushedFavs    = "pushed_favorite_episode_ids"
+	SyncMetaPushedQueue   = "pushed_queue_episode_ids"
 	SettingLastUserID     = "last_sync_user_id"
 )
 
@@ -40,10 +42,11 @@ func (r SyncResult) CursorAdvanced() bool {
 
 // CloudPodcastMap links a local feed to a cloud podcast id.
 type CloudPodcastMap struct {
-	FeedKey         FeedKey
-	CloudPodcastID  string
-	FeedURL         string
-	UpdatedAt       time.Time
+	FeedKey        FeedKey
+	CloudPodcastID string
+	ItunesID       string
+	FeedURL        string
+	UpdatedAt      time.Time
 }
 
 // CloudEpisodeMap links a local episode to a cloud episode id.
@@ -103,7 +106,7 @@ type SyncLibrary interface {
 
 // SyntheticItunesID derives a stable PostgREST conflict key for RSS-only feeds.
 func SyntheticItunesID(feedKey FeedKey) string {
-	return "lfm:" + feedKey.Raw
+	return "fk:" + feedKey.Raw
 }
 
 // SyncStore persists cloud maps, tombstones and sync cursor.
