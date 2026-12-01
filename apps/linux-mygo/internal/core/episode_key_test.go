@@ -31,3 +31,13 @@ func TestResolveEpisodeKeyPriority(t *testing.T) {
 		t.Fatal("expected nil")
 	}
 }
+
+func TestEpisodeLinkNormalizesEquivalentSpellings(t *testing.T) {
+	a := "https://EXAMPLE.test:443/%65pisode%2f1?q=%7e"
+	b := "https://example.test/episode%2F1?q=~"
+	left := ResolveEpisodeKey(nil, &a, nil, nil, nil)
+	right := ResolveEpisodeKey(nil, &b, nil, nil, nil)
+	if left == nil || right == nil || *left != *right {
+		t.Fatalf("equivalent links produced different keys: %v and %v", left, right)
+	}
+}

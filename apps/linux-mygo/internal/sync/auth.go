@@ -280,11 +280,17 @@ func (a *HTTPAuth) applyTokenResponse(data []byte, fallbackEmail string) (*Sessi
 	if sess.RefreshToken == "" && a.sess != nil {
 		sess.RefreshToken = a.sess.RefreshToken
 	}
-	a.sess = sess
-	a.mu.Unlock()
-	if a.store != nil {
-		_ = a.store.Save(*sess)
+	defer a.mu.Unlock()
+	if sess.AccessToken == "" {
+		// GoTrue returns a user without a session when email confirmation is required.
+		return nil, fmt.Errorf("confirm your email before signing in")
 	}
+	if a.store != nil {
+		if err := a.store.Save(*sess); err != nil {
+			return nil, fmt.Errorf("save session: %w", err)
+		}
+	}
+	a.sess = sess
 	cp := *sess
 	return &cp, nil
 }

@@ -3,6 +3,7 @@ package persistence
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
@@ -52,7 +53,11 @@ ON CONFLICT(feed_key) DO UPDATE SET
 	if err != nil {
 		return core.SubscriptionSnapshot{}, err
 	}
-	if err := upsertEpisodesTx(tx, key, parsed.Episodes); err != nil {
+	episodes, err := retainExistingLinkKeys(tx, key, parsed.Episodes)
+	if err != nil {
+		return core.SubscriptionSnapshot{}, err
+	}
+	if err := upsertEpisodesTx(tx, key, episodes, now); err != nil {
 		return core.SubscriptionSnapshot{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -101,6 +106,10 @@ WHERE feed_key = ?
 		return core.RefreshApplyResult{}, err
 	}
 
+	episodes, err := retainExistingLinkKeys(tx, feedKey, parsed.Episodes)
+	if err != nil {
+		return core.RefreshApplyResult{}, err
+	}
 	existing := map[string]struct{}{}
 	rows, err := tx.Query(`SELECT episode_key FROM episodes WHERE feed_key = ?`, feedKey.Raw)
 	if err != nil {
@@ -120,7 +129,7 @@ WHERE feed_key = ?
 	}
 
 	var newly []core.EpisodeSnapshot
-	for _, ep := range parsed.Episodes {
+	for _, ep := range episodes {
 		if _, ok := existing[ep.EpisodeKey.Raw]; !ok {
 			newly = append(newly, core.EpisodeSnapshot{
 				FeedKey:      feedKey,
@@ -135,7 +144,7 @@ WHERE feed_key = ?
 			})
 		}
 	}
-	if err := upsertEpisodesTx(tx, feedKey, parsed.Episodes); err != nil {
+	if err := upsertEpisodesTx(tx, feedKey, episodes, now); err != nil {
 		return core.RefreshApplyResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -276,10 +285,10 @@ func (r *subscriptionRepository) ListEpisodes(feedKey core.FeedKey, limit, offse
 		limit = 50
 	}
 	rows, err := r.db.Query(`
-SELECT episode_key, identity_source, title, guid, link, pub_date, duration_ms, enclosure_url, summary
+SELECT episode_key, identity_source, title, guid, link, pub_date, duration_ms, enclosure_url, summary, content_updated_at
 FROM episodes
 WHERE feed_key = ?
-ORDER BY pub_date DESC, title ASC
+ORDER BY pub_date DESC, title ASC, episode_key ASC
 LIMIT ? OFFSET ?
 `, feedKey.Raw, limit, offset)
 	if err != nil {
@@ -290,11 +299,11 @@ LIMIT ? OFFSET ?
 	var out []core.EpisodeSnapshot
 	for rows.Next() {
 		var (
-			ek, source, title           string
-			guid, link, pubDate, enc, summary sql.NullString
-			duration                          sql.NullInt64
+			ek, source, title                          string
+			guid, link, pubDate, enc, summary, updated sql.NullString
+			duration                                   sql.NullInt64
 		)
-		if err := rows.Scan(&ek, &source, &title, &guid, &link, &pubDate, &duration, &enc, &summary); err != nil {
+		if err := rows.Scan(&ek, &source, &title, &guid, &link, &pubDate, &duration, &enc, &summary, &updated); err != nil {
 			return nil, err
 		}
 		var dur *int
@@ -303,15 +312,16 @@ LIMIT ? OFFSET ?
 			dur = &v
 		}
 		out = append(out, core.EpisodeSnapshot{
-			FeedKey:      feedKey,
-			EpisodeKey:   core.EpisodeKey{Raw: ek, Source: core.EpisodeIdentitySource(source)},
-			Title:        title,
-			GUID:         nullStringPtr(guid),
-			Link:         nullStringPtr(link),
-			PubDate:      nullTimePtr(pubDate),
-			DurationMs:   dur,
-			EnclosureURL: nullStringPtr(enc),
-			Summary:      nullStringPtr(summary),
+			FeedKey:          feedKey,
+			EpisodeKey:       core.EpisodeKey{Raw: ek, Source: core.EpisodeIdentitySource(source)},
+			Title:            title,
+			GUID:             nullStringPtr(guid),
+			Link:             nullStringPtr(link),
+			PubDate:          nullTimePtr(pubDate),
+			DurationMs:       dur,
+			EnclosureURL:     nullStringPtr(enc),
+			Summary:          nullStringPtr(summary),
+			ContentUpdatedAt: nullTimePtr(updated),
 		})
 	}
 	return out, rows.Err()
@@ -350,11 +360,48 @@ ON CONFLICT(feed_key) DO UPDATE SET
 	summary = excluded.summary,
 	artwork_url = excluded.artwork_url,
 	updated_at = excluded.updated_at
+WHERE feeds.canonical_url IS NOT excluded.canonical_url OR feeds.title IS NOT excluded.title
+	OR feeds.author IS NOT excluded.author OR feeds.summary IS NOT excluded.summary
+	OR feeds.artwork_url IS NOT excluded.artwork_url
 `, key.Raw, canonicalURL, parsed.Title, nullString(parsed.Author), nullString(strPtr(parsed.Summary)), nullString(parsed.ArtworkURL), now.Format(time.RFC3339Nano))
 	return err
 }
 
-func upsertEpisodesTx(tx *sql.Tx, feedKey core.FeedKey, episodes []core.ParsedEpisode) error {
+func retainExistingLinkKeys(tx *sql.Tx, feedKey core.FeedKey, episodes []core.ParsedEpisode) ([]core.ParsedEpisode, error) {
+	if !slices.ContainsFunc(episodes, func(ep core.ParsedEpisode) bool { return ep.EpisodeKey.Source == core.IdentityLink }) {
+		return episodes, nil
+	}
+	rows, err := tx.Query(`
+		SELECT episode_key, link FROM episodes WHERE feed_key = ? AND identity_source = 'link'
+	`, feedKey.Raw)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	keys := make(map[string][]string)
+	for rows.Next() {
+		var old string
+		var link sql.NullString
+		if err := rows.Scan(&old, &link); err != nil {
+			return nil, err
+		}
+		if canonical := core.ResolveEpisodeKey(nil, nullStringPtr(link), nil, nil, nil); canonical != nil {
+			keys[canonical.Raw] = append(keys[canonical.Raw], old)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	resolved := slices.Clone(episodes)
+	for i, ep := range resolved {
+		if aliases := keys[ep.EpisodeKey.Raw]; ep.EpisodeKey.Source == core.IdentityLink && len(aliases) == 1 {
+			resolved[i].EpisodeKey.Raw = aliases[0]
+		}
+	}
+	return resolved, nil
+}
+
+func upsertEpisodesTx(tx *sql.Tx, feedKey core.FeedKey, episodes []core.ParsedEpisode, now time.Time) error {
 	for _, ep := range episodes {
 		composite := feedKey.Raw + "|" + ep.EpisodeKey.Raw
 		var pub any
@@ -368,8 +415,8 @@ func upsertEpisodesTx(tx *sql.Tx, feedKey core.FeedKey, episodes []core.ParsedEp
 		_, err := tx.Exec(`
 INSERT INTO episodes(
 	composite_key, feed_key, episode_key, identity_source, title,
-	guid, link, enclosure_url, pub_date, duration_ms, summary, author
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	guid, link, enclosure_url, pub_date, duration_ms, summary, author, content_updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(composite_key) DO UPDATE SET
 	identity_source = excluded.identity_source,
 	title = excluded.title,
@@ -379,10 +426,16 @@ ON CONFLICT(composite_key) DO UPDATE SET
 	pub_date = excluded.pub_date,
 	duration_ms = excluded.duration_ms,
 	summary = excluded.summary,
-	author = excluded.author
+	author = excluded.author,
+	content_updated_at = excluded.content_updated_at
+WHERE episodes.identity_source IS NOT excluded.identity_source OR episodes.title IS NOT excluded.title
+	OR episodes.guid IS NOT excluded.guid OR episodes.link IS NOT excluded.link
+	OR episodes.enclosure_url IS NOT excluded.enclosure_url OR episodes.pub_date IS NOT excluded.pub_date
+	OR episodes.duration_ms IS NOT excluded.duration_ms OR episodes.summary IS NOT excluded.summary
+	OR episodes.author IS NOT excluded.author
 `, composite, feedKey.Raw, ep.EpisodeKey.Raw, string(ep.EpisodeKey.Source), ep.Title,
 			nullString(ep.GUID), nullString(ep.Link), nullString(ep.EnclosureURL), pub, dur,
-			nullString(ep.Summary), nullString(ep.Author))
+			nullString(ep.Summary), nullString(ep.Author), now.Format(time.RFC3339Nano))
 		if err != nil {
 			return err
 		}

@@ -13,7 +13,7 @@ Input is a raw user string.
 1. Trim leading/trailing Unicode whitespace.
 2. Empty after trim → error `empty-url`.
 3. If the string has no `://`, prepend `https://`.
-4. Parse as a URL. Failure → `invalid-url`.
+4. Parse as a URL with a nonempty host. Failure → `invalid-url`.
 5. Scheme must be `http` or `https` (ASCII, case-insensitive). Otherwise → `unsupported-scheme`.
 6. Emit a **canonical absolute URL string**:
    - `scheme` lowercase
@@ -40,10 +40,15 @@ Evaluate in order. First usable source wins. Material is UTF-8; key is SHA-256 l
 | Priority | Source | Usable when | Material |
 |----------|--------|-------------|----------|
 | 1 | Publisher GUID | non-empty after trim | `guid` + TAB + trimmed GUID |
-| 2 | Item link | absolute http(s) URL after trim | `link` + TAB + absolute link string |
+| 2 | Item link | absolute http(s) URL after trim | `link` + TAB + normalized absolute link string |
 | 3 | Primary enclosure URL | absolute http(s) URL | `enclosure` + TAB + absolute URL |
 | 4 | Title + pubDate | non-empty title **and** valid pubDate | `title-date` + TAB + title + TAB + pubDate UTC ISO-8601 |
 
+- Item link normalization lowercases scheme and host, omits the default port,
+  decodes percent escapes for unreserved ASCII, and uppercases hex digits in
+  remaining escapes. Preserve path casing, query order, and fragment. Keep
+  already-persisted identities when an existing episode's link normalizes to
+  the same value.
 - TAB is U+0009.
 - pubDate for material uses UTC with format `YYYY-MM-DDTHH:MM:SSZ` (no fractional seconds in the hash material).
 - If no source is usable → episode is `unidentifiable` (fixture may list it under skipped / expected-error at item level). Do **not** invent keys from array index, fetch time, or local autoincrement.

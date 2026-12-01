@@ -35,22 +35,23 @@ const (
 type Shell struct {
 	services *app.Services
 
-	urlInput          string
-	busy              bool
-	statusMsg         string
-	preview           *core.FeedPreview
-	selected          *core.FeedKey
-	episodes          []core.EpisodeSnapshot
-	pane              shellPane
+	urlInput        string
+	busy            bool
+	accountBusy     bool
+	statusMsg       string
+	preview         *core.FeedPreview
+	selected        *core.FeedKey
+	episodes        []core.EpisodeSnapshot
+	pane            shellPane
 	nowPlayingBound bool
-	prefsLoaded    bool
-	continuousPlay bool
-	sleepMode      core.SleepTimerMode
-	searchQuery    string
-	searchResult   core.SearchResult
-	keepNewestN    int
-	authEmail      string
-	authPassword   string
+	prefsLoaded     bool
+	continuousPlay  bool
+	sleepMode       core.SleepTimerMode
+	searchQuery     string
+	searchResult    core.SearchResult
+	keepNewestN     int
+	authEmail       string
+	authPassword    string
 }
 
 // NewShell wires the root view to process services.
@@ -104,8 +105,12 @@ func (s *Shell) view(c *ui.Context) {
 		case app.PhaseUnavailable:
 			ui.Text(c, i18n.T("phase.unavailable")).Bold()
 			ui.Text(c, s.services.LastError()).TextColor(t.TextMuted)
-			if ui.PrimaryButton(c, i18n.T("phase.retry")).Clicked() {
-				s.services.Retry()
+			if ui.PrimaryButton(c, i18n.T("phase.retry")).Disabled(s.busy).Clicked() {
+				s.busy = true
+				go func() {
+					s.services.Retry()
+					s.services.RunOnUI(func() { s.busy = false })
+				}()
 			}
 		case app.PhaseReady:
 			s.readyBody(c, t)
@@ -642,46 +647,39 @@ func (s *Shell) settingsPane(c *ui.Context, t *ui.Theme) {
 			ui.Text(c, fmt.Sprintf("上次同步：%s", last.Local().Format("2006-01-02 15:04"))).TextColor(t.TextMuted)
 		}
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.PrimaryButton(c, "立即同步").Clicked() {
-				res := s.services.SyncNow()
-				s.statusMsg = fmt.Sprintf("同步：%s", res.Status)
+			if ui.PrimaryButton(c, "立即同步").Disabled(s.accountBusy).Clicked() {
+				s.runAccountAction(func() (string, error) {
+					res := s.services.SyncNow()
+					message := fmt.Sprintf("同步：%s", res.Status)
+					if res.Error != "" {
+						message += " — " + res.Error
+					}
+					return message, nil
+				})
 			}
-			if ui.Button(c, "退出登录").Clicked() {
-				_ = s.services.SignOut(context.Background())
-				s.statusMsg = "已退出"
+			if ui.Button(c, "退出登录").Disabled(s.accountBusy).Clicked() {
+				s.runAccountAction(func() (string, error) {
+					return "已退出", s.services.SignOut(context.Background())
+				})
 			}
 		})
 	} else {
 		ui.TextInput(c, &s.authEmail).Placeholder("email@example.com").Label("Email").Width(280)
 		ui.TextInput(c, &s.authPassword).Placeholder("password").Label("Password").Width(280)
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.PrimaryButton(c, "登录").Disabled(s.authEmail == "" || s.authPassword == "").Clicked() {
+			if ui.PrimaryButton(c, "登录").Disabled(s.accountBusy || s.authEmail == "" || s.authPassword == "").Clicked() {
 				email, pass := s.authEmail, s.authPassword
-				go func() {
-					err := s.services.SignInEmail(context.Background(), email, pass)
-					s.services.RunOnUI(func() {
-						if err != nil {
-							s.statusMsg = err.Error()
-							return
-						}
-						s.authPassword = ""
-						s.statusMsg = "登录成功"
-					})
-				}()
+				s.authPassword = ""
+				s.runAccountAction(func() (string, error) {
+					return "登录成功", s.services.SignInEmail(context.Background(), email, pass)
+				})
 			}
-			if ui.Button(c, "注册").Disabled(s.authEmail == "" || s.authPassword == "").Clicked() {
+			if ui.Button(c, "注册").Disabled(s.accountBusy || s.authEmail == "" || s.authPassword == "").Clicked() {
 				email, pass := s.authEmail, s.authPassword
-				go func() {
-					err := s.services.SignUpEmail(context.Background(), email, pass)
-					s.services.RunOnUI(func() {
-						if err != nil {
-							s.statusMsg = err.Error()
-							return
-						}
-						s.authPassword = ""
-						s.statusMsg = "注册成功"
-					})
-				}()
+				s.authPassword = ""
+				s.runAccountAction(func() (string, error) {
+					return "注册成功", s.services.SignUpEmail(context.Background(), email, pass)
+				})
 			}
 		})
 	}
@@ -689,6 +687,20 @@ func (s *Shell) settingsPane(c *ui.Context, t *ui.Theme) {
 	if s.statusMsg != "" {
 		ui.Text(c, s.statusMsg).TextColor(t.TextMuted)
 	}
+}
+
+func (s *Shell) runAccountAction(action func() (string, error)) {
+	s.accountBusy = true
+	go func() {
+		message, err := action()
+		s.services.RunOnUI(func() {
+			s.accountBusy = false
+			if err != nil {
+				message = err.Error()
+			}
+			s.statusMsg = message
+		})
+	}()
 }
 
 func (s *Shell) queuePane(c *ui.Context, t *ui.Theme) {

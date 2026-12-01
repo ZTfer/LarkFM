@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,5 +70,78 @@ func TestServicesSignUpLastSyncResultRefreshAll(t *testing.T) {
 	}
 	if err := s.refreshAllActive(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type syncDuringBootstrapRemote struct {
+	lfmsync.MockRemote
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (r *syncDuringBootstrapRemote) FetchPodcastsUpdatedAfter(after *time.Time) ([]map[string]any, error) {
+	r.once.Do(func() {
+		close(r.entered)
+		<-r.release
+	})
+	return r.MockRemote.FetchPodcastsUpdatedAfter(after)
+}
+
+func TestRetryDrainsSyncCompletionBeforeReplacingStore(t *testing.T) {
+	remote := &syncDuringBootstrapRemote{entered: make(chan struct{}), release: make(chan struct{})}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(remote.release) }) }
+	services := NewServices(
+		WithStorePath(filepath.Join(t.TempDir(), "library.sqlite")),
+		WithEngine(playback.NewFakeEngine()),
+		WithAuth(&lfmsync.FakeAuth{}),
+		WithRemote(remote),
+	)
+	services.Bootstrap()
+	defer func() {
+		release()
+		drained := make(chan struct{})
+		go func() { _ = services.Close(); close(drained) }()
+		select {
+		case <-drained:
+		case <-time.After(2 * time.Second):
+			t.Error("services did not close")
+		}
+	}()
+	if err := services.SignInEmail(context.Background(), "reader@example.test", "unused"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-remote.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("initial sync did not start")
+	}
+	retried := make(chan struct{})
+	go func() { services.Retry(); close(retried) }()
+	loading := make(chan struct{})
+	go func() {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if services.Phase() == PhaseLoading {
+				close(loading)
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	select {
+	case <-loading:
+	case <-time.After(2 * time.Second):
+		t.Fatal("retry held the service lock while draining sync")
+	}
+	release()
+	select {
+	case <-retried:
+		if services.Phase() != PhaseReady {
+			t.Fatalf("phase = %s", services.Phase())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("retry deadlocked waiting on its sync completion callback")
 	}
 }

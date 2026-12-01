@@ -79,6 +79,14 @@ Apple and Linux store `itunes_id` on the podcast map. New native-originated feed
 use synthetic `itunes_id = fk:<feed_key>` as the PostgREST conflict key. Clients
 retain the existing key for mapped rows, including historical Linux `lfm:` keys.
 
+### Episode GUID
+
+Use the first nonempty value after trimming from publisher GUID, episode link,
+then enclosure URL. If all three are unavailable, keep the episode local. The
+cloud GUID is scoped to `podcast_id`. Use the same value in related payloads
+that include `episode_guid`. The local hash is a separate identifier. See
+`cases/episode-cloud-guid/expected.json` for shared examples.
+
 ## Field map (Flutter `sync_mappers.dart` parity)
 
 Transport on Apple is `[[String:String]]`; JSON arrays (`rss_urls`, `keywords`) are
@@ -87,15 +95,14 @@ stringified as JSON text and re-parsed by the HTTP client.
 | Table | Push key fields | Conflict / LWW |
 |-------|-----------------|----------------|
 | `podcasts` | `title`, `author`, `description`, `itunes_id`, `rss_urls`, `last_updated`, `updated_at`, optional artwork | upsert on `itunes_id`; merge LWW via `last_updated` (fallback `updated_at`) |
-| `episodes` | `title`, `guid`, `podcast_id`, `audio_url`, `duration` (ms), `pub_date`, `updated_at`, `podcast_itunes_id` | upsert on `guid,podcast_id`; merge LWW via `updated_at` |
+| `episodes` | `title`, `guid`, `podcast_id`, `audio_url`, `duration` (seconds; native clients convert to ms), `pub_date`, `updated_at`, `podcast_itunes_id` | upsert on `guid,podcast_id`; merge LWW via `updated_at` |
 | `user_podcast_subscriptions` | `podcast_id`, `subscribed_at` | skip pending tombstones; unsubscribe locals in `last_pushed` but absent from pull |
 | `playback_history` | `episode_id`, progress fields (`last_played_position_ms`, `play_progress`, `is_played`, `status`, …), `last_update_time` | LWW via `last_update_time`; Apple also writes `EpisodeState` |
 | `favorites` | `episode_id`, `episode_guid` | skip pending deletes; mirror-delete locals whose cloud row id is absent from pull |
 | `queue_items` | `episode_id`, `position`, `added_at`, optional podcast itunes/guid | **position local-wins** on update; mirror-delete by cloud row id |
 
 Push filtering uses Flutter `_changedSince`: missing cloud id ⇒ push; else compare
-content timestamp to the incremental `since` cursor. Queue always pushes the full
-local list. Subscription push snapshots `last_pushed_subscriptions` after success.
+content timestamp to the incremental `since` cursor. Queue pushes the full local order. Preserve the original `added_at` when reordering or resyncing. History deletion uses a newer `last_update_time` and `is_deleted = true`. Subscription push snapshots `last_pushed_subscriptions` after success.
 
 ## Cases
 

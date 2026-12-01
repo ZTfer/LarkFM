@@ -181,7 +181,7 @@ struct PlayerBarView: View {
         if isSeeking {
             return min(max(Int(seekDraft), 0), max(sliderMax, 1))
         }
-        return min(playback.positionMs, max(sliderMax, playback.positionMs))
+        return playback.positionMs
     }
 
     private var canToggle: Bool {

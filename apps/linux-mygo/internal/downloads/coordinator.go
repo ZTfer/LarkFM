@@ -375,28 +375,22 @@ func (c *Coordinator) RemoveFeedFiles(feedKey core.FeedKey) {
 
 func (c *Coordinator) pumpQueue() {
 	c.mu.Lock()
-	slots := MaxConcurrent - c.active
 	jobs := append([]core.DownloadJobSnapshot(nil), c.jobs...)
 	c.mu.Unlock()
-	if slots <= 0 {
-		return
-	}
-	started := 0
 	for _, job := range jobs {
-		if started >= slots {
-			break
+		if job.Status == core.DownloadPending {
+			c.start(job)
 		}
-		if job.Status != core.DownloadPending {
-			continue
-		}
-		c.start(job)
-		started++
 	}
 }
 
 func (c *Coordinator) start(job core.DownloadJobSnapshot) {
 	key := job.CompositeKey()
 	c.mu.Lock()
+	if c.active >= MaxConcurrent {
+		c.mu.Unlock()
+		return
+	}
 	if _, busy := c.cancels[key]; busy {
 		c.mu.Unlock()
 		return

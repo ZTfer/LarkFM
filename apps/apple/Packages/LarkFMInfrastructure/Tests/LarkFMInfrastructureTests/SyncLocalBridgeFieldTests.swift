@@ -100,7 +100,7 @@ struct SyncLocalBridgeFieldTests {
         #expect(rows.count == 1)
         let row = try #require(rows.first)
         #expect(row[SyncCloudCodec.audioURL] == "https://cdn.example/e1.mp3")
-        #expect(row[SyncCloudCodec.duration] == "12345")
+        #expect(row[SyncCloudCodec.duration] == "12")
         #expect(row["duration_ms"] == nil)
         #expect(row["enclosure_url"] == nil)
         #expect(row[SyncCloudCodec.guid] == "guid-e1")

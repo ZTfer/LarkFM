@@ -27,16 +27,16 @@ const (
 // progressiveSource is an HTTP body that grows while readers wait for bytes.
 // It implements io.ReadSeeker and io.Closer for audio.OpenStream.
 type progressiveSource struct {
-	mu     sync.Mutex
-	cond   *sync.Cond
-	data   []byte
-	file   *os.File
-	part   string
-	n      int64
-	size   int64
-	pos    int64
-	done   bool
-	err    error
+	mu           sync.Mutex
+	cond         *sync.Cond
+	data         []byte
+	file         *os.File
+	part         string
+	n            int64
+	size         int64
+	pos          int64
+	done         bool
+	err          error
 	cancel       context.CancelFunc
 	closed       bool
 	waitingSince atomic.Int64 // unix nano while blocked in waitFor/Read, else 0
@@ -46,10 +46,14 @@ type progressiveSource struct {
 // openProgressive starts a GET and returns as soon as the response headers
 // and the first head bytes are available (or the download fails).
 func openProgressive(client *http.Client, url string) (*progressiveSource, error) {
+	return openProgressiveContext(context.Background(), client, url)
+}
+
+func openProgressiveContext(parent context.Context, client *http.Client, url string) (*progressiveSource, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	s := &progressiveSource{cancel: cancel, url: url}
 	s.cond = sync.NewCond(&s.mu)
 

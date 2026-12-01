@@ -71,14 +71,10 @@ public actor DownloadStore: DownloadRepository {
             record.progress = job.progress
             record.errorMessage = job.errorMessage
             record.updatedAt = job.updatedAt
-            if let resumeData {
-                record.resumeDataBlob = resumeData
-            }
             if job.status == .completed || job.status == .failed {
-                // Keep resume data only while paused/downloading.
-                if job.status != .paused && job.status != .downloading {
-                    record.resumeDataBlob = nil
-                }
+                record.resumeDataBlob = nil
+            } else if let resumeData {
+                record.resumeDataBlob = resumeData.isEmpty ? nil : resumeData
             }
         } else {
             modelContext.insert(

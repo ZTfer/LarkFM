@@ -10,6 +10,7 @@ public actor SyncEngine {
     private let remote: any SyncRemote
     private let store: any SyncStore
     private let local: any SyncLocalActions
+    private var lastKnownUserID: String?
     private var syncing = false
     private var suspended = false
     private var stopWaiters: [CheckedContinuation<Void, Never>] = []
@@ -25,6 +26,7 @@ public actor SyncEngine {
         self.remote = remote
         self.store = store
         self.local = local
+        self.lastKnownUserID = auth.session?.userID
     }
 
     public func sync() async -> SyncResult {
@@ -47,6 +49,7 @@ public actor SyncEngine {
                 return SyncResult(status: .skipped, error: "Sign in to sync.")
             }
             sess = active
+            lastKnownUserID = active.userID
         } catch SyncAuthError.sessionExpired {
             return SyncResult(status: .failed, error: "Your session expired. Sign in again to sync.")
         } catch {
@@ -54,6 +57,7 @@ public actor SyncEngine {
         }
         guard !suspended, !Task.isCancelled else { return SyncResult(status: .skipped) }
 
+        let cycleStartedAt = Date()
         logger.info("🔄 [SYNC] Starting sync...")
         var result = SyncResult(status: .success)
         try? await remote.ensureProfile(userID: sess.userID, email: sess.email)
@@ -75,10 +79,8 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_podcasts")
             let rows = try await remote.fetchPodcasts(updatedAfter: since)
-            do {
-                try await local.mergePodcasts(rows)
-            } catch {
-                return pullFailed(&result, step: "merge_podcasts", error: error)
+            await runStep(name: "merge_podcasts", into: &result, recordExecution: false) {
+                try await self.local.mergePodcasts(rows)
             }
         } catch {
             return pullFailed(&result, step: "pull_podcasts", error: error)
@@ -87,10 +89,8 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_episodes")
             let rows = try await remote.fetchEpisodes(updatedAfter: since)
-            do {
-                try await local.mergeEpisodes(rows)
-            } catch {
-                return pullFailed(&result, step: "merge_episodes", error: error)
+            await runStep(name: "merge_episodes", into: &result, recordExecution: false) {
+                try await self.local.mergeEpisodes(rows)
             }
         } catch {
             return pullFailed(&result, step: "pull_episodes", error: error)
@@ -99,10 +99,8 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_subscriptions")
             let rows = try await remote.fetchSubscriptions()
-            do {
-                try await local.mergeSubscriptions(rows)
-            } catch {
-                return pullFailed(&result, step: "merge_subscriptions", error: error)
+            await runStep(name: "merge_subscriptions", into: &result, recordExecution: false) {
+                try await self.local.mergeSubscriptions(rows)
             }
         } catch {
             return pullFailed(&result, step: "pull_subscriptions", error: error)
@@ -111,10 +109,8 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_playback_history")
             let rows = try await remote.fetchPlaybackHistory(updatedAfter: since)
-            do {
-                try await local.mergePlaybackHistory(rows)
-            } catch {
-                return pullFailed(&result, step: "merge_playback_history", error: error)
+            await runStep(name: "merge_playback_history", into: &result, recordExecution: false) {
+                try await self.local.mergePlaybackHistory(rows)
             }
         } catch {
             return pullFailed(&result, step: "pull_playback_history", error: error)
@@ -123,10 +119,8 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_favorites")
             let rows = try await remote.fetchFavorites(updatedAfter: since)
-            do {
-                try await local.mergeFavorites(rows)
-            } catch {
-                return pullFailed(&result, step: "merge_favorites", error: error)
+            await runStep(name: "merge_favorites", into: &result, recordExecution: false) {
+                try await self.local.mergeFavorites(rows)
             }
         } catch {
             return pullFailed(&result, step: "pull_favorites", error: error)
@@ -135,10 +129,8 @@ public actor SyncEngine {
         do {
             result.stepsExecuted.append("pull_queue_items")
             let rows = try await remote.fetchQueueItems()
-            do {
-                try await local.mergeQueueItems(rows)
-            } catch {
-                return pullFailed(&result, step: "merge_queue_items", error: error)
+            await runStep(name: "merge_queue_items", into: &result, recordExecution: false) {
+                try await self.local.mergeQueueItems(rows)
             }
         } catch {
             return pullFailed(&result, step: "pull_queue_items", error: error)
@@ -147,35 +139,35 @@ public actor SyncEngine {
         guard !suspended, !Task.isCancelled else { return SyncResult(status: .skipped) }
         result.pushStarted = true
 
-        await runPushStep(name: "push_podcasts", into: &result) {
+        await runStep(name: "push_podcasts", into: &result) {
             let rows = try await self.local.podcastPushRows(since: since)
             let results = try await self.remote.upsertPodcasts(rows)
             try await self.local.applyPodcastPushResults(results)
         }
-        await runPushStep(name: "push_episodes", into: &result) {
+        await runStep(name: "push_episodes", into: &result) {
             let rows = try await self.local.episodePushRows(since: since)
             let results = try await self.remote.upsertEpisodes(rows)
             try await self.local.applyEpisodePushResults(results)
         }
-        await runPushStep(name: "push_subscriptions", into: &result) {
+        await runStep(name: "push_subscriptions", into: &result) {
             try await self.pushDeletes(kind: .subscription, userID: sess.userID, delete: self.remote.deleteSubscription)
             let rows = try await self.local.subscriptionPushRows(since: since)
             try await self.remote.upsertSubscriptions(rows)
             let cloudIDs = rows.compactMap { $0[SyncCloudCodec.podcastID] }
             try await self.local.noteSubscriptionsPushed(cloudPodcastIDs: cloudIDs)
         }
-        await runPushStep(name: "push_playback_history", into: &result) {
+        await runStep(name: "push_playback_history", into: &result) {
             let rows = try await self.local.historyPushRows(since: since)
             let results = try await self.remote.upsertPlaybackHistory(rows)
             try await self.local.applyHistoryPushResults(results)
         }
-        await runPushStep(name: "push_favorites", into: &result) {
+        await runStep(name: "push_favorites", into: &result) {
             try await self.pushDeletes(kind: .favorite, userID: sess.userID, delete: self.remote.deleteFavorite)
             let rows = try await self.local.favoritePushRows(since: since)
             let results = try await self.remote.upsertFavorites(rows)
             try await self.local.applyFavoritePushResults(results)
         }
-        await runPushStep(name: "push_queue_items", into: &result) {
+        await runStep(name: "push_queue_items", into: &result) {
             try await self.pushDeletes(kind: .queue, userID: sess.userID, delete: self.remote.deleteQueueItem)
             let rows = try await self.local.queuePushRows(since: since)
             let results = try await self.remote.upsertQueueItems(rows)
@@ -183,23 +175,29 @@ public actor SyncEngine {
         }
 
         if result.failedSteps.isEmpty {
-            let now = Date()
-            try? await store.setMeta(
-                userID: sess.userID,
-                key: SyncMetaKey.lastSyncTimestamp,
-                value: formatTimestamp(now)
-            )
-            result.completedAt = now
-            result.status = .success
-            logger.info("✅ [SYNC] Sync completed")
-        } else {
+            do {
+                try await store.setMeta(
+                    userID: sess.userID,
+                    key: SyncMetaKey.lastSyncTimestamp,
+                    value: formatTimestamp(cycleStartedAt)
+                )
+                result.completedAt = Date()
+                result.status = .success
+                logger.info("✅ [SYNC] Sync completed")
+            } catch {
+                result.failedSteps.append("save_cursor")
+                result.error = String(describing: error)
+            }
+        }
+        if !result.failedSteps.isEmpty {
             result.status = .partial
             logger.warning("⚠️ [SYNC] Sync finished with step failures; lastSyncTime not advanced")
         }
         return result
     }
 
-    public func stopAndWait() async {
+    /// Retires this engine before its backing library is closed.
+    public func shutdown() async {
         suspended = true
         if syncing {
             await withCheckedContinuation { stopWaiters.append($0) }
@@ -220,18 +218,18 @@ public actor SyncEngine {
     }
 
     public func recordFavoriteTombstone(cloudEpisodeID: String) async throws {
-        guard let sess = auth.session else { return }
-        try await store.recordTombstone(kind: .favorite, cloudID: cloudEpisodeID, userID: sess.userID)
+        guard let userID = auth.session?.userID ?? lastKnownUserID else { return }
+        try await store.recordTombstone(kind: .favorite, cloudID: cloudEpisodeID, userID: userID)
     }
 
     public func recordSubscriptionTombstone(cloudPodcastID: String) async throws {
-        guard let sess = auth.session else { return }
-        try await store.recordTombstone(kind: .subscription, cloudID: cloudPodcastID, userID: sess.userID)
+        guard let userID = auth.session?.userID ?? lastKnownUserID else { return }
+        try await store.recordTombstone(kind: .subscription, cloudID: cloudPodcastID, userID: userID)
     }
 
     public func recordQueueTombstone(cloudEpisodeID: String) async throws {
-        guard let sess = auth.session else { return }
-        try await store.recordTombstone(kind: .queue, cloudID: cloudEpisodeID, userID: sess.userID)
+        guard let userID = auth.session?.userID ?? lastKnownUserID else { return }
+        try await store.recordTombstone(kind: .queue, cloudID: cloudEpisodeID, userID: userID)
     }
 
     private func pullFailed(_ result: inout SyncResult, step: String, error: Error) -> SyncResult {
@@ -244,17 +242,19 @@ public actor SyncEngine {
         return result
     }
 
-    private func runPushStep(
+    private func runStep(
         name: String,
         into result: inout SyncResult,
+        recordExecution: Bool = true,
         _ body: () async throws -> Void
     ) async {
-        result.stepsExecuted.append(name)
+        if recordExecution { result.stepsExecuted.append(name) }
         do {
             try await body()
         } catch {
             logger.error("[SYNC] Step \(name, privacy: .public) failed, continuing: \(String(describing: error), privacy: .public)")
             result.failedSteps.append(name)
+            if result.error == nil { result.error = String(describing: error) }
             result.status = .partial
         }
     }

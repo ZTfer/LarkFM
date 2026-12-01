@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -31,7 +33,7 @@ func ResolveEpisodeKey(guid, link, enclosureURL, title *string, pubDate *time.Ti
 	if g := trimmedNonEmptyPtr(guid); g != nil {
 		return episodeKeyFromMaterial(IdentityGUID, "guid\t"+*g)
 	}
-	if l := absoluteHTTPURLString(link); l != nil {
+	if l := normalizedItemLink(link); l != nil {
 		return episodeKeyFromMaterial(IdentityLink, "link\t"+*l)
 	}
 	if e := absoluteHTTPURLString(enclosureURL); e != nil {
@@ -64,6 +66,37 @@ func trimmedNonEmptyPtr(value *string) *string {
 		return nil
 	}
 	return &trimmed
+}
+
+var percentEscape = regexp.MustCompile(`%[[:xdigit:]]{2}`)
+
+func normalizeLinkEscapes(s string) string {
+	return percentEscape.ReplaceAllStringFunc(s, func(escape string) string {
+		value, _ := strconv.ParseUint(escape[1:], 16, 8)
+		if (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
+			(value >= '0' && value <= '9') || strings.ContainsRune("-._~", rune(value)) {
+			return string(rune(value))
+		}
+		return strings.ToUpper(escape)
+	})
+}
+
+func normalizedItemLink(value *string) *string {
+	raw := absoluteHTTPURLString(value)
+	if raw == nil {
+		return nil
+	}
+	u, _ := url.Parse(*raw)
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	if (u.Scheme == "http" && u.Port() == "80") || (u.Scheme == "https" && u.Port() == "443") {
+		u.Host = strings.TrimSuffix(u.Host, ":"+u.Port())
+	}
+	u.RawPath = normalizeLinkEscapes(u.EscapedPath())
+	u.RawQuery = normalizeLinkEscapes(u.RawQuery)
+	u.RawFragment = normalizeLinkEscapes(u.EscapedFragment())
+	result := u.String()
+	return &result
 }
 
 func absoluteHTTPURLString(value *string) *string {

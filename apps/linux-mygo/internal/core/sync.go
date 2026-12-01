@@ -51,11 +51,11 @@ type CloudPodcastMap struct {
 
 // CloudEpisodeMap links a local episode to a cloud episode id.
 type CloudEpisodeMap struct {
-	FeedKey         FeedKey
-	EpisodeKey      EpisodeKey
-	CloudEpisodeID  string
-	CloudPodcastID  string
-	UpdatedAt       time.Time
+	FeedKey        FeedKey
+	EpisodeKey     EpisodeKey
+	CloudEpisodeID string
+	CloudPodcastID string
+	UpdatedAt      time.Time
 }
 
 func (m CloudEpisodeMap) CompositeKey() string {
@@ -64,16 +64,17 @@ func (m CloudEpisodeMap) CompositeKey() string {
 
 // CatalogEpisode is episode catalog material for sync merge.
 type CatalogEpisode struct {
-	FeedKey      FeedKey
-	EpisodeKey   EpisodeKey
-	Title        string
-	GUID         *string
-	Link         *string
-	EnclosureURL *string
-	PubDate      *time.Time
-	DurationMs   *int
-	Summary      *string
-	Author       *string
+	FeedKey          FeedKey
+	EpisodeKey       EpisodeKey
+	Title            string
+	GUID             *string
+	Link             *string
+	EnclosureURL     *string
+	PubDate          *time.Time
+	DurationMs       *int
+	Summary          *string
+	Author           *string
+	ContentUpdatedAt *time.Time
 }
 
 func (e CatalogEpisode) CompositeKey() string {
@@ -82,8 +83,10 @@ func (e CatalogEpisode) CompositeKey() string {
 
 // SyncLibrary is the local read/write surface used by sync merge and push.
 type SyncLibrary interface {
+	LastUserID() (string, error)
+	ListSyncHistory() ([]ListeningHistorySnapshot, error)
 	ListSubscriptions(includingCancelled bool) ([]SubscriptionSnapshot, error)
-	EnsureFeed(canonicalURL, title string, author, summary, artwork *string) (FeedKey, error)
+	EnsureFeed(canonicalURL, title string, author, summary, artwork *string, updatedAt ...time.Time) (FeedKey, error)
 	EnsureActiveSubscription(feedKey FeedKey) error
 	CancelSubscription(feedKey FeedKey) error
 	UpsertEpisode(ep CatalogEpisode) error

@@ -94,8 +94,7 @@ public final class EpisodeRecord {
         durationMs: Int? = nil,
         summary: String? = nil,
         author: String? = nil,
-        contentUpdatedAt: Date? = nil,
-        feed: FeedRecord? = nil
+        contentUpdatedAt: Date? = nil
     ) {
         self.compositeKey = "\(feedKey)|\(episodeKey)"
         self.feedKey = feedKey
@@ -110,7 +109,6 @@ public final class EpisodeRecord {
         self.summary = summary
         self.author = author
         self.contentUpdatedAt = contentUpdatedAt
-        _ = feed
     }
 }
 
@@ -123,13 +121,11 @@ public final class FeedAliasRecord {
     public init(
         aliasURL: String,
         feedKey: String,
-        createdAt: Date = Date(),
-        feed: FeedRecord? = nil
+        createdAt: Date = Date()
     ) {
         self.aliasURL = aliasURL
         self.feedKey = feedKey
         self.createdAt = createdAt
-        _ = feed
     }
 }
 
@@ -180,6 +176,7 @@ public final class QueueEntryRecord {
     public var enclosureURL: String?
     public var durationMs: Int?
     public var sortIndex: Int
+    public var addedAt: Date?
 
     public init(
         feedKey: String,
@@ -188,7 +185,8 @@ public final class QueueEntryRecord {
         title: String,
         enclosureURL: String? = nil,
         durationMs: Int? = nil,
-        sortIndex: Int
+        sortIndex: Int,
+        addedAt: Date? = nil
     ) {
         self.compositeKey = "\(feedKey)|\(episodeKey)"
         self.feedKey = feedKey
@@ -198,6 +196,7 @@ public final class QueueEntryRecord {
         self.enclosureURL = enclosureURL
         self.durationMs = durationMs
         self.sortIndex = sortIndex
+        self.addedAt = addedAt
     }
 }
 
@@ -242,6 +241,7 @@ public final class ListeningHistoryRecord {
     public var enclosureURL: String?
     public var durationMs: Int?
     public var lastListenedAt: Date
+    public var isDeleted: Bool?
 
     public init(
         feedKey: String,
@@ -250,7 +250,8 @@ public final class ListeningHistoryRecord {
         title: String,
         enclosureURL: String? = nil,
         durationMs: Int? = nil,
-        lastListenedAt: Date = Date()
+        lastListenedAt: Date = Date(),
+        isDeleted: Bool = false
     ) {
         self.compositeKey = "\(feedKey)|\(episodeKey)"
         self.feedKey = feedKey
@@ -260,6 +261,7 @@ public final class ListeningHistoryRecord {
         self.enclosureURL = enclosureURL
         self.durationMs = durationMs
         self.lastListenedAt = lastListenedAt
+        self.isDeleted = isDeleted
     }
 }
 

@@ -10,6 +10,7 @@ type QueueEntrySnapshot struct {
 	EnclosureURL *string
 	DurationMs   *int
 	SortIndex    int
+	AddedAt      *time.Time
 }
 
 func (e QueueEntrySnapshot) CompositeKey() string {
@@ -33,8 +34,8 @@ func (e QueueEntrySnapshot) PlaybackIdentity() (EpisodePlaybackIdentity, bool) {
 type QueueInsertResult string
 
 const (
-	QueueInserted       QueueInsertResult = "inserted"
-	QueueAlreadyQueued  QueueInsertResult = "already_queued"
+	QueueInserted      QueueInsertResult = "inserted"
+	QueueAlreadyQueued QueueInsertResult = "already_queued"
 )
 
 // QueueRepository is the play-queue boundary.
@@ -74,12 +75,13 @@ type FavoriteRepository interface {
 
 // ListeningHistorySnapshot is a recently listened episode row.
 type ListeningHistorySnapshot struct {
-	FeedKey       FeedKey
-	EpisodeKey    EpisodeKey
-	Title         string
-	EnclosureURL  *string
-	DurationMs    *int
+	FeedKey        FeedKey
+	EpisodeKey     EpisodeKey
+	Title          string
+	EnclosureURL   *string
+	DurationMs     *int
 	LastListenedAt time.Time
+	IsDeleted      bool
 }
 
 func (h ListeningHistorySnapshot) CompositeKey() string {

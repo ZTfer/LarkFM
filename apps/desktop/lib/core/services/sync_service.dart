@@ -440,9 +440,8 @@ class SyncService {
           .toList();
       if (changedEpisodes.isNotEmpty) {
         final episodeMaps = changedEpisodes
-            .where((e) => e.guid != null && e.guid!.isNotEmpty)
             .map(_episodeToCloudMap)
-            .where((m) => m.containsKey('podcast_id'))
+            .where((m) => m.containsKey('podcast_id') && m.containsKey('guid'))
             .map((m) {
               m.remove('id');
               return m;
@@ -736,8 +735,8 @@ class SyncService {
       final episodesByPodcastAndGuid = <(int, String), Episode>{};
       final episodesByCloud = <String, Episode>{};
       for (final episode in storedEpisodes) {
-        final guid = episode.guid;
-        if (guid != null && guid.isNotEmpty) {
+        final guid = episodeCloudGuid(episode);
+        if (guid != null) {
           episodesByPodcastAndGuid.putIfAbsent((
             episode.podcastId,
             guid,
@@ -1225,11 +1224,11 @@ class SyncService {
       for (final snapshot in locals) {
         final local = await isar.episodes.get(snapshot.id);
         if (local == null ||
-            local.guid != snapshot.guid ||
+            episodeCloudGuid(local) != episodeCloudGuid(snapshot) ||
             local.podcastId != snapshot.podcastId) {
           continue;
         }
-        final guid = local.guid;
+        final guid = episodeCloudGuid(local);
         final podcastID = podcastCloudIDs[local.podcastId];
         if (guid == null || podcastID == null) continue;
         final cloudId = cloudIdByPodcastAndGuid[(podcastID, guid)];
@@ -1362,6 +1361,9 @@ class SyncService {
       final episode = isar.episodes.getSync(h.episodeId);
       final epId = cloudRowID(episode?.supabaseId);
       if (epId != null) map['episode_id'] = epId;
+      if (episode != null) {
+        map['episode_guid'] = episodeCloudGuid(episode);
+      }
     }
 
     return map;
@@ -1375,6 +1377,9 @@ class SyncService {
       final episode = isar.episodes.getSync(f.episodeId);
       final epId = cloudRowID(episode?.supabaseId);
       if (epId != null) map['episode_id'] = epId;
+      if (episode != null) {
+        map['episode_guid'] = episodeCloudGuid(episode);
+      }
     }
 
     return map;
@@ -1388,6 +1393,9 @@ class SyncService {
       final episode = isar.episodes.getSync(q.episodeId);
       final epId = cloudRowID(episode?.supabaseId);
       if (epId != null) map['episode_id'] = epId;
+      if (episode != null) {
+        map['episode_guid'] = episodeCloudGuid(episode);
+      }
     }
 
     return map;
@@ -1501,6 +1509,12 @@ class SyncService {
     return map;
   }
 
+  String? _publisherGuid(Map<String, dynamic> cloud) {
+    final guid = cloud['guid'] as String?;
+    if (guid == cloud['link'] || guid == cloud['audio_url']) return null;
+    return guid;
+  }
+
   Episode _episodeFromCloud(Map<String, dynamic> cloud, Podcast podcast) {
     return Episode()
       ..supabaseId = cloud['id']?.toString()
@@ -1516,7 +1530,7 @@ class SyncService {
       ..playProgress = 0.0
       ..pubDate = _parseDateTime(cloud['pub_date']) ?? DateTime.now()
       ..updatedAt = _parseDateTime(cloud['updated_at']) ?? DateTime.now()
-      ..guid = cloud['guid'] as String?
+      ..guid = _publisherGuid(cloud)
       ..link = cloud['link'] as String?
       ..duration = cloud['duration'] as int?
       ..artworkUrl = cloud['artwork_url'] as String?
@@ -1535,7 +1549,7 @@ class SyncService {
     local.description = cloud['description'] as String? ?? local.description;
     local.audioUrl = cloud['audio_url'] as String? ?? local.audioUrl;
     local.isExplicit = cloud['is_explicit'] as bool? ?? local.isExplicit;
-    local.guid = cloud['guid'] as String? ?? local.guid;
+    local.guid = _publisherGuid(cloud) ?? local.guid;
     local.link = cloud['link'] as String? ?? local.link;
     local.duration = cloud['duration'] as int? ?? local.duration;
     if (cloud['artwork_url'] != null) {

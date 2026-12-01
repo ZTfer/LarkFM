@@ -67,7 +67,7 @@ packages/
 ├── contracts/        # native-v1 的 feed、behavior、sync 文本；api/ 与 parity/ 仍空
 ├── design/           # 品牌设计语义与资产，生成器按实际需要实施
 └── i18n/             # 共享文案 key 与翻译源（第二阶段）
-supabase/             # 仅有 migrations 占位，没有 config、seed 或 SQL
+supabase/             # native-v1 云同步表与行级权限
 docs/                 # 数据库、同步、下载、主题等专题文档
 scripts/              # 含 Apple 合成库基线脚本
 

@@ -11,11 +11,14 @@ public final class DownloadCoordinator {
     public private(set) var assets: [DownloadAssetSnapshot] = []
     public private(set) var lastErrorMessage: String?
     public var revision: UInt64 = 0
+    public private(set) var assetRevision: UInt64 = 0
 
     private let store: DownloadStore
     private let files: DownloadFileStore
     private let transport: any DownloadTransporting
     private var inFlight: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var liveProgress: [String: Double] = [:]
+    @ObservationIgnored private var lastProgressUpdate: [String: TimeInterval] = [:]
     private var transferIDs: [String: UUID] = [:]
     private var pauseRequested: Set<String> = []
     private var cancelling: Set<String> = []
@@ -302,6 +305,8 @@ public final class DownloadCoordinator {
         transferIDs[key] = transferID
         let task = Task { @MainActor in
             defer {
+                self.liveProgress[key] = nil
+                self.lastProgressUpdate[key] = nil
                 self.transferIDs[key] = nil
                 self.inFlight[key] = nil
                 self.pumpQueue()
@@ -353,17 +358,7 @@ public final class DownloadCoordinator {
                 Task { @MainActor in
                     guard let self, self.transferIDs[key] == transferID,
                           self.inFlight[key]?.isCancelled == false else { return }
-                    try? await self.store.upsertJob(
-                        DownloadJobSnapshot(
-                            feedKey: job.feedKey,
-                            episodeKey: job.episodeKey,
-                            title: job.title,
-                            enclosureURL: job.enclosureURL,
-                            status: .downloading,
-                            progress: progress
-                        )
-                    )
-                    await self.reloadSnapshots()
+                    self.updateProgress(progress, for: key)
                 }
             }
 
@@ -381,7 +376,7 @@ public final class DownloadCoordinator {
                         title: job.title,
                         enclosureURL: job.enclosureURL,
                         status: .paused,
-                        progress: job.progress
+                        progress: liveProgress[key] ?? job.progress
                     ),
                     resumeData: result.resumeData
                 )
@@ -418,7 +413,7 @@ public final class DownloadCoordinator {
                         title: job.title,
                         enclosureURL: job.enclosureURL,
                         status: .paused,
-                        progress: job.progress
+                        progress: liveProgress[key] ?? job.progress
                     )
                 )
             }
@@ -433,7 +428,7 @@ public final class DownloadCoordinator {
                         title: job.title,
                         enclosureURL: job.enclosureURL,
                         status: .paused,
-                        progress: job.progress
+                        progress: liveProgress[key] ?? job.progress
                     ),
                     resumeData: carry.resumeData
                 )
@@ -455,19 +450,6 @@ public final class DownloadCoordinator {
                 ),
                 resumeData: Data()
             )
-            // Clear resume by rewriting with nil via delete+insert path: upsert with empty then clear
-            try? await store.deleteJob(feedKey: job.feedKey, episodeKey: job.episodeKey)
-            try? await store.upsertJob(
-                DownloadJobSnapshot(
-                    feedKey: job.feedKey,
-                    episodeKey: job.episodeKey,
-                    title: job.title,
-                    enclosureURL: job.enclosureURL,
-                    status: .pending,
-                    progress: 0,
-                    errorMessage: lastErrorMessage
-                )
-            )
             await reloadSnapshots()
         } catch DownloadFileStoreError.spaceInsufficient {
             lastErrorMessage = "Not enough disk space."
@@ -478,7 +460,7 @@ public final class DownloadCoordinator {
                     title: job.title,
                     enclosureURL: job.enclosureURL,
                     status: .failed,
-                    progress: job.progress,
+                    progress: liveProgress[key] ?? job.progress,
                     errorMessage: lastErrorMessage
                 )
             )
@@ -492,7 +474,7 @@ public final class DownloadCoordinator {
                     title: job.title,
                     enclosureURL: job.enclosureURL,
                     status: .failed,
-                    progress: job.progress,
+                    progress: liveProgress[key] ?? job.progress,
                     errorMessage: lastErrorMessage
                 )
             )
@@ -500,9 +482,38 @@ public final class DownloadCoordinator {
         }
     }
 
+    private func updateProgress(_ progress: Double, for key: String) {
+        let progress = min(max(progress, liveProgress[key] ?? 0), 1)
+        liveProgress[key] = progress
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - (lastProgressUpdate[key] ?? -.infinity) >= 0.25 || progress == 1,
+              let index = jobs.firstIndex(where: { $0.compositeKey == key && $0.status == .downloading })
+        else { return }
+        lastProgressUpdate[key] = now
+        let job = jobs[index]
+        jobs[index] = withProgress(job, progress)
+    }
+
+    private func withProgress(_ job: DownloadJobSnapshot, _ progress: Double) -> DownloadJobSnapshot {
+        DownloadJobSnapshot(
+            feedKey: job.feedKey, episodeKey: job.episodeKey, title: job.title, enclosureURL: job.enclosureURL,
+            status: job.status, progress: progress, errorMessage: job.errorMessage, updatedAt: job.updatedAt
+        )
+    }
+
     func reloadSnapshots() async {
-        jobs = (try? await store.listJobs()) ?? []
-        assets = (try? await store.listAssets()) ?? []
+        let persistedJobs = try? await store.listJobs()
+        let persistedAssets = try? await store.listAssets()
+        if let persistedJobs {
+            jobs = persistedJobs.map { job in
+                guard job.status == .downloading, let progress = liveProgress[job.compositeKey] else { return job }
+                return withProgress(job, progress)
+            }
+        }
+        if let persistedAssets, assets != persistedAssets {
+            assets = persistedAssets
+            assetRevision &+= 1
+        }
         revision &+= 1
     }
 }

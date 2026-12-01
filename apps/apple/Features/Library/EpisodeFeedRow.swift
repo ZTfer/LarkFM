@@ -57,10 +57,12 @@ struct EpisodeFeedRow<MenuContent: View>: View {
                             .foregroundStyle(.primary.opacity(0.3))
                     }
 
-                    Text(displayTitle)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
+                    if let onOpen {
+                        Button(action: onOpen) { titleLabel }
+                            .buttonStyle(.plain)
+                    } else {
+                        titleLabel
+                    }
 
                     if !displaySummary.isEmpty {
                         Text(displaySummary)
@@ -101,12 +103,15 @@ struct EpisodeFeedRow<MenuContent: View>: View {
                 .frame(height: 0.5)
                 .padding(.leading, 52)
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onOpen?()
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(displayTitle)
+    }
+
+    private var titleLabel: some View {
+        Text(displayTitle)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(.primary)
+            .lineLimit(2)
     }
 
     private var displayTitle: String {

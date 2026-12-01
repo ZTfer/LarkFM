@@ -55,7 +55,7 @@ apps/linux-mygo/
 | 壳 / UI | MyGo `ui` | 不移植 Flutter 页面；跟随系统外观 |
 | 本地库 | SQLite + 显式 migration（L1） | 不复用 Isar / SwiftData |
 | 网络 | `net/http` | Feed 与后续 API |
-| 凭证 | OS keyring（macOS Keychain / Linux secret-tool；文件 0600 回退） | Auth 会话不进 SQLite |
+| 凭证 | OS keyring（macOS Keychain / Linux secret-tool） | Auth 会话不进 SQLite |
 | 播放 | MyGo `audio`（mp3/vorbis/aac/mp4/flac） | 边下边播 + 异步 Load/OnEnd + 队列预取 + 播放缓存；托盘/单实例；离线文件优先 LocalPath |
 | 下载 | `internal/downloads` | 并发 2；`sha256(feed|episode).audio`；刷新差集自动下载；清理保护当前播放 |
 | 同步 | GoTrue HTTP + PostgREST + LibraryMerge | 六表 pull/push；登出清用户态；契约 `sync/native-v1` |
@@ -109,7 +109,7 @@ export SUPABASE_ANON_KEY="YOUR_ANON_KEY"
 - L6 验收记录：[2026-11-16_linux_mygo_L6.md](../../docs/superpowers/records/2026-11-16_linux_mygo_L6.md)
 - 产品规则：[MVP 范围](../../docs/superpowers/specs/2026-10-29_mvp_scope.md)
 - 架构：[全原生客户端技术方案](../../docs/superpowers/specs/2026-10-29-native-platform-architecture.md)
-- 同步调试（Flutter 语义对照）：[sync_debug_guide.md](../../docs/debugging/sync_debug_guide.md)
+- 原生与旧 Flutter 同步调试：[sync_debug_guide.md](../../docs/debugging/sync_debug_guide.md)
 
 ## 交付门
 

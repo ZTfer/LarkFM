@@ -17,7 +17,8 @@ const int syncUpsertChunkSize = 500;
 /// do not overlap or skip rows.
 @visibleForTesting
 Future<List<Map<String, dynamic>>> fetchAllSyncPages(
-  Future<List<Map<String, dynamic>>> Function(int offset, int limit) fetchPage, {
+  Future<List<Map<String, dynamic>>> Function(int offset, int limit)
+  fetchPage, {
   int pageSize = syncPageSize,
 }) async {
   final all = <Map<String, dynamic>>[];
@@ -38,8 +39,8 @@ class RemoteSyncDataSource {
   RemoteSyncDataSource({
     SupabaseClient? Function()? clientResolver,
     String? Function()? userIdResolver,
-  })  : _clientResolver = clientResolver,
-        _userIdResolver = userIdResolver;
+  }) : _clientResolver = clientResolver,
+       _userIdResolver = userIdResolver;
 
   final SupabaseClient? Function()? _clientResolver;
   final String? Function()? _userIdResolver;
@@ -50,8 +51,9 @@ class RemoteSyncDataSource {
     return SupabaseService().client;
   }
 
-  String? get _userId =>
-      _userIdResolver != null ? _userIdResolver() : _client.auth.currentUser?.id;
+  String? get _userId => _userIdResolver != null
+      ? _userIdResolver()
+      : _client.auth.currentUser?.id;
 
   void _ensureUserId() {
     if (_userId == null) {
@@ -65,15 +67,23 @@ class RemoteSyncDataSource {
     String onConflict,
   ) async {
     final results = <Map<String, dynamic>>[];
-    for (var start = 0; start < rows.length; start += syncUpsertChunkSize) {
-      final end = start + syncUpsertChunkSize < rows.length
-          ? start + syncUpsertChunkSize
-          : rows.length;
-      final response = await _client
-          .from(table)
-          .upsert(rows.sublist(start, end), onConflict: onConflict)
-          .select();
-      results.addAll(List<Map<String, dynamic>>.from(response));
+    // Each batch updates only the columns shared by its rows. Optional
+    // fields absent from a payload must not clear existing cloud values.
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      final columns = (row.keys.toList()..sort()).join(',');
+      (groups[columns] ??= []).add(row);
+    }
+    for (final group in groups.values) {
+      for (var start = 0; start < group.length; start += syncUpsertChunkSize) {
+        final next = start + syncUpsertChunkSize;
+        final end = next < group.length ? next : group.length;
+        final response = await _client
+            .from(table)
+            .upsert(group.sublist(start, end), onConflict: onConflict)
+            .select();
+        results.addAll(List<Map<String, dynamic>>.from(response));
+      }
     }
     return results;
   }
@@ -258,15 +268,9 @@ class RemoteSyncDataSource {
       _ensureUserId();
       if (records.isEmpty) return [];
 
-      final items = records
-          .map((r) => {...r, 'user_id': _userId})
-          .toList();
+      final items = records.map((r) => {...r, 'user_id': _userId}).toList();
 
-      return _upsertChunked(
-        'playback_history',
-        items,
-        'user_id,episode_id',
-      );
+      return _upsertChunked('playback_history', items, 'user_id,episode_id');
     } catch (e, stackTrace) {
       Logger.error(
         'upsertPlaybackHistory failed',
@@ -290,10 +294,7 @@ class RemoteSyncDataSource {
             .eq('user_id', _userId!);
 
         if (since != null) {
-          query = query.gt(
-            'last_update_time',
-            since.toUtc().toIso8601String(),
-          );
+          query = query.gt('last_update_time', since.toUtc().toIso8601String());
         }
 
         return query
@@ -339,9 +340,7 @@ class RemoteSyncDataSource {
       _ensureUserId();
       if (favorites.isEmpty) return [];
 
-      final items = favorites
-          .map((f) => {...f, 'user_id': _userId})
-          .toList();
+      final items = favorites.map((f) => {...f, 'user_id': _userId}).toList();
 
       return _upsertChunked('favorites', items, 'user_id,episode_id');
     } catch (e, stackTrace) {
@@ -393,9 +392,7 @@ class RemoteSyncDataSource {
       _ensureUserId();
       if (items.isEmpty) return [];
 
-      final records = items
-          .map((i) => {...i, 'user_id': _userId})
-          .toList();
+      final records = items.map((i) => {...i, 'user_id': _userId}).toList();
 
       return _upsertChunked('queue_items', records, 'user_id,episode_id');
     } catch (e, stackTrace) {
@@ -442,10 +439,7 @@ class RemoteSyncDataSource {
     try {
       _ensureUserId();
 
-      await _client
-          .from('queue_items')
-          .delete()
-          .eq('user_id', _userId!);
+      await _client.from('queue_items').delete().eq('user_id', _userId!);
     } catch (e, stackTrace) {
       Logger.error(
         'deleteAllQueueItems failed',

@@ -46,9 +46,8 @@ public enum FeedURLNormalizer: Sendable {
 
         components.scheme = scheme
         components.fragment = nil
-        if let host = components.host {
-            components.host = host.lowercased()
-        }
+        guard let host = components.host, !host.isEmpty else { throw FeedContractError.invalidURL(trimmed) }
+        components.host = host.lowercased()
 
         if let port = components.port {
             if (scheme == "http" && port == 80) || (scheme == "https" && port == 443) {

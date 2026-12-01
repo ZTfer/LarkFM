@@ -1,4 +1,6 @@
-# TinyCast 播客应用 MVP 功能总览
+# 旧 Flutter 客户端规格归档
+
+这里保留 LarkFM 早期以 TinyCast 为名时的 Flutter 规格和实现记录。当前原生客户端架构与交付入口见 [仓库说明](../../README.zh-CN.md)。
 
 ## 项目概述
 

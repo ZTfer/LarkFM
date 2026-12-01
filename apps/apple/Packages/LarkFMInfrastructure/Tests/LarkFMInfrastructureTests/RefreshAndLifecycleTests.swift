@@ -224,14 +224,24 @@ func refreshMergeAndPartialFailure() async throws {
 @Test func redirectWritesAliasAndResolves() async throws {
     let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
     let repo = store.makeSubscriptionRepository()
-    let data = try fixtureData("packages/contracts/feeds/native-v1/fixtures/feed-basic-rss20/input.xml")
-    let parsed = try RSSFeedParser.parse(data: data)
-    let original = URL(string: "https://example.com/original.xml")!
-    let moved = URL(string: "https://cdn.example.com/moved.xml")!
-    let subscribed = try await repo.confirmSubscribe(feedURL: original, parsed: parsed)
-    _ = try await repo.applyRefresh(feedKey: subscribed.feedKey, parsed: parsed, finalURL: moved)
-    let resolved = try await repo.resolveFeedKey(for: moved)
-    #expect(resolved == subscribed.feedKey)
+    struct Input: Decodable {
+        let initialURL: URL
+        let finalURL: URL
+        let rssFixture: String
+    }
+    struct Expected: Decodable {
+        let feedKey: String
+        let canonicalURL: URL
+    }
+    let fixtures = "packages/contracts/feeds/native-v1/fixtures"
+    let input = try JSONDecoder().decode(Input.self, from: fixtureData("\(fixtures)/redirect-alias/input.json"))
+    let expected = try JSONDecoder().decode(Expected.self, from: fixtureData("\(fixtures)/redirect-alias/expected.json"))
+    let parsed = try RSSFeedParser.parse(data: fixtureData("\(fixtures)/\(input.rssFixture)"))
+    let subscribed = try await repo.confirmSubscribe(feedURL: input.initialURL, parsed: parsed)
+    let refreshed = try await repo.applyRefresh(feedKey: subscribed.feedKey, parsed: parsed, finalURL: input.finalURL)
+    #expect(refreshed.subscription.feed?.canonicalURL == expected.canonicalURL)
+    #expect(try await repo.resolveFeedKey(for: input.initialURL).rawValue == expected.feedKey)
+    #expect(try await repo.resolveFeedKey(for: input.finalURL).rawValue == expected.feedKey)
 }
 
 @Test func guidUpgradeMigratesSingleEpisode() async throws {
@@ -425,17 +435,17 @@ func refreshMergeAndPartialFailure() async throws {
 }
 
 @Test func largeFeedParseAndWrite() async throws {
-    var items = ""
-    for i in 0..<200 {
-        items += """
-        <item><title>Item \(i)</title><guid>large-\(i)</guid>
-        <enclosure url="https://cdn.example.com/large/\(i).mp3" length="1" type="audio/mpeg"/>
-        <pubDate>Mon, 15 Jan 2024 12:00:00 GMT</pubDate></item>
-        """
+    struct Expected: Decodable {
+        let episodeCount: Int
+        let skippedCount: Int
+        let episodeKeys: [String]
     }
-    let xml = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Large</title>\(items)</channel></rss>"
-    let parsed = try RSSFeedParser.parse(data: Data(xml.utf8))
-    #expect(parsed.episodes.count == 200)
+    let fixture = "packages/contracts/feeds/native-v1/fixtures/feed-large-items"
+    let expected = try JSONDecoder().decode(Expected.self, from: fixtureData("\(fixture)/expected.json"))
+    let parsed = try RSSFeedParser.parse(data: fixtureData("\(fixture)/input.xml"))
+    #expect(parsed.episodes.count == expected.episodeCount)
+    #expect(parsed.skippedCount == expected.skippedCount)
+    #expect(parsed.episodes.map(\.episodeKey.rawValue) == expected.episodeKeys)
 
     let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
     let repo = store.makeSubscriptionRepository()

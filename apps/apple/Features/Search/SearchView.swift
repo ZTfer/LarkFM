@@ -210,11 +210,13 @@ struct SearchView: View {
                         .listRowBackground(index == selectedIndex ? Color.accentColor.opacity(0.16) : Color.clear)
                         .swipeActions {
                             Button(role: .destructive) {
-                                SearchHistoryStore.remove(item, defaults: services.searchHistoryDefaults)
-                                history = SearchHistoryStore.list(defaults: services.searchHistoryDefaults)
+                                removeHistoryItem(item)
                             } label: {
                                 Text("Delete")
                             }
+                        }
+                        .contextMenu {
+                            Button("Delete", role: .destructive) { removeHistoryItem(item) }
                         }
                     }
                 } header: {
@@ -231,6 +233,11 @@ struct SearchView: View {
                 }
             }
         }
+    }
+
+    private func removeHistoryItem(_ item: String) {
+        SearchHistoryStore.remove(item, defaults: services.searchHistoryDefaults)
+        history = SearchHistoryStore.list(defaults: services.searchHistoryDefaults)
     }
 
     private func commitHistory() {

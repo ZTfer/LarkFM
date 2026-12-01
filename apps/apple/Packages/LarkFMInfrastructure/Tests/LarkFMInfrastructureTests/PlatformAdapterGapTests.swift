@@ -36,7 +36,11 @@ func silentWAV(sampleCount: Int = 1_600) -> Data {
     return data
 }
 
-@Test func keychainSessionStoreRoundTripsAndClears() throws {
+@Test(.enabled(
+    if: ProcessInfo.processInfo.environment["LARKFM_RUN_KEYCHAIN_TESTS"] == "1",
+    "Requires access to the macOS login Keychain"
+))
+func keychainSessionStoreRoundTripsAndClears() throws {
     let store = KeychainSessionStore(
         service: "studio.mellowbit.larkfm.tests.\(UUID().uuidString)",
         account: "session"

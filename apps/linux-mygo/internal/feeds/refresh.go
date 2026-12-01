@@ -9,14 +9,12 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
-// RefreshCoordinator merges duplicate in-flight refreshes per feed and
-// ignores stale generations when a newer refresh started.
+// RefreshCoordinator shares one in-flight refresh per feed.
 type RefreshCoordinator struct {
 	Fetcher *Fetcher
 	Repo    core.SubscriptionRepository
 
 	mu       sync.Mutex
-	gens     map[string]uint64
 	inflight map[string]*refreshCall
 }
 
@@ -34,20 +32,16 @@ func NewRefreshCoordinator(repo core.SubscriptionRepository, fetcher *Fetcher) *
 	return &RefreshCoordinator{
 		Fetcher:  fetcher,
 		Repo:     repo,
-		gens:     make(map[string]uint64),
 		inflight: make(map[string]*refreshCall),
 	}
 }
 
 // RefreshOne fetches and applies one subscription. Concurrent callers for the
-// same feed share one request. A newer RefreshOne bumps the generation so an
-// older apply is skipped.
+// same feed share the same request and apply result.
 func (c *RefreshCoordinator) RefreshOne(ctx context.Context, feedKey core.FeedKey) (core.RefreshApplyResult, error) {
 	key := feedKey.Raw
 
 	c.mu.Lock()
-	c.gens[key]++
-	gen := c.gens[key]
 	if existing, ok := c.inflight[key]; ok {
 		c.mu.Unlock()
 		select {
@@ -61,7 +55,7 @@ func (c *RefreshCoordinator) RefreshOne(ctx context.Context, feedKey core.FeedKe
 	c.inflight[key] = call
 	c.mu.Unlock()
 
-	result, err := c.run(ctx, feedKey, gen)
+	result, err := c.run(ctx, feedKey)
 
 	c.mu.Lock()
 	call.result = result
@@ -73,7 +67,7 @@ func (c *RefreshCoordinator) RefreshOne(ctx context.Context, feedKey core.FeedKe
 	return result, err
 }
 
-func (c *RefreshCoordinator) run(ctx context.Context, feedKey core.FeedKey, gen uint64) (core.RefreshApplyResult, error) {
+func (c *RefreshCoordinator) run(ctx context.Context, feedKey core.FeedKey) (core.RefreshApplyResult, error) {
 	sub, err := c.Repo.FetchSubscription(feedKey)
 	if err != nil {
 		return core.RefreshApplyResult{}, err
@@ -92,13 +86,6 @@ func (c *RefreshCoordinator) run(ctx context.Context, feedKey core.FeedKey, gen 
 	if err != nil {
 		_ = c.Repo.MarkRefreshFailure(feedKey, err.Error())
 		return core.RefreshApplyResult{}, err
-	}
-
-	c.mu.Lock()
-	current := c.gens[feedKey.Raw]
-	c.mu.Unlock()
-	if current != gen {
-		return core.RefreshApplyResult{}, nil
 	}
 
 	final := fetched.URL

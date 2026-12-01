@@ -25,7 +25,7 @@ type SecretStore interface {
 
 // lookPath / run* are overridable in tests (fake OS keyring CLIs).
 var (
-	lookPath = exec.LookPath
+	lookPath    = exec.LookPath
 	runCombined = func(name string, args []string, stdin string) ([]byte, error) {
 		cmd := exec.Command(name, args...)
 		if stdin != "" {
@@ -41,19 +41,66 @@ var (
 	}
 )
 
-// NewSecretStore prefers OS keyring; falls back to a 0600 file under DataDir.
+// NewSecretStore requires an OS keyring for new credentials.
 func NewSecretStore() SecretStore {
 	if runtime.GOOS == "darwin" {
 		if _, err := lookPath("security"); err == nil {
-			return &macKeyring{}
+			return &migratingSecretStore{secure: &macKeyring{}}
 		}
 	}
 	if runtime.GOOS == "linux" {
 		if _, err := lookPath("secret-tool"); err == nil {
-			return &linuxSecretTool{}
+			return &migratingSecretStore{secure: &linuxSecretTool{}}
 		}
 	}
-	return &fileSecretStore{}
+	return &migratingSecretStore{}
+}
+
+type migratingSecretStore struct {
+	secure SecretStore
+	legacy fileSecretStore
+}
+
+var errKeyringUnavailable = errors.New("system keyring unavailable; enable a desktop secret service to sign in")
+
+func (s *migratingSecretStore) Set(account, secret string) error {
+	if s.secure == nil {
+		return errKeyringUnavailable
+	}
+	if err := s.secure.Set(account, secret); err != nil {
+		return err
+	}
+	return s.legacy.Delete(account)
+}
+
+func (s *migratingSecretStore) Get(account string) (string, error) {
+	if s.secure == nil {
+		_, err := s.legacy.Get(account)
+		if errors.Is(err, ErrSecretNotFound) {
+			return "", err
+		}
+		return "", errKeyringUnavailable
+	}
+	value, err := s.secure.Get(account)
+	if !errors.Is(err, ErrSecretNotFound) {
+		return value, err
+	}
+	value, err = s.legacy.Get(account)
+	if err != nil {
+		return "", err
+	}
+	if err := s.Set(account, value); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
+func (s *migratingSecretStore) Delete(account string) error {
+	var err error
+	if s.secure != nil {
+		err = s.secure.Delete(account)
+	}
+	return errors.Join(err, s.legacy.Delete(account))
 }
 
 type macKeyring struct{}

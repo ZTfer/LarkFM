@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -203,18 +204,35 @@ func (r *PostgRESTRemote) upsert(table, onConflict string, rows []map[string]any
 		return nil, nil
 	}
 	var out []map[string]any
-	for start := 0; start < len(rows); start += UpsertChunkSize {
-		end := start + UpsertChunkSize
-		if end > len(rows) {
-			end = len(rows)
+	groups := make(map[string][]map[string]any)
+	var groupOrder []string
+	for _, row := range rows {
+		keys := make([]string, 0, len(row))
+		for key := range row {
+			keys = append(keys, key)
 		}
-		chunk := rows[start:end]
-		path := table + "?on_conflict=" + url.QueryEscape(onConflict)
-		var page []map[string]any
-		if err := r.do("POST", path, chunk, &page); err != nil {
-			return nil, err
+		sort.Strings(keys)
+		key := strings.Join(keys, ",")
+		if groups[key] == nil {
+			groupOrder = append(groupOrder, key)
 		}
-		out = append(out, page...)
+		groups[key] = append(groups[key], row)
+	}
+	for _, key := range groupOrder {
+		group := groups[key]
+		for start := 0; start < len(group); start += UpsertChunkSize {
+			end := start + UpsertChunkSize
+			if end > len(group) {
+				end = len(group)
+			}
+			chunk := group[start:end]
+			path := table + "?on_conflict=" + url.QueryEscape(onConflict)
+			var page []map[string]any
+			if err := r.do("POST", path, chunk, &page); err != nil {
+				return nil, err
+			}
+			out = append(out, page...)
+		}
 	}
 	return out, nil
 }

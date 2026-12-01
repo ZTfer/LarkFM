@@ -1,0 +1,8 @@
+{
+  "cases": [
+    {"guid":"  00042  ","link":"https://example.test/episode","enclosure":"https://example.test/audio.mp3","expected":"00042"},
+    {"guid":null,"link":"https://example.test/episode","enclosure":"https://example.test/audio.mp3","expected":"https://example.test/episode"},
+    {"guid":" ","link":" ","enclosure":"https://example.test/audio.mp3","expected":"https://example.test/audio.mp3"},
+    {"guid":null,"link":null,"enclosure":null,"expected":null}
+  ]
+}

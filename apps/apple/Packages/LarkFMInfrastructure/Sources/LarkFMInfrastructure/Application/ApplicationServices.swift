@@ -608,6 +608,7 @@ public final class ApplicationServices {
         guard beginLibraryWrite() else { return }
         defer { endLibraryWrite() }
         try? await historyRepository?.clearHistory()
+        syncScheduler?.requestSync()
         libraryRevision &+= 1
     }
 
@@ -874,12 +875,8 @@ public final class ApplicationServices {
             }
             openProfile(auth: authClient, config: config, session: nil)
         } else {
-            let userID = authClient.session?.userID
             syncScheduler?.stopPeriodic()
             try await authClient.signOut()
-            if let userID, let syncEngine {
-                await syncEngine.clearUserSyncState(userID: userID)
-            }
         }
         syncRevision &+= 1
     }
@@ -976,7 +973,7 @@ public final class ApplicationServices {
     func stopCurrentLibrary() async {
         phase = .loading
         syncScheduler?.stopPeriodic()
-        await syncEngine?.stopAndWait()
+        await syncEngine?.shutdown()
         await refreshCoordinator?.suspend()
         if activeLibraryWrites > 0 {
             await withCheckedContinuation { libraryWriteWaiter = $0 }
@@ -1022,7 +1019,7 @@ public final class ApplicationServices {
     }
 
     public func exportDiagnostics() -> String {
-        DiagnosticsExporter.export(
+        var report = DiagnosticsExporter.export(
             phase: String(describing: phase),
             libraryRevision: libraryRevision,
             queueRevision: queueRevision,
@@ -1033,6 +1030,10 @@ public final class ApplicationServices {
             continuousPlay: PlaybackSettings.continuousPlay(),
             autoDownloadDefault: AutoDownloadSettings.enabled()
         )
+        if let result = lastSyncResult {
+            report += "\nSync status: \(result.status)\nSync failed steps: \(result.failedSteps.joined(separator: ", "))\n"
+        }
+        return report
     }
 
     /// Records a queue tombstone (if mapped) and bumps queue revision / sync debounce.

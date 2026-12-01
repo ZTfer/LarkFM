@@ -35,6 +35,7 @@ final class LibraryModel {
 
     var activeSubscriptions: [SubscriptionSnapshot] = []
     var cancelledSubscriptions: [SubscriptionSnapshot] = []
+    private(set) var recentEpisodes: [FeedKey: [EpisodeSnapshot]] = [:]
     var queue: [QueueEntrySnapshot] = []
     private(set) var activity: [ListeningLibraryItem] = []
     private(set) var hasMoreActivity = false
@@ -64,6 +65,13 @@ final class LibraryModel {
             hasMoreActivity = false
             isLoadingActivity = false
             activityError = nil
+            if selection != .history {
+                historyGeneration &+= 1
+                history = []
+                historyNextOffset = nil
+                isLoadingHistory = false
+            }
+            trimCatalog()
         }
     }
     /// Episodes resolved for queue, favorites, and the open podcast, keyed by feed|episode.
@@ -106,13 +114,16 @@ final class LibraryModel {
         let generation = reloadGeneration
         do {
             let all = try await repository.listSubscriptions(includingCancelled: true)
+            let active = all.filter { $0.status == .active }
+            let recent = try await repository.recentEpisodes(for: active.map(\.feedKey), limitPerFeed: 3)
             let queue = try await services.queueRepository?.listQueue() ?? []
             let favorites = try await services.favoriteRepository?.listFavorites() ?? []
             let rowIDs = Set(queue.map(\.id) + favorites.map(\.id))
             let snapshots = try await services.episodes(withIDs: rowIDs)
             let completed = try await services.completedEpisodeIDs(in: Array(rowIDs))
             guard generation == reloadGeneration, !Task.isCancelled else { return }
-            activeSubscriptions = all.filter { $0.status == .active }
+            activeSubscriptions = active
+            recentEpisodes = recent
             cancelledSubscriptions = all.filter { $0.status == .cancelled }
             self.queue = queue
             self.favorites = favorites
@@ -171,7 +182,7 @@ final class LibraryModel {
             let ids = Set(page.items.map(\.id))
             let snapshots = try await services.episodes(withIDs: ids)
             let completed = playedOnly ? ids : try await services.completedEpisodeIDs(in: Array(ids))
-            guard generation == historyGeneration, playedOnly != showsAllHistory, !Task.isCancelled else { return }
+            guard generation == historyGeneration, !Task.isCancelled else { return }
             if reset {
                 history = page.items
             } else {
@@ -303,7 +314,15 @@ final class LibraryModel {
         }
     }
 
+    private func trimCatalog() {
+        let keys = Set(queue.map(\.id) + favorites.map(\.id) + history.map(\.id)
+            + episodes.map(\.compositeKey) + activity.map(\.id))
+        episodeCatalog = episodeCatalog.filter { keys.contains($0.key) }
+        completedIDs.formIntersection(keys)
+    }
+
     private func remember(_ list: [EpisodeSnapshot]) {
+        trimCatalog()
         for episode in list {
             episodeCatalog[episode.compositeKey] = episode
         }

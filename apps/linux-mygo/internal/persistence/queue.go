@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"database/sql"
+	"time"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
@@ -12,7 +13,7 @@ type queueRepository struct {
 
 func (r *queueRepository) ListQueue() ([]core.QueueEntrySnapshot, error) {
 	rows, err := r.db.Query(`
-SELECT feed_key, episode_key, identity_source, title, enclosure_url, duration_ms, sort_index
+SELECT feed_key, episode_key, identity_source, title, enclosure_url, duration_ms, sort_index, added_at
 FROM queue_entries
 ORDER BY sort_index ASC`)
 	if err != nil {
@@ -31,6 +32,7 @@ ORDER BY sort_index ASC`)
 }
 
 func (r *queueRepository) PlayNext(entry core.QueueEntrySnapshot) (core.QueueInsertResult, error) {
+	stampQueueEntry(&entry)
 	exists, err := r.exists(entry.CompositeKey())
 	if err != nil {
 		return "", err
@@ -56,6 +58,7 @@ func (r *queueRepository) PlayNext(entry core.QueueEntrySnapshot) (core.QueueIns
 }
 
 func (r *queueRepository) AddToEnd(entry core.QueueEntrySnapshot) (core.QueueInsertResult, error) {
+	stampQueueEntry(&entry)
 	exists, err := r.exists(entry.CompositeKey())
 	if err != nil {
 		return "", err
@@ -153,10 +156,10 @@ func insertQueue(db execer, entry core.QueueEntrySnapshot, sortIndex int) error 
 	_, err := db.Exec(`
 INSERT INTO queue_entries(
 	composite_key, feed_key, episode_key, identity_source,
-	title, enclosure_url, duration_ms, sort_index
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+	title, enclosure_url, duration_ms, sort_index, added_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		entry.CompositeKey(), entry.FeedKey.Raw, entry.EpisodeKey.Raw, string(entry.EpisodeKey.Source),
-		entry.Title, nullString(entry.EnclosureURL), nullInt(entry.DurationMs), sortIndex)
+		entry.Title, nullString(entry.EnclosureURL), nullInt(entry.DurationMs), sortIndex, formatOptTime(entry.AddedAt))
 	return err
 }
 
@@ -165,11 +168,11 @@ func scanQueue(scanner interface {
 }) (core.QueueEntrySnapshot, error) {
 	var (
 		feedKey, episodeKey, source, title string
-		enclosure                          sql.NullString
+		enclosure, addedAt                 sql.NullString
 		duration                           sql.NullInt64
 		sortIndex                          int
 	)
-	if err := scanner.Scan(&feedKey, &episodeKey, &source, &title, &enclosure, &duration, &sortIndex); err != nil {
+	if err := scanner.Scan(&feedKey, &episodeKey, &source, &title, &enclosure, &duration, &sortIndex, &addedAt); err != nil {
 		return core.QueueEntrySnapshot{}, err
 	}
 	return core.QueueEntrySnapshot{
@@ -179,7 +182,15 @@ func scanQueue(scanner interface {
 		EnclosureURL: nullStringPtr(enclosure),
 		DurationMs:   nullIntPtr(duration),
 		SortIndex:    sortIndex,
+		AddedAt:      nullTimePtr(addedAt),
 	}, nil
+}
+
+func stampQueueEntry(entry *core.QueueEntrySnapshot) {
+	if entry.AddedAt == nil {
+		now := time.Now().UTC()
+		entry.AddedAt = &now
+	}
 }
 
 func nullInt(v *int) any {

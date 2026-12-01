@@ -41,6 +41,7 @@ func TestMyGoEngineLifecycleWithoutValidAudio(t *testing.T) {
 	}))
 	defer srv.Close()
 	eng.client = srv.Client()
+	eng.allowPrivate = true
 
 	eng.Warm(srv.URL + "/a.mp3")
 	eng.Warm(srv.URL + "/a.mp3") // dedup
@@ -55,7 +56,7 @@ func TestMyGoEngineLifecycleWithoutValidAudio(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	eng.DropWarm()
-	eng.Warm("") // no-op
+	eng.Warm("")            // no-op
 	eng.Warm("/local/path") // non-http no-op
 
 	// Load HTTP may fail at OpenStream for invalid codec; still exercises path.

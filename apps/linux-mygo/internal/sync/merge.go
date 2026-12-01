@@ -43,7 +43,15 @@ func (m *LibraryMerge) MergePodcasts(rows []map[string]any) error {
 		}
 		var feedKey core.FeedKey
 		if feedURL != "" {
-			key, err := m.Lib.EnsureFeed(feedURL, title, strPtr(asString(row["author"])), strPtr(asString(row["description"])), strPtr(asString(row["itunes_artwork_url"])))
+			stamp := parseAnyTime(row["last_updated"])
+			if stamp == nil {
+				stamp = parseAnyTime(row["updated_at"])
+			}
+			if stamp == nil {
+				zero := time.Unix(0, 0)
+				stamp = &zero
+			}
+			key, err := m.Lib.EnsureFeed(feedURL, title, strPtr(asString(row["author"])), strPtr(asString(row["description"])), strPtr(asString(row["itunes_artwork_url"])), *stamp)
 			if err != nil {
 				failures++
 				log.Printf("[SYNC] merge podcast feed failed: %v", err)
@@ -91,7 +99,7 @@ func (m *LibraryMerge) MergeEpisodes(rows []map[string]any) error {
 		audio := asString(row["audio_url"])
 		link := asString(row["link"])
 		var guidPtr, linkPtr, audioPtr *string
-		if guid != "" {
+		if guid != "" && guid != link && guid != audio {
 			guidPtr = &guid
 		}
 		if link != "" {
@@ -102,27 +110,31 @@ func (m *LibraryMerge) MergeEpisodes(rows []map[string]any) error {
 		}
 		pub := parseAnyTime(row["pub_date"])
 		epKey := core.ResolveEpisodeKey(guidPtr, linkPtr, audioPtr, strPtr(title), pub)
+		if existing, err := m.Store.FetchEpisodeMapByCloudID(cloudID); err != nil {
+			failures++
+			continue
+		} else if existing != nil && existing.FeedKey == pm.FeedKey {
+			epKey = &existing.EpisodeKey
+		}
 		if epKey == nil {
 			continue
 		}
 		var dur *int
 		if d := asInt(row["duration"]); d > 0 {
 			ms := d * 1000
-			if d > 100000 { // already ms-ish
-				ms = d
-			}
 			dur = &ms
 		}
 		ep := core.CatalogEpisode{
-			FeedKey:      pm.FeedKey,
-			EpisodeKey:   *epKey,
-			Title:        title,
-			GUID:         guidPtr,
-			Link:         linkPtr,
-			EnclosureURL: audioPtr,
-			PubDate:      pub,
-			DurationMs:   dur,
-			Summary:      strPtr(asString(row["description"])),
+			FeedKey:          pm.FeedKey,
+			EpisodeKey:       *epKey,
+			Title:            title,
+			GUID:             guidPtr,
+			Link:             linkPtr,
+			EnclosureURL:     audioPtr,
+			PubDate:          pub,
+			DurationMs:       dur,
+			Summary:          strPtr(asString(row["description"])),
+			ContentUpdatedAt: parseAnyTime(row["updated_at"]),
 		}
 		if err := m.Lib.UpsertEpisode(ep); err != nil {
 			failures++
@@ -201,35 +213,42 @@ func (m *LibraryMerge) MergePlaybackHistory(rows []map[string]any) error {
 			continue
 		}
 		em, err := m.Store.FetchEpisodeMapByCloudID(epCloud)
-		if err != nil || em == nil {
+		if err != nil {
+			return err
+		}
+		if em == nil {
 			continue
 		}
-		pos := asInt(row["last_played_position_ms"])
 		playedAt := parseAnyTime(row["last_update_time"])
 		if playedAt == nil {
-			now := time.Now().UTC()
-			playedAt = &now
+			continue
 		}
-		if local, err := m.Lib.FetchEpisodeState(em.FeedKey, em.EpisodeKey); err == nil && local != nil {
-			if !playedAt.After(local.LastPlayedAt) {
-				continue
-			}
-		}
+		deleted := asBool(row["is_deleted"])
 		title := asString(row["title"])
-		_ = m.Lib.UpsertProgress(core.EpisodeStateSnapshot{
-			FeedKey:      em.FeedKey,
-			EpisodeKey:   em.EpisodeKey,
-			PositionMs:   pos,
-			IsCompleted:  asBool(row["is_played"]),
+		if err := m.Lib.UpsertHistory(core.ListeningHistorySnapshot{
+			FeedKey: em.FeedKey, EpisodeKey: em.EpisodeKey, Title: title,
+			LastListenedAt: *playedAt, IsDeleted: deleted,
+		}); err != nil {
+			return err
+		}
+		if deleted || row["last_played_position_ms"] == nil {
+			continue
+		}
+		local, err := m.Lib.FetchEpisodeState(em.FeedKey, em.EpisodeKey)
+		if err != nil {
+			return err
+		}
+		if local != nil && !playedAt.After(local.LastPlayedAt) {
+			continue
+		}
+		if err := m.Lib.UpsertProgress(core.EpisodeStateSnapshot{
+			FeedKey: em.FeedKey, EpisodeKey: em.EpisodeKey, Title: title,
+			PositionMs:   asInt(row["last_played_position_ms"]),
+			IsCompleted:  asBool(row["is_played"]) || asString(row["status"]) == "completed",
 			LastPlayedAt: *playedAt,
-			Title:        title,
-		})
-		_ = m.Lib.UpsertHistory(core.ListeningHistorySnapshot{
-			FeedKey:        em.FeedKey,
-			EpisodeKey:     em.EpisodeKey,
-			Title:          title,
-			LastListenedAt: *playedAt,
-		})
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -314,6 +333,7 @@ func (m *LibraryMerge) MergeQueueItems(rows []map[string]any, userID string) err
 	}
 	cloudEpisodeIDs := map[string]struct{}{}
 	var pulled []core.QueueEntrySnapshot
+	addedByEpisode := make(map[string]*time.Time)
 	for _, row := range rows {
 		episodeID := asString(row["episode_id"])
 		if episodeID == "" {
@@ -330,9 +350,11 @@ func (m *LibraryMerge) MergeQueueItems(rows []map[string]any, userID string) err
 		if mapping == nil {
 			continue
 		}
+		addedByEpisode[episodeID] = parseAnyTime(row["added_at"])
 		pulled = append(pulled, core.QueueEntrySnapshot{
 			FeedKey: mapping.FeedKey, EpisodeKey: mapping.EpisodeKey,
 			Title: asString(row["episode_guid"]), SortIndex: asInt(row["position"]),
+			AddedAt: parseAnyTime(row["added_at"]),
 		})
 	}
 	sort.SliceStable(pulled, func(i, j int) bool { return pulled[i].SortIndex < pulled[j].SortIndex })
@@ -349,6 +371,9 @@ func (m *LibraryMerge) MergeQueueItems(rows []map[string]any, userID string) err
 			return err
 		}
 		if mapping != nil {
+			if item.AddedAt == nil {
+				item.AddedAt = addedByEpisode[mapping.CloudEpisodeID]
+			}
 			_, synced := known[mapping.CloudEpisodeID]
 			_, stillInCloud := cloudEpisodeIDs[mapping.CloudEpisodeID]
 			if synced && !stillInCloud {

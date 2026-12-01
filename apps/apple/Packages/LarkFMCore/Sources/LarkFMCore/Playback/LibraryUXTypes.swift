@@ -38,6 +38,7 @@ public struct ListeningHistorySnapshot: Hashable, Sendable, Identifiable {
     public let enclosureURL: String?
     public let durationMs: Int?
     public let lastListenedAt: Date
+    public let isDeleted: Bool
 
     public init(
         feedKey: FeedKey,
@@ -45,7 +46,8 @@ public struct ListeningHistorySnapshot: Hashable, Sendable, Identifiable {
         title: String,
         enclosureURL: String? = nil,
         durationMs: Int? = nil,
-        lastListenedAt: Date = Date()
+        lastListenedAt: Date = Date(),
+        isDeleted: Bool = false
     ) {
         self.feedKey = feedKey
         self.episodeKey = episodeKey
@@ -53,6 +55,7 @@ public struct ListeningHistorySnapshot: Hashable, Sendable, Identifiable {
         self.enclosureURL = enclosureURL
         self.durationMs = durationMs
         self.lastListenedAt = lastListenedAt
+        self.isDeleted = isDeleted
     }
 }
 
@@ -76,7 +79,14 @@ public struct ListeningHistoryPage: Sendable {
 
 public protocol ListeningHistoryRepository: Sendable {
     func listHistory(limit: Int) async throws -> [ListeningHistorySnapshot]
+    func syncHistory() async throws -> [ListeningHistorySnapshot]
     func upsertHistory(_ item: ListeningHistorySnapshot) async throws
     func clearHistory() async throws
     func removeAll(forFeedKey feedKey: FeedKey) async throws
+}
+
+public extension ListeningHistoryRepository {
+    func syncHistory() async throws -> [ListeningHistorySnapshot] {
+        try await listHistory(limit: 0)
+    }
 }

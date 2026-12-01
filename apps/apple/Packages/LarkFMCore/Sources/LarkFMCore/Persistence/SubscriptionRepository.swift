@@ -49,6 +49,8 @@ public protocol SubscriptionRepository: FeedRefreshRepository {
         limit: AutoDownloadLimit
     ) async throws -> SubscriptionSnapshot
     func listEpisodes(feedKey: FeedKey, limit: Int, offset: Int) async throws -> [EpisodeSnapshot]
+    func recentEpisodes(for feedKeys: [FeedKey], limitPerFeed: Int) async throws -> [FeedKey: [EpisodeSnapshot]]
+    func episode(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeSnapshot?
     /// Search podcast titles and episode titles (local only).
     func searchTitles(query: String, limit: Int) async throws -> [SearchHit]
     func searchPage(query: String, kind: SearchHit.Kind, limit: Int, offset: Int) async throws -> SearchPage
@@ -81,6 +83,19 @@ public extension FeedRefreshRepository {
 }
 
 public extension SubscriptionRepository {
+    func recentEpisodes(for feedKeys: [FeedKey], limitPerFeed: Int) async throws -> [FeedKey: [EpisodeSnapshot]] {
+        var result: [FeedKey: [EpisodeSnapshot]] = [:]
+        for key in feedKeys {
+            result[key] = try await listEpisodes(feedKey: key, limit: limitPerFeed, offset: 0)
+        }
+        return result
+    }
+
+    func episode(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeSnapshot? {
+        let episodes = try await listEpisodes(feedKey: feedKey, limit: 0, offset: 0)
+        return episodes.first { $0.episodeKey == episodeKey }
+    }
+
     func activateCloudSubscription(feedKey: FeedKey, subscribedAt: Date) async throws {
         if try await fetchSubscription(feedKey: feedKey) != nil {
             _ = try await resubscribe(feedKey: feedKey)
@@ -106,6 +121,12 @@ public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {
     public let guid: String?
     public let link: String?
     public let contentUpdatedAt: Date?
+
+    public var cloudGUID: String? {
+        [guid, link, enclosureURL].compactMap { value in
+            value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.first { !$0.isEmpty }
+    }
 
     public init(
         feedKey: FeedKey,

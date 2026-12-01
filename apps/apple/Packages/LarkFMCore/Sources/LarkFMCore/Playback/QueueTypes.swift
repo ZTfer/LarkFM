@@ -10,6 +10,7 @@ public struct QueueEntrySnapshot: Hashable, Sendable, Identifiable {
     public let enclosureURL: String?
     public let durationMs: Int?
     public let sortIndex: Int
+    public let addedAt: Date?
 
     public init(
         feedKey: FeedKey,
@@ -17,7 +18,8 @@ public struct QueueEntrySnapshot: Hashable, Sendable, Identifiable {
         title: String,
         enclosureURL: String? = nil,
         durationMs: Int? = nil,
-        sortIndex: Int
+        sortIndex: Int,
+        addedAt: Date? = Date()
     ) {
         self.feedKey = feedKey
         self.episodeKey = episodeKey
@@ -25,6 +27,7 @@ public struct QueueEntrySnapshot: Hashable, Sendable, Identifiable {
         self.enclosureURL = enclosureURL
         self.durationMs = durationMs
         self.sortIndex = sortIndex
+        self.addedAt = addedAt
     }
 
     public var playbackIdentity: EpisodePlaybackIdentity? {

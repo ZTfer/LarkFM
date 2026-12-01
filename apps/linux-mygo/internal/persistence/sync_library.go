@@ -18,16 +18,28 @@ func NewSyncLibrary(store *Store) *SyncLibrary {
 	return &SyncLibrary{store: store}
 }
 
+func (l *SyncLibrary) LastUserID() (string, error) {
+	id, _, err := l.store.Settings().Get(core.SettingLastUserID)
+	return id, err
+}
+
+func (l *SyncLibrary) ListSyncHistory() ([]core.ListeningHistorySnapshot, error) {
+	return (&historyRepository{db: l.store.db}).listHistory(true, -1)
+}
+
 func (l *SyncLibrary) ListSubscriptions(includingCancelled bool) ([]core.SubscriptionSnapshot, error) {
 	return l.store.Subscriptions().ListSubscriptions(includingCancelled)
 }
 
-func (l *SyncLibrary) EnsureFeed(canonicalURL, title string, author, summary, artwork *string) (core.FeedKey, error) {
+func (l *SyncLibrary) EnsureFeed(canonicalURL, title string, author, summary, artwork *string, updatedAt ...time.Time) (core.FeedKey, error) {
 	key, canonical, err := core.FeedKeyFromRawURL(canonicalURL)
 	if err != nil {
 		return core.FeedKey{}, err
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	stamp := time.Now().UTC()
+	if len(updatedAt) > 0 {
+		stamp = updatedAt[0]
+	}
 	_, err = l.store.db.Exec(`
 INSERT INTO feeds(feed_key, canonical_url, title, author, summary, artwork_url, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -37,7 +49,8 @@ ON CONFLICT(feed_key) DO UPDATE SET
 	summary = COALESCE(excluded.summary, feeds.summary),
 	artwork_url = COALESCE(excluded.artwork_url, feeds.artwork_url),
 	updated_at = excluded.updated_at
-`, key.Raw, canonical, title, nullString(author), nullString(summary), nullString(artwork), now)
+WHERE julianday(excluded.updated_at) > julianday(feeds.updated_at)
+`, key.Raw, canonical, title, nullString(author), nullString(summary), nullString(artwork), stamp.UTC().Format(time.RFC3339Nano))
 	return key, err
 }
 
@@ -60,8 +73,8 @@ func (l *SyncLibrary) UpsertEpisode(ep core.CatalogEpisode) error {
 	_, err := l.store.db.Exec(`
 INSERT INTO episodes(
 	composite_key, feed_key, episode_key, identity_source, title, guid, link, enclosure_url,
-	pub_date, duration_ms, summary, author
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	pub_date, duration_ms, summary, author, content_updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(composite_key) DO UPDATE SET
 	title = excluded.title,
 	guid = COALESCE(excluded.guid, episodes.guid),
@@ -70,10 +83,13 @@ ON CONFLICT(composite_key) DO UPDATE SET
 	pub_date = COALESCE(excluded.pub_date, episodes.pub_date),
 	duration_ms = COALESCE(excluded.duration_ms, episodes.duration_ms),
 	summary = COALESCE(excluded.summary, episodes.summary),
-	author = COALESCE(excluded.author, episodes.author)
+	author = COALESCE(excluded.author, episodes.author),
+	content_updated_at = COALESCE(excluded.content_updated_at, episodes.content_updated_at)
+WHERE episodes.content_updated_at IS NULL
+	OR julianday(excluded.content_updated_at) > julianday(episodes.content_updated_at)
 `, ep.CompositeKey(), ep.FeedKey.Raw, ep.EpisodeKey.Raw, string(ep.EpisodeKey.Source), ep.Title,
 		nullString(ep.GUID), nullString(ep.Link), nullString(ep.EnclosureURL), formatOptTime(ep.PubDate),
-		nullInt(ep.DurationMs), nullString(ep.Summary), nullString(ep.Author))
+		nullInt(ep.DurationMs), nullString(ep.Summary), nullString(ep.Author), formatOptTime(ep.ContentUpdatedAt))
 	return err
 }
 

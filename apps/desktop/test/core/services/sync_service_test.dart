@@ -324,7 +324,7 @@ void main() {
 
         final map = episodeToCloudMap(episode);
 
-        expect(map.containsKey('guid'), isFalse);
+        expect(map['guid'], equals(episode.audioUrl));
         expect(map.containsKey('artwork_url'), isFalse);
         expect(map.containsKey('duration'), isFalse);
         expect(map.containsKey('id'), isFalse);

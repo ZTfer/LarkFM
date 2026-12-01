@@ -14,12 +14,13 @@ import (
 type Engine struct {
 	mu sync.Mutex
 
-	auth    AuthClient
-	remote  Remote
-	store   core.SyncStore
-	lib     Library
-	merge   MergeHook
-	syncing bool
+	auth         AuthClient
+	remote       Remote
+	store        core.SyncStore
+	lib          Library
+	merge        MergeHook
+	syncing      bool
+	episodeGUIDs map[string]string
 }
 
 // NewEngine builds a sync engine. lib may be nil for transport-only contract tests.
@@ -63,6 +64,8 @@ func (e *Engine) Sync() core.SyncResult {
 		return core.SyncResult{Status: core.SyncFailed, Error: "sync dependencies missing"}
 	}
 
+	cycleStarted := time.Now().UTC()
+	e.episodeGUIDs = make(map[string]string)
 	log.Printf("🔄 [SYNC] Starting sync...")
 	result := core.SyncResult{Status: core.SyncSuccess}
 	_ = e.remote.EnsureProfile(sess.UserID, sess.Email)
@@ -178,8 +181,8 @@ func (e *Engine) Sync() core.SyncResult {
 		name string
 		fn   func() error
 	}{
-		{"push_podcasts", e.pushPodcasts},
-		{"push_episodes", e.pushEpisodes},
+		{"push_podcasts", func() error { return e.pushPodcasts(since) }},
+		{"push_episodes", func() error { return e.pushEpisodes(since) }},
 		{"push_subscriptions", func() error { return e.pushSubscriptions(sess.UserID) }},
 		{"push_playback_history", e.pushPlaybackHistory},
 		{"push_favorites", func() error { return e.pushFavorites(sess.UserID) }},
@@ -197,7 +200,12 @@ func (e *Engine) Sync() core.SyncResult {
 
 	if len(result.FailedSteps) == 0 {
 		now := time.Now().UTC()
-		_ = e.store.SetMeta(sess.UserID, core.SyncMetaLastSync, now.Format(time.RFC3339Nano))
+		if err := e.store.SetMeta(sess.UserID, core.SyncMetaLastSync, cycleStarted.Format(time.RFC3339Nano)); err != nil {
+			result.FailedSteps = append(result.FailedSteps, "save_cursor")
+			result.Error = err.Error()
+			result.Status = core.SyncPartial
+			return result
+		}
 		result.CompletedAt = &now
 		result.Status = core.SyncSuccess
 		log.Printf("✅ [SYNC] Sync completed at %s", now.Format(time.RFC3339))

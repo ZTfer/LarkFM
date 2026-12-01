@@ -120,7 +120,8 @@ public actor QueueStore: QueueRepository {
             title: entry.title,
             enclosureURL: entry.enclosureURL,
             durationMs: entry.durationMs,
-            sortIndex: sortIndex
+            sortIndex: sortIndex,
+            addedAt: entry.addedAt
         )
     }
 
@@ -140,7 +141,8 @@ public actor QueueStore: QueueRepository {
             title: record.title,
             enclosureURL: record.enclosureURL,
             durationMs: record.durationMs,
-            sortIndex: record.sortIndex
+            sortIndex: record.sortIndex,
+            addedAt: record.addedAt
         )
     }
 

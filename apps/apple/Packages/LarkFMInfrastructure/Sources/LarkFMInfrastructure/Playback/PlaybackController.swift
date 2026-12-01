@@ -12,7 +12,8 @@ public final class PlaybackController {
     public private(set) var durationMs: Int?
     public private(set) var rate: Double
     public private(set) var isCompletedOverride: Bool?
-    public private(set) var progressRevision = 0
+    public private(set) var resumabilityRevision = 0
+    private var lastPublishedResumability: Bool?
 
     public var continuousPlay: Bool {
         didSet { PlaybackSettings.setContinuousPlay(continuousPlay, defaults: playbackDefaults) }
@@ -362,6 +363,7 @@ public final class PlaybackController {
         hasValidPosition = false
         hasStartedPlayback = false
         lastHistoryPosition = nil
+        lastPublishedResumability = nil
         isCompletedOverride = nil
         engine.setRate(Float(rate))
         publishNowPlaying()
@@ -550,7 +552,11 @@ public final class PlaybackController {
         do {
             try await stateRepository.upsertProgress(snapshot)
             lastPersistedAt = now
-            progressRevision &+= 1
+            let resumable = position > 0 && !completed
+            if lastPublishedResumability != resumable {
+                lastPublishedResumability = resumable
+                resumabilityRevision &+= 1
+            }
             positionMs = position
             durationMs = duration
             if hasStartedPlayback, lastHistoryPosition != position {

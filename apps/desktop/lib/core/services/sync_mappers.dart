@@ -65,6 +65,15 @@ Map<String, dynamic> podcastToCloudMap(Podcast p) {
   return map;
 }
 
+/// First publisher identity available for the shared episode conflict key.
+String? episodeCloudGuid(Episode episode) {
+  for (final candidate in [episode.guid, episode.link, episode.audioUrl]) {
+    final value = candidate?.trim();
+    if (value != null && value.isNotEmpty) return value;
+  }
+  return null;
+}
+
 /// Converts an [Episode] to a cloud-compatible map.
 ///
 /// Extracted as a top-level function so that tests verify the exact
@@ -80,7 +89,8 @@ Map<String, dynamic> episodeToCloudMap(Episode e) {
     'updated_at': e.updatedAt.toUtc().toIso8601String(),
   };
 
-  if (e.guid != null) map['guid'] = e.guid;
+  final guid = episodeCloudGuid(e);
+  if (guid != null) map['guid'] = guid;
   if (e.artworkUrl != null) map['artwork_url'] = e.artworkUrl;
   if (e.duration != null) map['duration'] = e.duration;
   if (e.itunesArtworkUrl != null) {

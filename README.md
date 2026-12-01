@@ -67,7 +67,7 @@ packages/
 ├── contracts/        # native-v1 feed, behavior, and sync text; api/ and parity/ are empty
 ├── design/           # Brand semantics and assets; generators added when needed
 └── i18n/             # Shared string keys and translations (phase 2)
-supabase/             # migrations placeholder only; no config, seed, or SQL
+supabase/             # native-v1 sync schema and row-level security
 docs/                 # Database, sync, downloads, theming, and other guides
 scripts/              # Includes the Apple synthetic-library baseline script
 

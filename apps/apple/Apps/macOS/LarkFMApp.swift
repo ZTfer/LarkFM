@@ -7,6 +7,7 @@ import SwiftUI
 struct LarkFMApp: App {
     @NSApplicationDelegateAdaptor(LarkFMAppDelegate.self) private var appDelegate
     @State private var services = ApplicationServices(isolatesCloudLibraries: true, cloudAccountsEnabled: false)
+    @FocusedValue(\.openLibrarySearch) private var openLibrarySearch
     @State private var googleAuthentication = GoogleAuthenticationSession()
 
     var body: some Scene {
@@ -30,28 +31,37 @@ struct LarkFMApp: App {
                     services.refreshAll()
                 }
                 .keyboardShortcut("r", modifiers: [.command])
+                Button("Search") { openLibrarySearch?() }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .disabled(openLibrarySearch == nil)
                 Divider()
                 Button("Play/Pause") {
                     services.playback?.togglePlayPause()
                 }
-                .keyboardShortcut("p", modifiers: [.command])
+                .keyboardShortcut("p", modifiers: [.command, .control])
                 Button("Stop Playback") { services.playback?.stopAndClear() }
                     .disabled(services.playback?.current == nil)
                 Button("Skip Backward") {
                     services.playback?.skipBackward()
                 }
-                .keyboardShortcut(.leftArrow, modifiers: [.command])
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .control])
                 Button("Skip Forward") {
                     services.playback?.skipForward()
                 }
-                .keyboardShortcut(.rightArrow, modifiers: [.command])
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
                 Divider()
                 Button("Export Diagnostics") {
                     let text = services.exportDiagnostics()
                     let panel = NSSavePanel()
                     panel.nameFieldStringValue = "larkfm-diagnostics.txt"
                     if panel.runModal() == .OK, let url = panel.url {
-                        try? text.write(to: url, atomically: true, encoding: .utf8)
+                        do {
+                            try text.write(to: url, atomically: true, encoding: .utf8)
+                        } catch {
+                            let alert = NSAlert(error: error)
+                            alert.messageText = String(localized: "Could Not Export Diagnostics")
+                            alert.runModal()
+                        }
                     }
                 }
             }

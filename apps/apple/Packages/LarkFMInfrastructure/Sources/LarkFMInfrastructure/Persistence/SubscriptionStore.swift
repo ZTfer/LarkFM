@@ -90,10 +90,10 @@ public actor SubscriptionStore: SubscriptionRepository {
                 feedKey: key,
                 statusRaw: SubscriptionStatus.active.rawValue,
                 autoDownloadEnabled: AutoDownloadSettings.enabled(),
-                autoDownloadLimit: AutoDownloadSettings.limit().rawValue,
-                feed: feed
+                autoDownloadLimit: AutoDownloadSettings.limit().rawValue
             )
             modelContext.insert(subscription)
+            subscription.feed = feed
         }
 
         try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
@@ -210,6 +210,7 @@ public actor SubscriptionStore: SubscriptionRepository {
         let key = feedKey.rawValue
         let finalNormalized = try finalURL.map { try FeedURLNormalizer.normalize($0.absoluteString) }
         do {
+            let previousURL = feed.canonicalURL
             if let finalNormalized {
                 try ensureAlias(aliasURL: finalNormalized.absoluteString, feedKey: key)
                 if finalNormalized.absoluteString != feed.canonicalURL {
@@ -220,11 +221,16 @@ public actor SubscriptionStore: SubscriptionRepository {
 
             let upsert = try upsertEpisodes(feedKey: key, episodes: parsed.episodes)
             let checkedAt = Date()
-            feed.title = parsed.title
-            feed.author = parsed.author
-            feed.summary = parsed.summary.isEmpty ? nil : parsed.summary
-            feed.artworkURL = parsed.artworkURL
-            feed.updatedAt = checkedAt
+            let summary = parsed.summary.isEmpty ? nil : parsed.summary
+            if previousURL != feed.canonicalURL || feed.title != parsed.title
+                || feed.author != parsed.author || feed.summary != summary || feed.artworkURL != parsed.artworkURL
+            {
+                feed.title = parsed.title
+                feed.author = parsed.author
+                feed.summary = summary
+                feed.artworkURL = parsed.artworkURL
+                feed.updatedAt = checkedAt
+            }
             subscription.lastRefreshedAt = checkedAt
             subscription.lastRefreshError = nil
             try Task.checkCancellation()
@@ -306,10 +312,12 @@ public actor SubscriptionStore: SubscriptionRepository {
             existing.statusRaw = SubscriptionStatus.active.rawValue
         } else {
             guard let feed = try fetchFeed(feedKey: key) else { return }
-            modelContext.insert(SubscriptionRecord(
+            let subscription = SubscriptionRecord(
                 feedKey: key, statusRaw: SubscriptionStatus.active.rawValue,
-                subscribedAt: subscribedAt, autoDownloadEnabled: false, feed: feed
-            ))
+                subscribedAt: subscribedAt, autoDownloadEnabled: false
+            )
+            modelContext.insert(subscription)
+            subscription.feed = feed
         }
         try saveOrRollback()
     }
@@ -430,12 +438,34 @@ public actor SubscriptionStore: SubscriptionRepository {
     public func listEpisodes(feedKey: FeedKey, limit: Int, offset: Int) async throws -> [EpisodeSnapshot] {
         var descriptor = FetchDescriptor<EpisodeRecord>(
             predicate: #Predicate { $0.feedKey == feedKey.rawValue },
-            sortBy: [SortDescriptor(\.pubDate, order: .reverse)]
+            sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
         )
         descriptor.fetchLimit = limit
         descriptor.fetchOffset = offset
         let records = try modelContext.fetch(descriptor)
         return records.map(makeEpisodeSnapshot(from:))
+    }
+
+    public func recentEpisodes(for feedKeys: [FeedKey], limitPerFeed: Int) async throws -> [FeedKey: [EpisodeSnapshot]] {
+        guard !feedKeys.isEmpty, limitPerFeed > 0 else { return [:] }
+        let ids = feedKeys.map(\.rawValue)
+        let descriptor = FetchDescriptor<EpisodeRecord>(
+            predicate: #Predicate { ids.contains($0.feedKey) },
+            sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
+        )
+        var results: [FeedKey: [EpisodeSnapshot]] = [:]
+        var remaining = Set(feedKeys)
+        for record in try modelContext.fetch(descriptor, batchSize: 128) {
+            try Task.checkCancellation()
+            let feedKey = FeedKey(rawValue: record.feedKey)
+            guard remaining.contains(feedKey) else { continue }
+            results[feedKey, default: []].append(makeEpisodeSnapshot(from: record))
+            if results[feedKey]?.count == limitPerFeed {
+                remaining.remove(feedKey)
+                if remaining.isEmpty { break }
+            }
+        }
+        return results
     }
 
     public func updateAutoDownload(
@@ -455,7 +485,7 @@ public actor SubscriptionStore: SubscriptionRepository {
         return snapshot
     }
 
-    public func episode(feedKey: FeedKey, episodeKey: EpisodeKey) throws -> EpisodeSnapshot? {
+    public func episode(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeSnapshot? {
         try fetchEpisode(compositeKey: "\(feedKey.rawValue)|\(episodeKey.rawValue)")
             .map(makeEpisodeSnapshot(from:))
     }
@@ -625,12 +655,21 @@ public actor SubscriptionStore: SubscriptionRepository {
             )
         }
 
+        // Preserve already-persisted link keys when only URL spelling differs.
+        let linkRecords = Dictionary(grouping: existingViews.compactMap { pair -> (String, EpisodeRecord)? in
+            guard pair.1.episodeKey.source == .link,
+                  let key = EpisodeKey.resolve(guid: nil, link: pair.1.link, enclosureURL: nil, title: nil, pubDate: nil)
+            else { return nil }
+            return (key.rawValue, pair.0)
+        }, by: { $0.0 })
+        let existingIdentities = existingViews.map(\.1)
+
         var inserted: [EpisodeSnapshot] = []
         var hasDeferredIdentityUpgrades = false
         for episode in episodes {
             if let upgrade = EpisodeIdentityUpgrade.uniqueUpgradeCandidate(
                 incoming: episode,
-                existing: existingViews.map(\.1)
+                existing: existingIdentities
             ),
                let pair = existingViews.first(where: { $0.1.episodeKey == upgrade.episodeKey }) {
                 let record = pair.0
@@ -650,6 +689,10 @@ public actor SubscriptionStore: SubscriptionRepository {
             let composite = "\(feedKey)|\(episode.episodeKey.rawValue)"
             if let existing = try fetchEpisode(compositeKey: composite) {
                 applyEpisodeFields(existing, from: episode)
+            } else if episode.episodeKey.source == .link,
+                      let equivalent = linkRecords[episode.episodeKey.rawValue], equivalent.count == 1,
+                      let record = equivalent.first?.1 {
+                applyEpisodeFields(record, from: episode)
             } else {
                 let record = EpisodeRecord(
                     feedKey: feedKey,

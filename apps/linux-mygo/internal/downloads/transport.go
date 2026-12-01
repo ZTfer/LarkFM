@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/netpolicy"
@@ -72,36 +71,18 @@ func (t *Transport) Download(ctx context.Context, url, destPath string, onProgre
 	defer resp.Body.Close()
 
 	var offset int64
-	var total int64 = -1
+	total := resp.ContentLength
 	switch resp.StatusCode {
 	case http.StatusOK:
-		offset = 0
-		if cl := resp.Header.Get("Content-Length"); cl != "" {
-			if n, err := strconv.ParseInt(cl, 10, 64); err == nil {
-				total = n
-			}
-		}
-		if existing > 0 {
-			// Server ignored Range; restart.
-			if err := os.Truncate(destPath, 0); err != nil && !os.IsNotExist(err) {
-				return err
-			}
-		}
+		// A server that ignores Range returns the full file.
 	case http.StatusPartialContent:
-		offset = existing
-		if cr := resp.Header.Get("Content-Range"); cr != "" {
-			// bytes start-end/total
-			var start, end, full int64
-			if _, err := fmt.Sscanf(cr, "bytes %d-%d/%d", &start, &end, &full); err == nil {
-				total = full
-				offset = start
-			}
+		var start, end, full int64
+		rangeHeader := resp.Header.Get("Content-Range")
+		_, err := fmt.Sscanf(rangeHeader, "bytes %d-%d/%d", &start, &end, &full)
+		if err != nil || start != existing || end < start || full != end+1 {
+			return fmt.Errorf("invalid download Content-Range %q", rangeHeader)
 		}
-		if cl := resp.Header.Get("Content-Length"); total < 0 && cl != "" {
-			if n, err := strconv.ParseInt(cl, 10, 64); err == nil {
-				total = existing + n
-			}
-		}
+		offset, total = start, full
 	default:
 		return fmt.Errorf("download HTTP %d", resp.StatusCode)
 	}
@@ -151,8 +132,11 @@ func (t *Transport) Download(ctx context.Context, url, destPath string, onProgre
 			return err
 		}
 	}
+	if written == 0 || (total >= 0 && written != total) {
+		return fmt.Errorf("incomplete download (%d of %d bytes): %w", written, total, io.ErrUnexpectedEOF)
+	}
 	if onProgress != nil && total > 0 {
 		onProgress(1)
 	}
-	return nil
+	return f.Close()
 }

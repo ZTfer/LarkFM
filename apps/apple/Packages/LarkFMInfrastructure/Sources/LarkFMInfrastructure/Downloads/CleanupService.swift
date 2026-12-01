@@ -54,8 +54,10 @@ public final class CleanupService {
     }
 
     public func usage() async -> (audio: Int64, artwork: Int64) {
-        let audio = files.listRelativeFiles().compactMap { files.byteSize(relativePath: $0) }.reduce(0, +)
-        return (audio, await artwork.diskUsage().bytes)
+        async let audio = Task.detached(priority: .utility) { [files] in
+            files.listRelativeFiles().compactMap { files.byteSize(relativePath: $0) }.reduce(0, +)
+        }.value
+        return await (audio, artwork.diskUsage().bytes)
     }
 
     public func estimate(_ scope: CleanupScope) async -> CleanupEstimate {

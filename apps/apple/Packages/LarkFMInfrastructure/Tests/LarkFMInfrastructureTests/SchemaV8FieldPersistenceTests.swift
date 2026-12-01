@@ -1,3 +1,4 @@
+import CoreData
 import Foundation
 import SwiftData
 import Testing
@@ -5,11 +6,87 @@ import Testing
 @testable import LarkFMInfrastructure
 
 struct SchemaV8FieldPersistenceTests {
-    @Test func migrationPlanSchemasHaveDistinctModelSets() {
-        let signatures = LarkFMMigrationPlan.schemas.map { schema in
-            schema.models.map { String(reflecting: $0) }.sorted().joined(separator: "|")
+    @Test func persistedSchemaFingerprints() throws {
+        // SwiftData writes these entity version hashes into the on-disk Core Data metadata.
+        let expected = [
+            "1.0.0": "72557bcd760c3993946962c297d601d22c664ac2a39feddd6740fdc81ca5e34c",
+            "2.0.0": "9b1ca8bdfb2965f63d11eda4a673598e12f5f1815d010455cfa13c78c4c06ff3",
+            "3.0.0": "effa992f7d04032935ea7be72cde33547dac3df706484ab866937241d7b10c42",
+            "4.0.0": "5a385222681175c2f3e1d2d811badc9b5a013d1cca931434be1e1e89c0aa7365",
+            "5.0.0": "faf8873171e980b553858617d76cf4a0f9c842a0fabbcd31036c2bde26713059",
+            "5.1.0": "b6aa4915b1757bef1160638f06f104e18cbb0986b790e0647acd360b5cfd68d2",
+            "6.0.0": "147cee8874f0d9b639387606fe67bb9c990c6506d301257ac88b0591b0044740",
+            "7.0.0": "463b1b1155be6da09a5f31ea06aac5571cdc2d79af32471ccdd49b39775d8351",
+            "8.0.0": "9fcf702a16c6cc4d7bcfb91b14553fd56ef7a0ca8c6c5d519449fb791cd3a2da",
+            "9.0.0": "6df329c4e7974054e2cd7011be479c380a41ade5e16676a5ce5c442ea4139571",
+        ]
+        #expect(expected.count == LarkFMMigrationPlan.schemas.count)
+        for stage in LarkFMMigrationPlan.schemas {
+            let configuration = try PersistenceStoreConfiguration.temporaryDisk()
+            let url = try #require(configuration.storeURL)
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            let schema = Schema(versionedSchema: stage)
+            do {
+                let config = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+                _ = try ModelContainer(for: schema, configurations: [config])
+            }
+            let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(
+                ofType: NSSQLiteStoreType, at: url, options: nil
+            )
+            let hashes = try #require(metadata[NSStoreModelVersionHashesKey] as? [String: Data])
+            let fingerprint = CryptoHashing.sha256Hex(
+                hashes.keys.sorted().compactMap { name in hashes[name].map { name + "=" + $0.base64EncodedString() } }
+                    .joined(separator: "\n")
+            )
+            #expect(fingerprint == expected[stage.versionIdentifier.description], "Schema \(stage.versionIdentifier) changed")
         }
-        #expect(Set(signatures).count == signatures.count)
+    }
+
+    @Test func v1StoreMigratesItsSubscriptionAndFeed() async throws {
+        let configuration = try PersistenceStoreConfiguration.temporaryDisk()
+        let storeURL = try #require(configuration.storeURL)
+        defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
+
+        do {
+            let schema = Schema(versionedSchema: LarkFMSchemaV1.self)
+            let config = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
+            let context = ModelContext(try ModelContainer(for: schema, configurations: [config]))
+            let feed = LarkFMSchemaV1.FeedRecord(
+                feedKey: "legacy-v1", canonicalURL: "https://example.test/v1.xml", title: "V1 Feed"
+            )
+            let subscription = LarkFMSchemaV1.SubscriptionRecord(feedKey: "legacy-v1", statusRaw: "active")
+            context.insert(feed)
+            context.insert(subscription)
+            subscription.feed = feed
+            try context.save()
+        }
+
+        let repository = try PersistenceStore.open(configuration).makeSubscriptionRepository()
+        let subscription = try await repository.fetchSubscription(feedKey: FeedKey(rawValue: "legacy-v1"))
+        #expect(subscription?.feed?.title == "V1 Feed")
+        #expect(subscription?.autoDownloadEnabled == false)
+        #expect(subscription?.autoDownloadLimit.rawValue == 1)
+    }
+
+    @Test func v5StoreMigratesItsQueue() async throws {
+        let configuration = try PersistenceStoreConfiguration.temporaryDisk()
+        let storeURL = try #require(configuration.storeURL)
+        defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
+
+        do {
+            let schema = Schema(versionedSchema: LarkFMSchemaV5.self)
+            let config = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
+            let context = ModelContext(try ModelContainer(for: schema, configurations: [config]))
+            context.insert(LarkFMSchemaV5.QueueEntryRecord(
+                feedKey: "legacy-v5", episodeKey: "episode", identitySourceRaw: "guid", title: "Queued", sortIndex: 0
+            ))
+            try context.save()
+        }
+
+        let queue = try PersistenceStore.open(configuration).makeQueueRepository()
+        let items = try await queue.listQueue()
+        #expect(items.first?.title == "Queued")
+        #expect(items.first?.addedAt == nil)
     }
 
     @Test func itunesIDAndEpisodeContentUpdatedAtSurviveReopen() async throws {

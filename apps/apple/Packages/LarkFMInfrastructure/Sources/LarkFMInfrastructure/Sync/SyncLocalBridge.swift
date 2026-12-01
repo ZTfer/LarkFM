@@ -16,6 +16,8 @@ public actor SyncLocalBridge: SyncLocalActions {
     private var pendingSubscriptionDeletes: Set<String> = []
     private var pendingFavoriteDeletes: Set<String> = []
     private var pendingQueueDeletes: Set<String> = []
+    private var episodePushKeys: [String: EpisodeKey] = [:]
+    private var queueCloudAddedAt: [String: Date] = [:]
     private var lastPushedSubscriptions: Set<String> = []
 
     public init(
@@ -38,6 +40,8 @@ public actor SyncLocalBridge: SyncLocalActions {
 
     public func prepareCycle(userID: String, since: Date?) async throws {
         cycleUserID = userID
+        episodePushKeys.removeAll()
+        queueCloudAddedAt.removeAll()
         pendingSubscriptionDeletes = Set(try await syncStore.pendingTombstones(kind: .subscription, userID: userID))
         pendingFavoriteDeletes = Set(try await syncStore.pendingTombstones(kind: .favorite, userID: userID))
         pendingQueueDeletes = Set(try await syncStore.pendingTombstones(kind: .queue, userID: userID))
@@ -117,6 +121,10 @@ public actor SyncLocalBridge: SyncLocalActions {
         var failures = 0
         var rowMap = try await syncStore.cloudRowMap(userID: cycleUserID, key: SyncMetaKey.historyCloudRows)
 
+        var existingByKey = Dictionary(
+            try await history.syncHistory().map { ($0.compositeKey, $0.lastListenedAt) },
+            uniquingKeysWith: max
+        )
         for row in rows {
             do {
                 let cloudRowID = row[SyncCloudCodec.id]
@@ -127,15 +135,9 @@ public actor SyncLocalBridge: SyncLocalActions {
 
                 let cloudTime = SyncCloudCodec.parseDate(row[SyncCloudCodec.lastUpdateTime]) ?? Date()
                 let composite = map.compositeKey
-                let existing = try await history.listHistory(limit: 500)
-                    .first { $0.compositeKey == composite }
-
-                if let existing {
-                    if SyncConflictPolicy.cloudContentWins(cloud: cloudTime, local: existing.lastListenedAt) {
-                        try await applyHistory(row: row, map: map, listenedAt: cloudTime)
-                    }
-                } else {
+                if SyncConflictPolicy.cloudContentWins(cloud: cloudTime, local: existingByKey[composite]) {
                     try await applyHistory(row: row, map: map, listenedAt: cloudTime)
+                    existingByKey[composite] = cloudTime
                 }
                 if let cloudRowID, !cloudRowID.isEmpty {
                     rowMap[composite] = cloudRowID
@@ -166,7 +168,7 @@ public actor SyncLocalBridge: SyncLocalActions {
                       let map = try await syncStore.fetchEpisodeMap(cloudID: episodeCloudID)
                 else { continue }
 
-                let episode = try await resolveEpisode(feedKey: map.feedKey, episodeKey: map.episodeKey)
+                let episode = try await subscriptions.episode(feedKey: map.feedKey, episodeKey: map.episodeKey)
                 let already = try await favorites.isFavorite(feedKey: map.feedKey, episodeKey: map.episodeKey)
                 if !already {
                     try await favorites.addFavorite(
@@ -218,6 +220,7 @@ public actor SyncLocalBridge: SyncLocalActions {
                 < (SyncCloudCodec.parseInt($1[SyncCloudCodec.position]) ?? 0)
         }
 
+        var localKeys = Set(try await queue.listQueue().map(\.compositeKey))
         for row in sorted {
             do {
                 let episodeCloudID = row[SyncCloudCodec.episodeID] ?? ""
@@ -228,16 +231,16 @@ public actor SyncLocalBridge: SyncLocalActions {
                       let map = try await syncStore.fetchEpisodeMap(cloudID: episodeCloudID)
                 else { continue }
 
-                let locals = try await queue.listQueue()
-                if let existing = locals.first(where: { $0.compositeKey == map.compositeKey }) {
+                queueCloudAddedAt[map.compositeKey] = SyncCloudCodec.parseDate(row[SyncCloudCodec.addedAt])
+                if localKeys.contains(map.compositeKey) {
                     // Position is local-wins (Flutter `_updateQueueFromCloud`).
                     if let cloudRowID = row[SyncCloudCodec.id], !cloudRowID.isEmpty {
-                        rowMap[existing.compositeKey] = cloudRowID
+                        rowMap[map.compositeKey] = cloudRowID
                     }
                     continue
                 }
 
-                let episode = try await resolveEpisode(feedKey: map.feedKey, episodeKey: map.episodeKey)
+                let episode = try await subscriptions.episode(feedKey: map.feedKey, episodeKey: map.episodeKey)
                 _ = try await queue.addToEnd(
                     QueueEntrySnapshot(
                         feedKey: map.feedKey,
@@ -245,9 +248,11 @@ public actor SyncLocalBridge: SyncLocalActions {
                         title: episode?.title ?? row[SyncCloudCodec.title] ?? "Episode",
                         enclosureURL: episode?.enclosureURL,
                         durationMs: episode?.durationMs,
-                        sortIndex: 0
+                        sortIndex: 0,
+                        addedAt: queueCloudAddedAt[map.compositeKey]
                     )
                 )
+                localKeys.insert(map.compositeKey)
                 if let cloudRowID = row[SyncCloudCodec.id], !cloudRowID.isEmpty {
                     rowMap[map.compositeKey] = cloudRowID
                 }
@@ -350,7 +355,7 @@ public actor SyncLocalBridge: SyncLocalActions {
                 let page = try await subscriptions.listEpisodes(feedKey: sub.feedKey, limit: 200, offset: offset)
                 if page.isEmpty { break }
                 for episode in page {
-                    guard let guid = Self.pushGUID(for: episode) else { continue }
+                    guard let guid = episode.cloudGUID else { continue }
                     let composite = "\(episode.feedKey.rawValue)|\(episode.episodeKey.rawValue)"
                     let map = try await syncStore.fetchEpisodeMap(compositeKey: composite)
                     let updatedAt = episode.contentUpdatedAt ?? episode.pubDate ?? Date.distantPast
@@ -375,9 +380,10 @@ public actor SyncLocalBridge: SyncLocalActions {
                         row[SyncCloudCodec.pubDate] = SyncCloudCodec.formatDate(pub)
                     }
                     if let duration = episode.durationMs {
-                        row[SyncCloudCodec.duration] = "\(duration)"
+                        row[SyncCloudCodec.duration] = "\(duration / 1000)"
                     }
                     if let link = episode.link { row[SyncCloudCodec.link] = link }
+                    episodePushKeys["\(podcastMap.cloudPodcastID)|\(guid)"] = episode.episodeKey
                     rows.append(row)
                 }
                 offset += page.count
@@ -394,20 +400,7 @@ public actor SyncLocalBridge: SyncLocalActions {
             let guid = row[SyncCloudCodec.guid]
             guard !cloudID.isEmpty, !podcastID.isEmpty else { continue }
             guard let podcastMap = try await syncStore.fetchPodcastMap(cloudID: podcastID) else { continue }
-            let episodeKey: EpisodeKey?
-            if let guid, guid.hasPrefix("ek:") {
-                let raw = String(guid.dropFirst(3))
-                episodeKey = raw.isEmpty ? nil : EpisodeKey(rawValue: raw, source: .guid)
-            } else {
-                episodeKey = EpisodeKey.resolve(
-                    guid: guid,
-                    link: row[SyncCloudCodec.link],
-                    enclosureURL: row[SyncCloudCodec.audioURL] ?? row[SyncCloudCodec.enclosureURL],
-                    title: row[SyncCloudCodec.title],
-                    pubDate: SyncCloudCodec.parseDate(row[SyncCloudCodec.pubDate])
-                )
-            }
-            guard let episodeKey else { continue }
+            guard let guid, let episodeKey = episodePushKeys["\(podcastID)|\(guid)"] else { continue }
             try await syncStore.upsertEpisodeMap(
                 CloudEpisodeMap(
                     feedKey: podcastMap.feedKey,
@@ -447,7 +440,7 @@ public actor SyncLocalBridge: SyncLocalActions {
     }
 
     public func historyPushRows(since: Date?) async throws -> [[String: String]] {
-        let items = try await history.listHistory(limit: 500)
+        let items = try await history.syncHistory()
         let rowMap = try await syncStore.cloudRowMap(userID: cycleUserID, key: SyncMetaKey.historyCloudRows)
         var rows: [[String: String]] = []
         for item in items {
@@ -464,17 +457,16 @@ public actor SyncLocalBridge: SyncLocalActions {
                 SyncCloudCodec.episodeID: map.cloudEpisodeID,
                 SyncCloudCodec.title: item.title,
                 SyncCloudCodec.lastUpdateTime: SyncCloudCodec.formatDate(item.lastListenedAt),
-                SyncCloudCodec.isDeleted: "false",
-                SyncCloudCodec.isPlayed: (state?.isCompleted == true) ? "true" : "false",
-                SyncCloudCodec.lastPlayedPositionMs: "\(state?.positionMs ?? 0)",
-                SyncCloudCodec.playedDuration: "\(state?.positionMs ?? 0)",
-                SyncCloudCodec.status: (state?.isCompleted == true) ? "completed" : "playing",
+                SyncCloudCodec.isDeleted: item.isDeleted ? "true" : "false",
             ]
-            if let duration = item.durationMs, duration > 0, let pos = state?.positionMs {
-                let progress = min(1.0, Double(pos) / Double(duration))
-                row[SyncCloudCodec.playProgress] = String(progress)
-            } else {
-                row[SyncCloudCodec.playProgress] = "0"
+            row[SyncCloudCodec.episodeGuid] = try await cloudGUID(feedKey: item.feedKey, episodeKey: item.episodeKey)
+            if let state, !item.isDeleted {
+                row[SyncCloudCodec.isPlayed] = state.isCompleted ? "true" : "false"
+                row[SyncCloudCodec.lastPlayedPositionMs] = "\(state.positionMs)"
+                row[SyncCloudCodec.status] = state.isCompleted ? "completed" : "playing"
+                if let duration = item.durationMs, duration > 0 {
+                    row[SyncCloudCodec.playProgress] = String(min(1.0, Double(state.positionMs) / Double(duration)))
+                }
             }
             if let podcast = try await syncStore.fetchPodcastMap(feedKey: item.feedKey) {
                 row[SyncCloudCodec.podcastItunesID] =
@@ -512,10 +504,9 @@ public actor SyncLocalBridge: SyncLocalActions {
                 updatedAt: item.favoritedAt,
                 since: since
             ) else { continue }
-            rows.append([
-                SyncCloudCodec.episodeID: map.cloudEpisodeID,
-                SyncCloudCodec.episodeGuid: Self.pushGUID(for: item) ?? item.episodeKey.rawValue,
-            ])
+            var row = [SyncCloudCodec.episodeID: map.cloudEpisodeID]
+            row[SyncCloudCodec.episodeGuid] = try await cloudGUID(feedKey: item.feedKey, episodeKey: item.episodeKey)
+            rows.append(row)
         }
         let resolved = Array(localEpisodeCloudIDs.intersection(pendingFavoriteDeletes))
         if !resolved.isEmpty {
@@ -549,8 +540,11 @@ public actor SyncLocalBridge: SyncLocalActions {
             var row: [String: String] = [
                 SyncCloudCodec.episodeID: map.cloudEpisodeID,
                 SyncCloudCodec.position: "\(index)",
-                SyncCloudCodec.addedAt: SyncCloudCodec.formatDate(Date()),
             ]
+            row[SyncCloudCodec.episodeGuid] = try await cloudGUID(feedKey: item.feedKey, episodeKey: item.episodeKey)
+            if let addedAt = item.addedAt ?? queueCloudAddedAt[item.compositeKey] {
+                row[SyncCloudCodec.addedAt] = SyncCloudCodec.formatDate(addedAt)
+            }
             if let podcast = try await syncStore.fetchPodcastMap(feedKey: item.feedKey) {
                 row[SyncCloudCodec.podcastItunesID] =
                     podcast.itunesID ?? SyncConflictPolicy.syntheticItunesID(for: item.feedKey)
@@ -636,31 +630,47 @@ public actor SyncLocalBridge: SyncLocalActions {
 
         let contentUpdated = SyncCloudCodec.parseDate(row[SyncCloudCodec.updatedAt]) ?? Date()
         let title = row[SyncCloudCodec.title] ?? "Episode"
-        let guid = row[SyncCloudCodec.guid]
+        let cloudGUID = row[SyncCloudCodec.guid]
         let link = row[SyncCloudCodec.link]
         let audio = row[SyncCloudCodec.audioURL] ?? row[SyncCloudCodec.enclosureURL]
         let pubDate = SyncCloudCodec.parseDate(row[SyncCloudCodec.pubDate])
-        let duration = SyncCloudCodec.parseInt(row[SyncCloudCodec.duration])
+        let duration: Int? = SyncCloudCodec.parseInt(row[SyncCloudCodec.duration]).flatMap { seconds in
+            guard seconds >= 0, seconds <= Int.max / 1000 else { return nil }
+            return seconds * 1000
+        }
 
-        _ = try await subscriptions.upsertCatalogEpisode(
-            feedKey: podcastMap.feedKey,
-            title: title,
-            guid: guid,
-            link: link,
-            enclosureURL: audio,
-            pubDate: pubDate,
-            durationMs: duration,
-            summary: row[SyncCloudCodec.description],
-            contentUpdatedAt: contentUpdated
-        )
+        let rawLegacyKey = cloudGUID.flatMap(Self.legacyEpisodeKey)
+        let guid = cloudGUID == link || cloudGUID == audio || rawLegacyKey != nil ? nil : cloudGUID
+        let episodeKey: EpisodeKey
+        if let rawLegacyKey,
+           let local = try await subscriptions.episode(feedKey: podcastMap.feedKey, episodeKey: rawLegacyKey) {
+            episodeKey = local.episodeKey
+        } else if let candidate = EpisodeKey.resolve(guid: cloudGUID, link: nil, enclosureURL: nil, title: nil, pubDate: nil),
+                  let local = try await subscriptions.episode(feedKey: podcastMap.feedKey, episodeKey: candidate) {
+            episodeKey = local.episodeKey
+            _ = try await subscriptions.upsertCatalogEpisode(
+                feedKey: podcastMap.feedKey, title: title, guid: cloudGUID, link: link,
+                enclosureURL: audio, pubDate: pubDate, durationMs: duration,
+                summary: row[SyncCloudCodec.description], contentUpdatedAt: contentUpdated
+            )
+        } else {
+            guard let episode = try await subscriptions.upsertCatalogEpisode(
+                feedKey: podcastMap.feedKey,
+                title: title,
+                guid: guid,
+                link: link,
+                enclosureURL: audio,
+                pubDate: pubDate,
+                durationMs: duration,
+                summary: row[SyncCloudCodec.description],
+                contentUpdatedAt: contentUpdated
+            ) else { return }
+            episodeKey = episode.episodeKey
+        }
 
-        guard let episodeKey = EpisodeKey.resolve(
-            guid: guid,
-            link: link,
-            enclosureURL: audio,
-            title: title,
-            pubDate: pubDate
-        ) else { return }
+        if rawLegacyKey != nil, let mapped = try await syncStore.fetchEpisodeMap(
+            compositeKey: "\(podcastMap.feedKey.rawValue)|\(episodeKey.rawValue)"
+        ), mapped.cloudEpisodeID != cloudID { return }
 
         try await syncStore.upsertEpisodeMap(
             CloudEpisodeMap(
@@ -673,7 +683,8 @@ public actor SyncLocalBridge: SyncLocalActions {
     }
 
     private func applyHistory(row: [String: String], map: CloudEpisodeMap, listenedAt: Date) async throws {
-        let episode = try await resolveEpisode(feedKey: map.feedKey, episodeKey: map.episodeKey)
+        let episode = try await subscriptions.episode(feedKey: map.feedKey, episodeKey: map.episodeKey)
+        let deleted = SyncCloudCodec.parseBool(row[SyncCloudCodec.isDeleted]) == true
         try await history.upsertHistory(
             ListeningHistorySnapshot(
                 feedKey: map.feedKey,
@@ -681,12 +692,15 @@ public actor SyncLocalBridge: SyncLocalActions {
                 title: episode?.title ?? row[SyncCloudCodec.title] ?? "Episode",
                 enclosureURL: episode?.enclosureURL,
                 durationMs: episode?.durationMs,
-                lastListenedAt: listenedAt
+                lastListenedAt: listenedAt,
+                isDeleted: deleted
             )
         )
 
-        if let episodeState {
-            let position = SyncCloudCodec.parseInt(row[SyncCloudCodec.lastPlayedPositionMs]) ?? 0
+        if !deleted, let episodeState,
+           let position = SyncCloudCodec.parseInt(row[SyncCloudCodec.lastPlayedPositionMs]) {
+            let local = try await episodeState.fetchState(feedKey: map.feedKey, episodeKey: map.episodeKey)
+            guard SyncConflictPolicy.cloudContentWins(cloud: listenedAt, local: local?.lastPlayedAt) else { return }
             let isPlayed = SyncCloudCodec.parseBool(row[SyncCloudCodec.isPlayed]) ?? false
             let status = row[SyncCloudCodec.status] ?? ""
             let completed = isPlayed || status == "completed"
@@ -705,25 +719,15 @@ public actor SyncLocalBridge: SyncLocalActions {
         }
     }
 
-    private func resolveEpisode(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeSnapshot? {
-        let page = try await subscriptions.listEpisodes(feedKey: feedKey, limit: 500, offset: 0)
-        return page.first { $0.episodeKey == episodeKey }
+    private func cloudGUID(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> String? {
+        try await subscriptions.episode(feedKey: feedKey, episodeKey: episodeKey)?.cloudGUID
     }
 
-    private static func pushGUID(for episode: EpisodeSnapshot) -> String? {
-        if let guid = episode.guid, !guid.isEmpty { return guid }
-        if episode.episodeKey.source == .guid {
-            return "ek:\(episode.episodeKey.rawValue)"
-        }
-        if let enclosure = episode.enclosureURL, !enclosure.isEmpty { return enclosure }
-        return "ek:\(episode.episodeKey.rawValue)"
-    }
-
-    private static func pushGUID(for favorite: FavoriteSnapshot) -> String? {
-        if favorite.episodeKey.source == .guid {
-            return "ek:\(favorite.episodeKey.rawValue)"
-        }
-        return favorite.enclosureURL ?? "ek:\(favorite.episodeKey.rawValue)"
+    private static func legacyEpisodeKey(_ guid: String) -> EpisodeKey? {
+        guard guid.hasPrefix("ek:") else { return nil }
+        let raw = String(guid.dropFirst(3))
+        guard raw.count == 64, raw.allSatisfy(\.isHexDigit) else { return nil }
+        return EpisodeKey(rawValue: raw, source: .guid)
     }
 }
 

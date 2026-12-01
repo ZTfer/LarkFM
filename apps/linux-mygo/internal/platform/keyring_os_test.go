@@ -120,16 +120,20 @@ func TestNewSecretStorePrefersOSToolsWhenPresent(t *testing.T) {
 	lookPath = func(file string) (string, error) {
 		return "/usr/bin/" + file, nil
 	}
-	store := NewSecretStore()
-	switch store.(type) {
-	case *macKeyring, *linuxSecretTool, *fileSecretStore:
-		// OS-dependent; any concrete impl is fine when lookPath succeeds/fails.
+	store := NewSecretStore().(*migratingSecretStore)
+	switch store.secure.(type) {
+	case *macKeyring, *linuxSecretTool, nil:
 	default:
-		t.Fatalf("unexpected %T", store)
+		t.Fatalf("unexpected %T", store.secure)
 	}
 	lookPath = func(string) (string, error) { return "", errors.New("missing") }
-	if _, ok := NewSecretStore().(*fileSecretStore); !ok {
-		t.Fatalf("want file fallback, got %T", NewSecretStore())
+	t.Setenv("LARKFM_DATA_DIR", t.TempDir())
+	store = NewSecretStore().(*migratingSecretStore)
+	if err := store.Set("account", "token"); !errors.Is(err, errKeyringUnavailable) {
+		t.Fatalf("expected missing keyring error, got %v", err)
+	}
+	if _, err := store.legacy.Get("account"); !errors.Is(err, ErrSecretNotFound) {
+		t.Fatalf("a missing keyring must not create a plaintext token: %v", err)
 	}
 }
 

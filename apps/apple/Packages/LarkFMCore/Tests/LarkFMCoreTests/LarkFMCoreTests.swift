@@ -95,6 +95,31 @@ import Testing
     }
 }
 
+@Test func cloudEpisodeGUIDMatchesContract() throws {
+    struct Vectors: Decodable {
+        struct Item: Decodable {
+            let guid: String?
+            let link: String?
+            let enclosure: String?
+            let expected: String?
+        }
+        let cases: [Item]
+    }
+    let root = try ContractPaths.repositoryRoot()
+    let data = try Data(contentsOf: root.appendingPathComponent(
+        "packages/contracts/sync/native-v1/cases/episode-cloud-guid/expected.json"
+    ))
+    let vectors = try JSONDecoder().decode(Vectors.self, from: data)
+    for item in vectors.cases {
+        let episode = EpisodeSnapshot(
+            feedKey: FeedKey(rawValue: "feed"),
+            episodeKey: EpisodeKey(rawValue: "local-hash", source: .guid),
+            title: "Episode", enclosureURL: item.enclosure, guid: item.guid, link: item.link
+        )
+        #expect(episode.cloudGUID == item.expected)
+    }
+}
+
 // MARK: - Contract DTOs
 
 private struct FeedKeyVectors: Decodable {
@@ -219,4 +244,17 @@ enum ContractPaths {
         }
         throw PersistenceError.notFound
     }
+}
+
+@Test func equivalentEpisodeLinksUseTheSameKey() {
+    let a = EpisodeKey.resolve(
+        guid: nil, link: "https://EXAMPLE.test:443/%65pisode%2f1?q=%7e",
+        enclosureURL: nil, title: nil, pubDate: nil
+    )
+    let b = EpisodeKey.resolve(
+        guid: nil, link: "https://example.test/episode%2F1?q=~",
+        enclosureURL: nil, title: nil, pubDate: nil
+    )
+    #expect(a != nil)
+    #expect(a == b)
 }

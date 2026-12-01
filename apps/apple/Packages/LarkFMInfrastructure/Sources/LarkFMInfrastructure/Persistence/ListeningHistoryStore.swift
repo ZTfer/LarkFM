@@ -6,6 +6,7 @@ import SwiftData
 public actor ListeningHistoryStore: ListeningHistoryRepository {
     public func listHistory(limit: Int) async throws -> [ListeningHistorySnapshot] {
         var descriptor = FetchDescriptor<ListeningHistoryRecord>(
+            predicate: #Predicate { $0.isDeleted == nil || $0.isDeleted == false },
             sortBy: [SortDescriptor(\.lastListenedAt, order: .reverse)]
         )
         descriptor.fetchLimit = limit
@@ -18,6 +19,7 @@ public actor ListeningHistoryStore: ListeningHistoryRepository {
         var cursor = offset
         var items: [ListeningHistorySnapshot] = []
         var descriptor = FetchDescriptor<ListeningHistoryRecord>(
+            predicate: #Predicate { $0.isDeleted == nil || $0.isDeleted == false },
             sortBy: [SortDescriptor(\.lastListenedAt, order: .reverse), SortDescriptor(\.compositeKey)]
         )
         descriptor.fetchLimit = batchSize
@@ -50,12 +52,18 @@ public actor ListeningHistoryStore: ListeningHistoryRepository {
         }
     }
 
+    public func syncHistory() async throws -> [ListeningHistorySnapshot] {
+        try modelContext.fetch(FetchDescriptor<ListeningHistoryRecord>()).map(makeSnapshot(from:))
+    }
+
     public func upsertHistory(_ item: ListeningHistorySnapshot) async throws {
         if let existing = try fetch(compositeKey: item.compositeKey) {
+            guard existing.lastListenedAt <= item.lastListenedAt else { return }
             existing.title = item.title
             existing.enclosureURL = item.enclosureURL
             existing.durationMs = item.durationMs
             existing.lastListenedAt = item.lastListenedAt
+            existing.isDeleted = item.isDeleted
             existing.identitySourceRaw = item.episodeKey.source.rawValue
         } else {
             modelContext.insert(
@@ -66,7 +74,8 @@ public actor ListeningHistoryStore: ListeningHistoryRepository {
                     title: item.title,
                     enclosureURL: item.enclosureURL,
                     durationMs: item.durationMs,
-                    lastListenedAt: item.lastListenedAt
+                    lastListenedAt: item.lastListenedAt,
+                    isDeleted: item.isDeleted
                 )
             )
         }
@@ -74,9 +83,13 @@ public actor ListeningHistoryStore: ListeningHistoryRepository {
     }
 
     public func clearHistory() async throws {
-        let descriptor = FetchDescriptor<ListeningHistoryRecord>()
+        let now = Date()
+        let descriptor = FetchDescriptor<ListeningHistoryRecord>(
+            predicate: #Predicate { $0.isDeleted == nil || $0.isDeleted == false }
+        )
         for record in try modelContext.fetch(descriptor) {
-            modelContext.delete(record)
+            record.isDeleted = true
+            record.lastListenedAt = max(record.lastListenedAt, now)
         }
         try saveOrRollback()
     }
@@ -108,7 +121,8 @@ public actor ListeningHistoryStore: ListeningHistoryRepository {
             title: record.title,
             enclosureURL: record.enclosureURL,
             durationMs: record.durationMs,
-            lastListenedAt: record.lastListenedAt
+            lastListenedAt: record.lastListenedAt,
+            isDeleted: record.isDeleted ?? false
         )
     }
 

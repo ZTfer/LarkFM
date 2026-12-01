@@ -6,7 +6,12 @@ struct FeedRefreshMetadata: Codable {
     struct Body: Codable {
         let finalURL: URL
         let validators: FeedHTTPValidators
-        let refreshedAt: Date
+        let contentUpdatedAt: Date
+
+        enum CodingKeys: String, CodingKey {
+            case finalURL, validators
+            case contentUpdatedAt = "refreshedAt"
+        }
     }
 
     let sourceURL: URL
@@ -36,7 +41,7 @@ struct FeedRefreshMetadata: Codable {
 
     func conditionalRequest(for subscription: SubscriptionSnapshot) -> FeedConditionalRequest? {
         guard subscription.feed?.updatedAt == contentUpdatedAt,
-              let body, body.refreshedAt == contentUpdatedAt, !body.validators.isEmpty else { return nil }
+              let body, body.contentUpdatedAt == contentUpdatedAt, !body.validators.isEmpty else { return nil }
         return FeedConditionalRequest(resourceURL: body.finalURL, validators: body.validators)
     }
 

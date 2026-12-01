@@ -204,31 +204,34 @@ public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
         preferReturn: Bool
     ) async throws -> [[String: String]] {
         var results: [[String: String]] = []
-        var start = 0
-        while start < rows.count {
-            let end = min(start + Self.upsertChunkSize, rows.count)
-            let chunk = Array(rows[start..<end])
-            let objects = chunk.map { row -> [String: Any] in
-                Dictionary(uniqueKeysWithValues: row.map { ($0.key, Self.jsonValue($0.value)) })
+        let groups = Dictionary(grouping: rows) { $0.keys.sorted() }
+        for group in groups.values {
+            var start = 0
+            while start < group.count {
+                let end = min(start + Self.upsertChunkSize, group.count)
+                let chunk = group[start..<end]
+                let objects = chunk.map { row -> [String: Any] in
+                    Dictionary(uniqueKeysWithValues: row.map { ($0.key, Self.jsonValue($0.value, column: $0.key)) })
+                }
+                let data = try JSONSerialization.data(withJSONObject: objects)
+                var request = try restRequest(path: "/rest/v1/\(table)", method: "POST")
+                let prefer = preferReturn
+                    ? "resolution=merge-duplicates,return=representation"
+                    : "resolution=merge-duplicates,return=minimal"
+                request.setValue(prefer, forHTTPHeaderField: "Prefer")
+                var components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+                var items = components.queryItems ?? []
+                items.append(URLQueryItem(name: "on_conflict", value: onConflict))
+                components.queryItems = items
+                request.url = components.url
+                request.httpBody = data
+                let (body, response) = try await urlSession.data(for: request)
+                try throwIfNeeded(response, body: body)
+                if preferReturn {
+                    results.append(contentsOf: try decodeRows(body))
+                }
+                start = end
             }
-            let data = try JSONSerialization.data(withJSONObject: objects)
-            var request = try restRequest(path: "/rest/v1/\(table)", method: "POST")
-            let prefer = preferReturn
-                ? "resolution=merge-duplicates,return=representation"
-                : "resolution=merge-duplicates,return=minimal"
-            request.setValue(prefer, forHTTPHeaderField: "Prefer")
-            var components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
-            var items = components.queryItems ?? []
-            items.append(URLQueryItem(name: "on_conflict", value: onConflict))
-            components.queryItems = items
-            request.url = components.url
-            request.httpBody = data
-            let (body, response) = try await urlSession.data(for: request)
-            try throwIfNeeded(response, body: body)
-            if preferReturn {
-                results.append(contentsOf: try decodeRows(body))
-            }
-            start = end
         }
         return results
     }
@@ -284,8 +287,14 @@ public final class HTTPSyncRemote: SyncRemote, @unchecked Sendable {
         }
     }
 
-    private static func jsonValue(_ raw: String) -> Any {
-        SyncRemoteJSONCodec.jsonValue(raw)
+    private static func jsonValue(_ raw: String, column: String) -> Any {
+        switch column {
+        case "is_explicit", "is_deleted", "is_played", "duration", "last_played_position_ms",
+             "played_duration", "play_progress", "position", "rss_urls", "keywords":
+            return SyncRemoteJSONCodec.jsonValue(raw)
+        default:
+            return raw
+        }
     }
 
     private func iso8601(_ date: Date) -> String {

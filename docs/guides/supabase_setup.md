@@ -1,6 +1,21 @@
 # Supabase 云服务配置指南
 
-## 概述
+## 新建同步数据库
+
+在新的 Supabase 项目上运行仓库的 [native-v1 数据库迁移](../../supabase/migrations/20261201093000_native_sync_schema.sql)。它创建同步需要的七张表、冲突键和 RLS 策略。客户端用项目 URL 和公开 `anon` 或 publishable key 登录。账号资料按 `auth.uid()` 隔离，目录表由已登录的客户端共享。
+
+已有同步库应先对照迁移核对表结构、约束和策略，再按实际差异升级。基础迁移面向空库。服务端凭据只用于受信任的管理流程。 [Supabase RLS 文档](https://supabase.com/docs/guides/database/postgres/row-level-security)
+
+## 原生客户端
+
+- **macOS** 默认关闭账号入口和同步。启用账号功能的开发构建先读运行进程的 `SUPABASE_URL`、`SUPABASE_ANON_KEY`，再读应用配置。账号库按项目和用户隔离。Google 登录另需配置应用回调 URI。 [Apple 验证说明](../../apps/apple/README.md#macos-账号与跨端验证)
+- **Linux MyGo** 从运行进程读取 `SUPABASE_URL` 和 `SUPABASE_ANON_KEY`。设置页提供登录和立即同步。Linux 会话存储需要桌面 Secret Service 和 `secret-tool`。 [Linux 配置说明](../../apps/linux-mygo/README.md)
+
+## 旧 Flutter 客户端
+
+以下 `run.sh`、`--dart-define` 与 Riverpod 说明仅适用于 `apps/desktop`。
+
+### 概述
 
 LarkFM 使用 Supabase 提供用户认证与云同步能力。Supabase 凭据通过**编译时环境变量**（`String.fromEnvironment`）读取，应用运行时不读取 `.env` 文件。
 

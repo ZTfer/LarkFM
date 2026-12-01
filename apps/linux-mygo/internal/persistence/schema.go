@@ -1,7 +1,7 @@
 package persistence
 
 // SchemaVersion is the latest applied migration version.
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 const schemaV1 = `
 CREATE TABLE IF NOT EXISTS feeds (
@@ -191,4 +191,10 @@ CREATE TABLE IF NOT EXISTS sync_meta (
 const schemaV7 = `
 ALTER TABLE cloud_podcast_map ADD COLUMN itunes_id TEXT NOT NULL DEFAULT '';
 DELETE FROM sync_meta WHERE key = 'last_sync_timestamp';
+`
+
+const schemaV8 = `
+ALTER TABLE episodes ADD COLUMN content_updated_at TEXT;
+ALTER TABLE queue_entries ADD COLUMN added_at TEXT;
+ALTER TABLE listening_history ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0;
 `

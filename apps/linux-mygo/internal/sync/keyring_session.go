@@ -9,7 +9,7 @@ import (
 
 const sessionAccount = "supabase-session"
 
-// KeyringSessionStore keeps session tokens in the OS keyring (file fallback).
+// KeyringSessionStore keeps session tokens in the OS keyring.
 type KeyringSessionStore struct {
 	Secrets platform.SecretStore
 }

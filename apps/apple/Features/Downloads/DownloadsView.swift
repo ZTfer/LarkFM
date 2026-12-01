@@ -141,7 +141,7 @@ struct DownloadsView: View {
         } message: {
             Text("The downloaded audio is missing. Download the episode again to play it offline.")
         }
-        .task(id: services.downloadCoordinator?.revision) {
+        .task(id: services.downloadCoordinator?.assetRevision) {
             await reloadUsage()
         }
         .confirmationDialog(

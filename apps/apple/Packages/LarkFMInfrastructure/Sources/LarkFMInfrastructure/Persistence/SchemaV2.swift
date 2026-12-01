@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// SchemaV2 (M2): episodes, feed aliases, expanded feed metadata.
+/// Frozen schema for stores written with model version 2.
 public enum LarkFMSchemaV2: VersionedSchema {
     public static let versionIdentifier = Schema.Version(2, 0, 0)
 
@@ -9,54 +9,110 @@ public enum LarkFMSchemaV2: VersionedSchema {
         [
             FeedRecord.self,
             SubscriptionRecord.self,
-            EpisodeRecord.self,
+            LarkFMSchemaV6.EpisodeRecord.self,
             FeedAliasRecord.self,
         ]
+    }
+
+    @Model
+    public final class FeedRecord {
+        @Attribute(.unique) public var feedKey: String
+        public var canonicalURL: String
+        public var title: String
+        public var author: String?
+        public var summary: String?
+        public var artworkURL: String?
+        public var updatedAt: Date
+
+        @Relationship(deleteRule: .cascade, inverse: \LarkFMSchemaV2.SubscriptionRecord.feed)
+        public var subscription: LarkFMSchemaV2.SubscriptionRecord?
+
+        public init(
+            feedKey: String,
+            canonicalURL: String,
+            title: String,
+            author: String? = nil,
+            summary: String? = nil,
+            artworkURL: String? = nil,
+            updatedAt: Date = Date()
+        ) {
+            self.feedKey = feedKey
+            self.canonicalURL = canonicalURL
+            self.title = title
+            self.author = author
+            self.summary = summary
+            self.artworkURL = artworkURL
+            self.updatedAt = updatedAt
+        }
+    }
+
+    @Model
+    public final class SubscriptionRecord {
+        @Attribute(.unique) public var feedKey: String
+        public var statusRaw: String
+        public var subscribedAt: Date
+        public var feed: LarkFMSchemaV2.FeedRecord?
+
+        public init(
+            feedKey: String,
+            statusRaw: String,
+            subscribedAt: Date = Date(),
+            feed: LarkFMSchemaV2.FeedRecord? = nil
+        ) {
+            self.feedKey = feedKey
+            self.statusRaw = statusRaw
+            self.subscribedAt = subscribedAt
+            self.feed = feed
+        }
+    }
+
+    @Model
+    public final class FeedAliasRecord {
+        @Attribute(.unique) public var aliasURL: String
+        public var feedKey: String
+        public var createdAt: Date
+
+        public init(
+            aliasURL: String,
+            feedKey: String,
+            createdAt: Date = Date()
+        ) {
+            self.aliasURL = aliasURL
+            self.feedKey = feedKey
+            self.createdAt = createdAt
+        }
     }
 }
 
 public enum LarkFMMigrationPlan: SchemaMigrationPlan {
-    /// V4 and V8 are intentionally omitted. Each lists the same models as the
-    /// previous stage, so SwiftData assigns them the same checksum and throws
-    /// `Duplicate version checksums detected` (an ObjC exception `open()` cannot catch).
-    /// V4 refresh bookkeeping and V8 itunes/content timestamps are fields on existing models.
     public static var schemas: [any VersionedSchema.Type] {
         [
             LarkFMSchemaV1.self,
             LarkFMSchemaV2.self,
             LarkFMSchemaV3.self,
+            LarkFMSchemaV4.self,
             LarkFMSchemaV5.self,
+            LarkFMSchemaV5OptionalDownload.self,
             LarkFMSchemaV6.self,
             LarkFMSchemaV7.self,
+            LarkFMSchemaV8.self,
+            LarkFMSchemaV9.self,
         ]
     }
 
     public static var stages: [MigrationStage] {
-        [migrateV1toV2, migrateV2toV3, migrateV3toV5, migrateV5toV6, migrateV6toV7]
+        zip(schemas, schemas.dropFirst()).map { source, destination in
+            if source.versionIdentifier == LarkFMSchemaV5OptionalDownload.versionIdentifier {
+                return .custom(fromVersion: source, toVersion: destination, willMigrate: { context in
+                    let rows = try context.fetch(FetchDescriptor<LarkFMSchemaV5OptionalDownload.SubscriptionRecord>())
+                    for row in rows {
+                        row.autoDownloadEnabled = row.autoDownloadEnabled ?? false
+                        row.autoDownloadLimit = row.autoDownloadLimit ?? 1
+                    }
+                    try context.save()
+                }, didMigrate: nil)
+            }
+            return .lightweight(fromVersion: source, toVersion: destination)
+        }
     }
-
-    static let migrateV1toV2 = MigrationStage.lightweight(
-        fromVersion: LarkFMSchemaV1.self,
-        toVersion: LarkFMSchemaV2.self
-    )
-
-    static let migrateV2toV3 = MigrationStage.lightweight(
-        fromVersion: LarkFMSchemaV2.self,
-        toVersion: LarkFMSchemaV3.self
-    )
-
-    static let migrateV3toV5 = MigrationStage.lightweight(
-        fromVersion: LarkFMSchemaV3.self,
-        toVersion: LarkFMSchemaV5.self
-    )
-
-    static let migrateV5toV6 = MigrationStage.lightweight(
-        fromVersion: LarkFMSchemaV5.self,
-        toVersion: LarkFMSchemaV6.self
-    )
-
-    static let migrateV6toV7 = MigrationStage.lightweight(
-        fromVersion: LarkFMSchemaV6.self,
-        toVersion: LarkFMSchemaV7.self
-    )
 }

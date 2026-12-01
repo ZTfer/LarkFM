@@ -211,7 +211,7 @@ struct SyncLocalBridgeMergeTests {
         page = try await fx.repo.listEpisodes(feedKey: fx.feedKey, limit: 10, offset: 0)
         #expect(page.first?.title == "Cloud New Ep")
         #expect(page.first?.enclosureURL == "https://cdn.example/new.mp3")
-        #expect(page.first?.durationMs == 5555)
+        #expect(page.first?.durationMs == 5_555_000)
         #expect(abs((page.first?.contentUpdatedAt?.timeIntervalSince1970 ?? 0) - newerStamp.timeIntervalSince1970) < 1)
     }
 
@@ -442,6 +442,7 @@ struct SyncLocalBridgeMergeTests {
         ])
         #expect(try await fx.syncStore.fetchPodcastMap(feedKey: fx.feedKey)?.cloudPodcastID == "pod-applied")
 
+        _ = try await fx.bridge.episodePushRows(since: nil)
         try await fx.bridge.applyEpisodePushResults([
             [
                 SyncCloudCodec.id: "ep-applied",
@@ -548,7 +549,7 @@ struct SyncLocalBridgeMergeTests {
 
         let favorites = try await fx.bridge.favoritePushRows(since: nil)
         #expect(favorites.first?[SyncCloudCodec.episodeID] == fx.cloudEpisodeID)
-        #expect(favorites.first?[SyncCloudCodec.episodeGuid]?.hasPrefix("ek:") == true)
+        #expect(favorites.first?[SyncCloudCodec.episodeGuid] == fx.episode.guid)
 
         let queue = try await fx.bridge.queuePushRows(since: Date())
         #expect(queue.first?[SyncCloudCodec.episodeID] == fx.cloudEpisodeID)

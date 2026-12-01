@@ -16,7 +16,7 @@ func TestSyncSchemaV7KeepsMappingsAndPendingDeletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(schemaV6 + `
+	if _, err := db.Exec(schemaV1 + schemaV2 + schemaV3 + schemaV4 + schemaV5 + schemaV6 + `
 CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
 INSERT INTO schema_migrations VALUES (6, datetime('now'));
 INSERT INTO cloud_podcast_map VALUES ('feed', 'podcast', 'https://example.test/feed', '2025-01-01T00:00:00Z');

@@ -61,6 +61,10 @@ func TestShellRetryAfterFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	deadline := time.Now().Add(2 * time.Second)
+	for services.Phase() != app.PhaseReady && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
 	if services.Phase() != app.PhaseReady {
 		t.Fatalf("phase %s err %s", services.Phase(), services.LastError())
 	}

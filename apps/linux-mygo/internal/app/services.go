@@ -15,8 +15,8 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/downloads"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/feeds"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/persistence"
-	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/playback"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/platform"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/playback"
 	lfmsync "github.com/ZTfer/LarkFM/apps/linux-mygo/internal/sync"
 )
 
@@ -38,39 +38,40 @@ type StoreOpener func(path string) (*persistence.Store, error)
 
 // Services is the long-lived application facade.
 type Services struct {
-	mu sync.Mutex
+	mu        sync.Mutex
+	lifecycle sync.Mutex
 
-	stage   string
-	phase   Phase
-	lastErr string
-	path    string
-	open    StoreOpener
-	store     *persistence.Store
-	subs      core.SubscriptionRepository
-	queue     core.QueueRepository
-	favs      core.FavoriteRepository
-	history   core.ListeningHistoryRepository
-	settings  core.SettingsRepository
-	searcher  core.LocalSearcher
-	preview   *feeds.PreviewService
-	refresh   *feeds.RefreshCoordinator
-	fetcher   *feeds.Fetcher
-	engine    playback.Engine
-	playback  *playback.Controller
-	downloads *downloads.Coordinator
-	cleanup       *downloads.Cleanup
-	audioDir      string
-	redraw        func()
-	update        func(func())
-	subCount      int
-	refreshStop   chan struct{}
-	refreshTicker *time.Ticker
-	prefs         core.Prefs
-	auth           lfmsync.AuthClient
-	syncRemote     lfmsync.Remote // optional test injection (MockRemote)
-	syncEngine     *lfmsync.Engine
-	syncSched      *lfmsync.Scheduler
-	lastSyncResult core.SyncResult
+	stage                 string
+	phase                 Phase
+	lastErr               string
+	path                  string
+	open                  StoreOpener
+	store                 *persistence.Store
+	subs                  core.SubscriptionRepository
+	queue                 core.QueueRepository
+	favs                  core.FavoriteRepository
+	history               core.ListeningHistoryRepository
+	settings              core.SettingsRepository
+	searcher              core.LocalSearcher
+	preview               *feeds.PreviewService
+	refresh               *feeds.RefreshCoordinator
+	fetcher               *feeds.Fetcher
+	engine                playback.Engine
+	playback              *playback.Controller
+	downloads             *downloads.Coordinator
+	cleanup               *downloads.Cleanup
+	audioDir              string
+	redraw                func()
+	update                func(func())
+	subCount              int
+	refreshStop           chan struct{}
+	refreshTicker         *time.Ticker
+	prefs                 core.Prefs
+	auth                  lfmsync.AuthClient
+	syncRemote            lfmsync.Remote // optional test injection (MockRemote)
+	syncEngine            *lfmsync.Engine
+	syncSched             *lfmsync.Scheduler
+	lastSyncResult        core.SyncResult
 	allowPrivateDownloads bool
 }
 
@@ -210,34 +211,11 @@ func (s *Services) LibraryPath() string {
 // Bootstrap opens the library. Failures set PhaseUnavailable and do not
 // delete the database file. Safe to call again for retry.
 func (s *Services) Bootstrap() {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	_ = s.reset(PhaseLoading, "")
+
 	s.mu.Lock()
-	s.phase = PhaseLoading
-	s.lastErr = ""
-	s.stopRefreshTickerLocked()
-	if s.syncSched != nil {
-		s.syncSched.StopPeriodic()
-		s.syncSched = nil
-	}
-	s.syncEngine = nil
-	if s.playback != nil {
-		_ = s.playback.Close()
-		s.playback = nil
-	}
-	s.downloads = nil
-	s.cleanup = nil
-	s.searcher = nil
-	if s.store != nil {
-		_ = s.store.Close()
-		s.store = nil
-		s.subs = nil
-		s.queue = nil
-		s.favs = nil
-		s.history = nil
-		s.settings = nil
-		s.preview = nil
-		s.refresh = nil
-		s.subCount = 0
-	}
 	path := s.path
 	open := s.open
 	fetcher := s.fetcher
@@ -371,7 +349,9 @@ func (s *Services) wireSyncLocked(store *persistence.Store) {
 	sched := lfmsync.NewScheduler(eng)
 	sched.SetOnDone(func(result core.SyncResult) {
 		s.mu.Lock()
-		s.lastSyncResult = result
+		if s.syncSched == sched {
+			s.lastSyncResult = result
+		}
 		s.mu.Unlock()
 		s.notify()
 	})
@@ -666,6 +646,8 @@ func (s *Services) AuthSession() *lfmsync.Session {
 
 // SignInEmail authenticates and starts periodic sync.
 func (s *Services) SignInEmail(ctx context.Context, email, password string) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
 	s.mu.Lock()
 	auth := s.auth
 	sched := s.syncSched
@@ -680,6 +662,9 @@ func (s *Services) SignInEmail(ctx context.Context, email, password string) erro
 	if err != nil {
 		return err
 	}
+	if sess == nil {
+		return nil
+	}
 	if err := s.prepareAccount(sess.UserID); err != nil {
 		return err
 	}
@@ -692,6 +677,8 @@ func (s *Services) SignInEmail(ctx context.Context, email, password string) erro
 
 // SignUpEmail registers then starts periodic sync.
 func (s *Services) SignUpEmail(ctx context.Context, email, password string) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
 	s.mu.Lock()
 	auth := s.auth
 	sched := s.syncSched
@@ -706,6 +693,9 @@ func (s *Services) SignUpEmail(ctx context.Context, email, password string) erro
 	if err != nil {
 		return err
 	}
+	if sess == nil {
+		return nil
+	}
 	if err := s.prepareAccount(sess.UserID); err != nil {
 		return err
 	}
@@ -719,6 +709,8 @@ func (s *Services) SignUpEmail(ctx context.Context, email, password string) erro
 // SignOut stops sync and clears the session. The local library and its
 // account-scoped sync bookkeeping are retained for the next sign-in.
 func (s *Services) SignOut(ctx context.Context) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
 	s.mu.Lock()
 	auth := s.auth
 	sched := s.syncSched
@@ -805,32 +797,7 @@ func (s *Services) LastSyncTime() (*time.Time, error) {
 }
 
 func (s *Services) fail(err error) {
-	s.mu.Lock()
-	s.stopRefreshTickerLocked()
-	if s.syncSched != nil {
-		s.syncSched.StopPeriodic()
-		s.syncSched = nil
-	}
-	s.syncEngine = nil
-	if s.playback != nil {
-		_ = s.playback.Close()
-	}
-	s.phase = PhaseUnavailable
-	s.lastErr = err.Error()
-	s.store = nil
-	s.subs = nil
-	s.queue = nil
-	s.favs = nil
-	s.history = nil
-	s.settings = nil
-	s.searcher = nil
-	s.preview = nil
-	s.refresh = nil
-	s.playback = nil
-	s.downloads = nil
-	s.cleanup = nil
-	s.subCount = 0
-	s.mu.Unlock()
+	_ = s.reset(PhaseUnavailable, err.Error())
 	s.notify()
 }
 
@@ -845,6 +812,14 @@ func (s *Services) notify() {
 
 // Close releases the store (tests / process exit).
 func (s *Services) Close() error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	return s.reset(PhaseIdle, "")
+}
+
+// reset detaches the old services before draining sync and closing the store.
+// The lifecycle mutex serializes replacement with authentication and shutdown.
+func (s *Services) reset(phase Phase, message string) error {
 	s.mu.Lock()
 	s.stopRefreshTickerLocked()
 	sched := s.syncSched
@@ -865,7 +840,8 @@ func (s *Services) Close() error {
 	s.preview = nil
 	s.refresh = nil
 	s.subCount = 0
-	s.phase = PhaseIdle
+	s.phase = phase
+	s.lastErr = message
 	s.mu.Unlock()
 
 	// Stop sync outside the Services mutex: onDone callbacks also take that lock.
@@ -1231,7 +1207,11 @@ func (s *Services) ClearHistory() error {
 	if history == nil {
 		return fmt.Errorf("library not ready")
 	}
-	return history.ClearHistory()
+	if err := history.ClearHistory(); err != nil {
+		return err
+	}
+	s.requestSyncDebounced()
+	return nil
 }
 
 func queueEntryFromEpisode(ep core.EpisodeSnapshot) core.QueueEntrySnapshot {

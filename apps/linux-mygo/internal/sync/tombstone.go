@@ -21,8 +21,17 @@ func (e *Engine) RecordTombstoneIfMapped(kind string, feedKey core.FeedKey, epis
 	if e.store == nil || e.auth == nil {
 		return nil
 	}
-	sess := e.auth.Session()
-	if sess == nil {
+	var userID string
+	if session := e.auth.Session(); session != nil {
+		userID = session.UserID
+	} else if e.lib != nil {
+		var err error
+		userID, err = e.lib.LastUserID()
+		if err != nil {
+			return err
+		}
+	}
+	if userID == "" {
 		return nil
 	}
 	switch kind {
@@ -31,13 +40,13 @@ func (e *Engine) RecordTombstoneIfMapped(kind string, feedKey core.FeedKey, epis
 		if err != nil || m == nil || m.CloudEpisodeID == "" {
 			return err
 		}
-		return e.store.RecordTombstone(kind, m.CloudEpisodeID, sess.UserID)
+		return e.store.RecordTombstone(kind, m.CloudEpisodeID, userID)
 	case core.TombstoneSubscription:
 		m, err := e.store.FetchPodcastMapByFeed(feedKey)
 		if err != nil || m == nil || m.CloudPodcastID == "" {
 			return err
 		}
-		return e.store.RecordTombstone(kind, m.CloudPodcastID, sess.UserID)
+		return e.store.RecordTombstone(kind, m.CloudPodcastID, userID)
 	default:
 		return nil
 	}

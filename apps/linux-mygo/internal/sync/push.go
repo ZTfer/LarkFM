@@ -6,7 +6,7 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
-func (e *Engine) pushPodcasts() error {
+func (e *Engine) pushPodcasts(cursor ...*time.Time) error {
 	if e.lib == nil {
 		_, err := e.remote.UpsertPodcasts(nil)
 		return err
@@ -27,6 +27,9 @@ func (e *Engine) pushPodcasts() error {
 			return err
 		}
 		if mapping != nil {
+			if len(cursor) > 0 && cursor[0] != nil && !sub.Feed.UpdatedAt.After(*cursor[0]) {
+				continue
+			}
 			if mapping.ItunesID == "" {
 				// An older mapping can still be used by child rows. Wait for its
 				// catalog conflict key to be pulled before upserting the podcast.
@@ -97,7 +100,7 @@ func podcastRow(sub core.SubscriptionSnapshot, itunesID string) map[string]any {
 	return row
 }
 
-func (e *Engine) pushEpisodes() error {
+func (e *Engine) pushEpisodes(cursor ...*time.Time) error {
 	if e.lib == nil {
 		_, err := e.remote.UpsertEpisodes(nil)
 		return err
@@ -121,35 +124,62 @@ func (e *Engine) pushEpisodes() error {
 			continue
 		}
 		podcastID := pm.CloudPodcastID
-		eps, err := e.lib.ListEpisodes(sub.FeedKey, 5000, 0)
-		if err != nil {
-			return err
-		}
-		for _, ep := range eps {
-			guid := ep.CloudGUID()
-			if guid == "" {
-				continue
+		for offset := 0; ; offset += 200 {
+			eps, err := e.lib.ListEpisodes(sub.FeedKey, 200, offset)
+			if err != nil {
+				return err
 			}
-			row := map[string]any{
-				"title":      ep.Title,
-				"guid":       guid,
-				"podcast_id": podcastID,
-				"updated_at": time.Now().UTC().Format(time.RFC3339Nano),
+			for _, ep := range eps {
+				guid := ep.CloudGUID()
+				if guid == "" {
+					continue
+				}
+				key := ep.FeedKey.Raw + "|" + ep.EpisodeKey.Raw
+				if e.episodeGUIDs != nil {
+					e.episodeGUIDs[key] = guid
+				}
+				stamp := time.Unix(0, 0)
+				if ep.ContentUpdatedAt != nil {
+					stamp = *ep.ContentUpdatedAt
+				} else if ep.PubDate != nil {
+					stamp = *ep.PubDate
+				}
+				if len(cursor) > 0 && cursor[0] != nil && !stamp.After(*cursor[0]) {
+					existing, err := e.store.FetchEpisodeMapByComposite(key)
+					if err != nil {
+						return err
+					}
+					if existing != nil {
+						continue
+					}
+				}
+				row := map[string]any{
+					"title":      ep.Title,
+					"guid":       guid,
+					"podcast_id": podcastID,
+					"updated_at": stamp.UTC().Format(time.RFC3339Nano),
+				}
+				if ep.EnclosureURL != nil {
+					row["audio_url"] = *ep.EnclosureURL
+				}
+				if ep.Link != nil {
+					row["link"] = *ep.Link
+				}
+				if ep.Summary != nil {
+					row["description"] = *ep.Summary
+				}
+				if ep.PubDate != nil {
+					row["pub_date"] = ep.PubDate.UTC().Format(time.RFC3339Nano)
+				}
+				if ep.DurationMs != nil {
+					row["duration"] = *ep.DurationMs / 1000
+				}
+				rows = append(rows, row)
+				locals[episodeIdentity{podcastID: podcastID, guid: guid}] = ep
 			}
-			if ep.EnclosureURL != nil {
-				row["audio_url"] = *ep.EnclosureURL
+			if len(eps) < 200 {
+				break
 			}
-			if ep.Summary != nil {
-				row["description"] = *ep.Summary
-			}
-			if ep.PubDate != nil {
-				row["pub_date"] = ep.PubDate.UTC().Format(time.RFC3339Nano)
-			}
-			if ep.DurationMs != nil {
-				row["duration"] = *ep.DurationMs / 1000
-			}
-			rows = append(rows, row)
-			locals[episodeIdentity{podcastID: podcastID, guid: guid}] = ep
 		}
 	}
 	results, err := e.remote.UpsertEpisodes(rows)
@@ -228,27 +258,69 @@ func (e *Engine) pushPlaybackHistory() error {
 	if err != nil {
 		return err
 	}
+	history, err := e.lib.ListSyncHistory()
+	if err != nil {
+		return err
+	}
+	deleted := make(map[string]core.ListeningHistorySnapshot)
+	for _, item := range history {
+		if item.IsDeleted {
+			deleted[item.CompositeKey()] = item
+		}
+	}
+
 	var rows []map[string]any
 	for _, st := range states {
-		em, err := e.store.FetchEpisodeMapByComposite(st.CompositeKey())
+		key := st.CompositeKey()
+		if tombstone, exists := deleted[key]; exists {
+			// Marking progress after clearing history preserves the deletion.
+			tombstone.LastListenedAt = maxTime(tombstone.LastListenedAt, st.LastPlayedAt)
+			deleted[key] = tombstone
+			continue
+		}
+		em, err := e.store.FetchEpisodeMapByComposite(key)
 		if err != nil {
 			return err
 		}
 		if em == nil || em.CloudEpisodeID == "" {
 			continue
 		}
-		epID := em.CloudEpisodeID
+		status := "playing"
+		if st.IsCompleted {
+			status = "completed"
+		}
 		rows = append(rows, map[string]any{
-			"episode_id":              epID,
+			"episode_id":              em.CloudEpisodeID,
 			"title":                   st.Title,
+			"is_deleted":              false,
 			"last_played_position_ms": st.PositionMs,
 			"is_played":               st.IsCompleted,
 			"last_update_time":        st.LastPlayedAt.UTC().Format(time.RFC3339Nano),
-			"status":                  "playing",
+			"status":                  status,
+		})
+	}
+	for key, item := range deleted {
+		em, err := e.store.FetchEpisodeMapByComposite(key)
+		if err != nil {
+			return err
+		}
+		if em == nil || em.CloudEpisodeID == "" {
+			continue
+		}
+		rows = append(rows, map[string]any{
+			"episode_id": em.CloudEpisodeID, "is_deleted": true,
+			"last_update_time": item.LastListenedAt.UTC().Format(time.RFC3339Nano),
 		})
 	}
 	_, err = e.remote.UpsertPlaybackHistory(rows)
 	return err
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 func (e *Engine) pushFavorites(userID string) error {
@@ -275,10 +347,11 @@ func (e *Engine) pushFavorites(userID string) error {
 		}
 		epID := em.CloudEpisodeID
 		pushedIDs = append(pushedIDs, epID)
-		rows = append(rows, map[string]any{
-			"episode_id":   epID,
-			"episode_guid": f.EpisodeKey.Raw,
-		})
+		row := map[string]any{"episode_id": epID}
+		if guid := e.episodeGUIDs[f.CompositeKey()]; guid != "" {
+			row["episode_guid"] = guid
+		}
+		rows = append(rows, row)
 	}
 	if _, err := e.remote.UpsertFavorites(rows); err != nil {
 		return err
@@ -310,12 +383,14 @@ func (e *Engine) pushQueueItems(userID string) error {
 		}
 		epID := em.CloudEpisodeID
 		pushedIDs = append(pushedIDs, epID)
-		rows = append(rows, map[string]any{
-			"episode_id":   epID,
-			"episode_guid": item.EpisodeKey.Raw,
-			"position":     i,
-			"added_at":     time.Now().UTC().Format(time.RFC3339Nano),
-		})
+		row := map[string]any{"episode_id": epID, "position": i}
+		if guid := e.episodeGUIDs[item.CompositeKey()]; guid != "" {
+			row["episode_guid"] = guid
+		}
+		if item.AddedAt != nil {
+			row["added_at"] = item.AddedAt.UTC().Format(time.RFC3339Nano)
+		}
+		rows = append(rows, row)
 	}
 	if _, err := e.remote.UpsertQueueItems(rows); err != nil {
 		return err

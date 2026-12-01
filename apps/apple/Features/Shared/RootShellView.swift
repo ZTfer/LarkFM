@@ -2,6 +2,12 @@ import LarkFMCore
 import LarkFMInfrastructure
 import SwiftUI
 
+#if os(macOS)
+extension FocusedValues {
+    @Entry var openLibrarySearch: (() -> Void)?
+}
+#endif
+
 struct RootShellView: View {
     @Bindable var services: ApplicationServices
     @State private var model: RootShellViewModel
@@ -31,6 +37,9 @@ struct RootShellView: View {
                 )
             }
         }
+        #if os(macOS)
+        .focusedSceneValue(\.openLibrarySearch, model.openSearch)
+        #endif
         .task {
             if case .idle = services.phase {
                 services.bootstrap()
@@ -131,9 +140,9 @@ struct RootShellView: View {
                 detailBody
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) { playerBar }
         }
         .ignoresSafeArea(edges: .top)
-        .overlay(alignment: .bottom) { playerBar }
     }
 
     private var macToolbar: some View {
@@ -173,8 +182,7 @@ struct RootShellView: View {
                 publishedAt: publishedAt(for: playback.current)
             )
             #if os(macOS)
-            .padding(.leading, 153)
-            .padding(.trailing, 16)
+            .padding(.horizontal, 16)
             .padding(.bottom, 16)
             #else
             .padding(.horizontal, 16)
@@ -246,7 +254,6 @@ struct RootShellView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(model.showingSearch ? Color.accentColor : Color.primary)
-        .keyboardShortcut("f", modifiers: .command)
         .help("Search")
         .accessibilityLabel(String(localized: "Search"))
     }
@@ -459,7 +466,7 @@ struct RootShellView: View {
             }
             .contextMenu { podcastActions(item) }
             if item.status == .active {
-                RecentPodcastEpisodes(services: services, feedKey: item.feedKey) { episode in
+                RecentPodcastEpisodes(services: services, episodes: library.recentEpisodes[item.feedKey] ?? []) { episode in
                     model.presentEpisode(episode)
                 }
                 .padding(.leading, PodcastLibraryMetrics.dividerInset)
@@ -619,7 +626,7 @@ struct RootShellView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .task(id: "\(services.libraryRevision)-\(destination == .continueListening ? services.playback?.progressRevision ?? 0 : 0)") {
+        .task(id: "\(services.libraryRevision)-\(destination == .continueListening ? services.playback?.resumabilityRevision ?? 0 : 0)") {
             await library.loadActivity(for: destination, reset: true)
         }
     }
@@ -823,15 +830,16 @@ struct RootShellView: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-        .accessibilityHint("Double tap to open episode details")
     }
 
     private func remainingTime(for state: EpisodeStateSnapshot, episode: EpisodeSnapshot) -> String {
+        let playback = services.playback
+        let position = playback?.current?.id == episode.compositeKey ? playback?.positionMs ?? state.positionMs : state.positionMs
         if let duration = episode.durationMs ?? state.durationMs {
-            let remaining = PlaybackFormatting.shortDurationLabel(max(0, duration - state.positionMs))
+            let remaining = PlaybackFormatting.shortDurationLabel(max(0, duration - position))
             return String(localized: "\(remaining) left")
         }
-        let elapsed = PlaybackFormatting.shortDurationLabel(state.positionMs)
+        let elapsed = PlaybackFormatting.shortDurationLabel(position)
         return String(localized: "\(elapsed) listened")
     }
 
@@ -947,9 +955,8 @@ struct RootShellView: View {
 
 private struct RecentPodcastEpisodes: View {
     let services: ApplicationServices
-    let feedKey: FeedKey
+    let episodes: [EpisodeSnapshot]
     let onOpen: (EpisodeSnapshot) -> Void
-    @State private var episodes: [EpisodeSnapshot] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -968,10 +975,7 @@ private struct RecentPodcastEpisodes: View {
                 .font(.caption)
             }
         }
-        .task(id: services.libraryRevision) {
-            let page = try? await services.subscriptionRepository?.listEpisodes(feedKey: feedKey, limit: 3, offset: 0)
-            if !Task.isCancelled { episodes = page ?? [] }
-        }
+
     }
 }
 

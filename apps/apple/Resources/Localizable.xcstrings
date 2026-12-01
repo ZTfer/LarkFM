@@ -922,9 +922,6 @@
         }
       }
     },
-    "" : {
-
-    },
     "%lld of %lld episodes selected" : {
       "localizations" : {
         "en" : {
@@ -948,6 +945,12 @@
             "state" : "new",
             "value" : "%1$lld. %2$@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld. %@"
+          }
         }
       }
     },
@@ -968,7 +971,14 @@
       }
     },
     "• %@" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "• %@"
+          }
+        }
+      }
     },
     "×%@" : {
       "localizations" : {
@@ -2219,10 +2229,24 @@
       }
     },
     "Episode Detail" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单集详情"
+          }
+        }
+      }
     },
     "Episode image" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单集封面"
+          }
+        }
+      }
     },
     "Episodes" : {
       "localizations" : {
@@ -2994,7 +3018,14 @@
       }
     },
     "No Podcasts" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无播客"
+          }
+        }
+      }
     },
     "No Results" : {
       "localizations" : {
@@ -3061,10 +3092,24 @@
       }
     },
     "Open %@" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 %@"
+          }
+        }
+      }
     },
     "Open link" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开链接"
+          }
+        }
+      }
     },
     "Opening library…" : {
       "localizations" : {
@@ -3083,7 +3128,14 @@
       }
     },
     "Opens this podcast" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开此播客"
+          }
+        }
+      }
     },
     "OPML exported." : {
       "localizations" : {
@@ -3118,7 +3170,14 @@
       }
     },
     "Output device" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出设备"
+          }
+        }
+      }
     },
     "Partial" : {
       "localizations" : {
@@ -3313,7 +3372,14 @@
       }
     },
     "Playback speed" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放速度"
+          }
+        }
+      }
     },
     "Playing" : {
       "localizations" : {
@@ -3348,7 +3414,14 @@
       }
     },
     "Podcast Detail" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播客详情"
+          }
+        }
+      }
     },
     "Project URL" : {
       "localizations" : {
@@ -4007,10 +4080,24 @@
       }
     },
     "Sleep timer" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "睡眠定时器"
+          }
+        }
+      }
     },
     "Storage" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储空间"
+          }
+        }
+      }
     },
     "Storage was forced to fail for recovery testing." : {
       "localizations" : {
@@ -4365,7 +4452,24 @@
       }
     },
     "x%@" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "×%@"
+          }
+        }
+      }
+    },
+    "Could Not Export Diagnostics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法导出诊断报告"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
