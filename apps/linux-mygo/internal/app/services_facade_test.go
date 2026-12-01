@@ -34,6 +34,7 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 	defer audioSrv.Close()
 
 	fetcher := feeds.NewFetcher()
+	fetcher.AllowPrivate = true
 	fetcher.Client = feedSrv.Client()
 
 	auth := &lfmsync.FakeAuth{}
@@ -43,6 +44,7 @@ func TestServicesSubscribePlayPrefsSearchDownloadAuth(t *testing.T) {
 		WithAudioDir(audioDir),
 		WithEngine(playback.NewFakeEngine()),
 		WithFetcher(fetcher),
+		WithPrivateDownloadsForTests(),
 		WithAuth(auth),
 		WithRemote(remote),
 	)

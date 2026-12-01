@@ -223,6 +223,57 @@ func refreshMergeAndPartialFailure() async throws {
         )
     )
 
+    let oldEpisode = beforeEpisodes[0]
+    let queue = store.makeQueueRepository()
+    let favorites = store.makeFavoriteRepository()
+    let history = store.makeListeningHistoryRepository()
+    let downloads = store.makeDownloadRepository()
+    let sync = store.makeSyncStore()
+    try await queue.addToEnd(
+        QueueEntrySnapshot(
+            feedKey: oldEpisode.feedKey,
+            episodeKey: oldEpisode.episodeKey,
+            title: oldEpisode.title,
+            enclosureURL: oldEpisode.enclosureURL,
+            sortIndex: 0
+        )
+    )
+    try await favorites.addFavorite(
+        FavoriteSnapshot(
+            feedKey: oldEpisode.feedKey,
+            episodeKey: oldEpisode.episodeKey,
+            title: oldEpisode.title,
+            enclosureURL: oldEpisode.enclosureURL
+        )
+    )
+    try await history.upsertHistory(
+        ListeningHistorySnapshot(
+            feedKey: oldEpisode.feedKey,
+            episodeKey: oldEpisode.episodeKey,
+            title: oldEpisode.title,
+            enclosureURL: oldEpisode.enclosureURL
+        )
+    )
+    try await downloads.upsertAsset(
+        DownloadAssetSnapshot(
+            feedKey: oldEpisode.feedKey,
+            episodeKey: oldEpisode.episodeKey,
+            title: oldEpisode.title,
+            enclosureURL: oldEpisode.enclosureURL ?? "https://cdn.example.com/old.mp3",
+            relativePath: "kept.audio",
+            byteSize: 4,
+            isValid: true
+        )
+    )
+    try await sync.upsertEpisodeMap(
+        CloudEpisodeMap(
+            feedKey: oldEpisode.feedKey,
+            episodeKey: oldEpisode.episodeKey,
+            cloudEpisodeID: "cloud-ep",
+            cloudPodcastID: "cloud-pod"
+        )
+    )
+
     _ = try await repo.applyRefresh(
         feedKey: subscribed.feedKey,
         parsed: try RSSFeedParser.parse(data: after),
@@ -236,6 +287,38 @@ func refreshMergeAndPartialFailure() async throws {
         episodeKey: afterEpisodes[0].episodeKey
     )
     #expect(migrated?.positionMs == 4200)
+
+    let newKey = afterEpisodes[0].episodeKey
+    #expect(try await queue.listQueue().map(\.episodeKey) == [newKey])
+    #expect(try await favorites.isFavorite(feedKey: subscribed.feedKey, episodeKey: newKey))
+    #expect(try await history.listHistory(limit: 5).map(\.episodeKey) == [newKey])
+    let asset = try await downloads.fetchAsset(feedKey: subscribed.feedKey, episodeKey: newKey)
+    #expect(asset?.relativePath == "kept.audio")
+    #expect(asset?.isValid == true)
+    let map = try await sync.fetchEpisodeMap(compositeKey: "\(subscribed.feedKey.rawValue)|\(newKey.rawValue)")
+    #expect(map?.cloudEpisodeID == "cloud-ep")
+}
+
+@Test func unchangedRefreshDoesNotBumpContentTimestamp() async throws {
+    let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+    let repo = store.makeSubscriptionRepository()
+    let xml = """
+    <?xml version="1.0"?>
+    <rss version="2.0"><channel><title>Steady Show</title>
+    <item><title>Steady Episode</title><guid>steady-1</guid>
+    <enclosure url="https://cdn.example.com/steady.mp3" length="1" type="audio/mpeg"/>
+    <pubDate>Thu, 02 May 2024 10:00:00 GMT</pubDate></item></channel></rss>
+    """
+    let parsed = try RSSFeedParser.parse(data: Data(xml.utf8))
+    let subscribed = try await repo.confirmSubscribe(
+        feedURL: URL(string: "https://example.com/steady.xml")!,
+        parsed: parsed
+    )
+    let before = try await repo.listEpisodes(feedKey: subscribed.feedKey, limit: 5, offset: 0)
+    #expect(before[0].contentUpdatedAt == nil)
+    _ = try await repo.applyRefresh(feedKey: subscribed.feedKey, parsed: parsed, finalURL: nil)
+    let after = try await repo.listEpisodes(feedKey: subscribed.feedKey, limit: 5, offset: 0)
+    #expect(after[0].contentUpdatedAt == nil)
 }
 
 @Test func signedEnclosureUpdatesInPlace() async throws {

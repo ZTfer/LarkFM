@@ -29,6 +29,7 @@ func TestPreviewZeroWriteAndAlreadySubscribed(t *testing.T) {
 	defer srv.Close()
 
 	fetcher := NewFetcher()
+	fetcher.AllowPrivate = true
 	fetcher.Client = srv.Client()
 	preview := &PreviewService{Fetcher: fetcher, Repo: store.Subscriptions()}
 
@@ -86,6 +87,7 @@ func TestRefreshOneSharesInflightAndMarksFailure(t *testing.T) {
 	}
 
 	fetcher := NewFetcher()
+	fetcher.AllowPrivate = true
 	fetcher.Client = srv.Client()
 	coord := NewRefreshCoordinator(store.Subscriptions(), fetcher)
 
@@ -127,6 +129,7 @@ func TestRefreshOneSharesInflightAndMarksFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	failFetcher := NewFetcher()
+	failFetcher.AllowPrivate = true
 	failFetcher.Client = failSrv.Client()
 	failCoord := NewRefreshCoordinator(store.Subscriptions(), failFetcher)
 	if _, err := failCoord.RefreshOne(ctx, failSnap.FeedKey); err == nil {
@@ -172,6 +175,7 @@ func TestRefreshAllPartialFailure(t *testing.T) {
 
 	// Single fetcher client works for both servers (httptest).
 	fetcher := NewFetcher()
+	fetcher.AllowPrivate = true
 	fetcher.Client = http.DefaultClient
 	coord := NewRefreshCoordinator(store.Subscriptions(), fetcher)
 	ok, fail := coord.RefreshAll(context.Background())

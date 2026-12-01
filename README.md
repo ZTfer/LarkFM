@@ -53,7 +53,7 @@ For iOS and Android, the target device comes from `iOS_Device_ID` and `Android_D
 
 `./run.sh` requires a `.env` file and exits when it is missing. Running `flutter run` directly from `apps/desktop` does not read `.env`. To run without Supabase credentials, copy `.env.example` as-is (the placeholder values make the app skip cloud initialization) or use `flutter run` from `apps/desktop`; local subscriptions, playback, and downloads remain available. See [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md) for details.
 
-Open `apps/apple/LarkFM.xcodeproj` and run the `LarkFM-macOS` scheme for the current client. macOS starts with accounts disabled. The iOS target exists and reuses the shared shell; the iOS adaptation (M5) is deferred. `apps/android` has directories but no Gradle project.
+Open `apps/apple/LarkFM.xcodeproj` and run the `LarkFM-macOS` scheme for the current client. macOS starts with accounts disabled. The iOS target displays a placeholder while iOS adaptation (M5) is deferred. `apps/android` has directories but no Gradle project.
 
 ## Project structure
 

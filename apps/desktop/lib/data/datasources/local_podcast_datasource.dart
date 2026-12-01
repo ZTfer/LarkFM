@@ -86,17 +86,16 @@ class LocalPodcastDataSource {
 
       final podcastModel = PodcastMapper.toModel(podcast);
 
+      final existingPodcast = await _isarService.isar.podcasts
+          .filter()
+          .rssUrlEqualTo(podcast.rssUrl)
+          .findFirst();
+      if (existingPodcast != null) {
+        Logger.info('播客已存在，更新现有记录，ID: ${existingPodcast.id}');
+        podcastModel.id = existingPodcast.id;
+      }
+
       final id = await _isarService.isar.writeTxn(() async {
-        final existingPodcast = await _isarService.isar.podcasts
-            .filter()
-            .rssUrlEqualTo(podcast.rssUrl)
-            .findFirst();
-
-        if (existingPodcast != null) {
-          Logger.info('播客已存在，更新现有记录，ID: ${existingPodcast.id}');
-          podcastModel.id = existingPodcast.id;
-        }
-
         return await _isarService.isar.podcasts.put(podcastModel);
       });
 
@@ -188,16 +187,15 @@ class LocalPodcastDataSource {
       final isar = _isarService.isar;
       final now = DateTime.now();
 
+      final existingPodcast = await isar.podcasts
+          .filter()
+          .rssUrlEqualTo(podcast.rssUrl)
+          .findFirst();
+      if (existingPodcast != null) {
+        podcastModel.id = existingPodcast.id;
+      }
+
       await isar.writeTxn(() async {
-        final existingPodcast = await isar.podcasts
-            .filter()
-            .rssUrlEqualTo(podcast.rssUrl)
-            .findFirst();
-
-        if (existingPodcast != null) {
-          podcastModel.id = existingPodcast.id;
-        }
-
         podcastModel
           ..isSubscribed = true
           ..subscribedAt = now

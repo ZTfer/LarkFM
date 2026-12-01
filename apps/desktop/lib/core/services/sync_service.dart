@@ -469,7 +469,7 @@ class SyncService {
           if (podcast.supabaseId != null) {
             localSubscribedCloudIds.add(podcast.supabaseId!);
             subscriptionMaps.add({
-              'podcast_id': int.parse(podcast.supabaseId!),
+              'podcast_id': podcast.supabaseId,
               'subscribed_at': podcast.subscribedAt?.toIso8601String(),
             });
           }
@@ -604,15 +604,15 @@ class SyncService {
   /// deleted successfully. A failed delete stays pending for the next sync.
   Future<void> _propagateTombstoneDeletes({
     required Set<String> pending,
-    required Future<void> Function(int cloudId) deleteRemote,
+    required Future<void> Function(String cloudId) deleteRemote,
     required String entityLabel,
     required Future<void> Function(Set<String> confirmed) resolve,
   }) async {
     final confirmed = <String>{};
     var failures = 0;
     for (final pendingId in pending) {
-      final cloudId = int.tryParse(pendingId);
-      if (cloudId == null) continue;
+      final cloudId = pendingId.trim();
+      if (cloudId.isEmpty) continue;
       try {
         await deleteRemote(cloudId);
         confirmed.add(pendingId);
@@ -643,8 +643,21 @@ class SyncService {
     final isar = _isar;
     int count = 0;
     var failures = 0;
-
     await isar.writeTxn(() async {
+      final existingPodcasts = await isar.podcasts.where().findAll();
+      final podcastsByItunes = <String, Podcast>{};
+      final podcastsByCloud = <String, Podcast>{};
+      for (final podcast in existingPodcasts) {
+        final itunesId = podcast.itunesId;
+        if (itunesId != null && itunesId.isNotEmpty) {
+          podcastsByItunes.putIfAbsent(itunesId, () => podcast);
+        }
+        final cloudId = podcast.supabaseId;
+        if (cloudId != null && cloudId.isNotEmpty) {
+          podcastsByCloud.putIfAbsent(cloudId, () => podcast);
+        }
+      }
+
       for (final cloudPodcast in cloudPodcasts) {
         try {
           final cloudId = cloudPodcast['id']?.toString();
@@ -652,16 +665,10 @@ class SyncService {
 
           Podcast? local;
           if (itunesId != null && itunesId.isNotEmpty) {
-            local = await isar.podcasts
-                .filter()
-                .itunesIdEqualTo(itunesId)
-                .findFirst();
+            local = podcastsByItunes[itunesId];
           }
           if (local == null && cloudId != null) {
-            local = await isar.podcasts
-                .filter()
-                .supabaseIdEqualTo(cloudId)
-                .findFirst();
+            local = podcastsByCloud[cloudId];
           }
 
           if (local != null) {
@@ -671,14 +678,24 @@ class SyncService {
             final cloudContentUpdatedAt =
                 _parseDateTime(cloudPodcast['last_updated']) ??
                 _parseDateTime(cloudPodcast['updated_at']);
-            if (cloudContentUpdatedAt != null &&
-                cloudContentUpdatedAt.isAfter(local.lastUpdated)) {
-              _updatePodcastFromCloud(local, cloudPodcast);
+            final acceptContent = cloudContentUpdatedAt != null &&
+                cloudContentUpdatedAt.isAfter(local.lastUpdated);
+            if (acceptContent || (local.supabaseId == null && cloudId != null)) {
+              if (acceptContent) _updatePodcastFromCloud(local, cloudPodcast);
+              local.supabaseId ??= cloudId;
               await isar.podcasts.put(local);
+              if (cloudId != null) podcastsByCloud[cloudId] = local;
+              if (itunesId != null) podcastsByItunes[itunesId] = local;
             }
           } else {
             final newPodcast = _podcastFromCloud(cloudPodcast);
             await isar.podcasts.put(newPodcast);
+            if (itunesId != null && itunesId.isNotEmpty) {
+              podcastsByItunes.putIfAbsent(itunesId, () => newPodcast);
+            }
+            if (cloudId != null && cloudId.isNotEmpty) {
+              podcastsByCloud.putIfAbsent(cloudId, () => newPodcast);
+            }
           }
         } catch (e) {
           failures++;
@@ -713,40 +730,55 @@ class SyncService {
     final isar = _isar;
     int count = 0;
     var failures = 0;
-
     await isar.writeTxn(() async {
+      final storedEpisodes = await isar.episodes.where().findAll();
+      final episodesByPodcastAndGuid = <(int, String), Episode>{};
+      final episodesByCloud = <String, Episode>{};
+      for (final episode in storedEpisodes) {
+        final guid = episode.guid;
+        if (guid != null && guid.isNotEmpty) {
+          episodesByPodcastAndGuid.putIfAbsent(
+            (episode.podcastId, guid), () => episode,
+          );
+        }
+        final cloudId = episode.supabaseId;
+        if (cloudId != null && cloudId.isNotEmpty) {
+          episodesByCloud.putIfAbsent(cloudId, () => episode);
+        }
+      }
+      final podcastsByCloud = await _podcastsByCloudID(isar);
+
       for (final cloudEpisode in cloudEpisodes) {
         try {
           final cloudId = cloudEpisode['id']?.toString();
           final guid = cloudEpisode['guid'] as String?;
 
-          Episode? local;
-          if (guid != null && guid.isNotEmpty) {
-            local = await isar.episodes
-                .filter()
-                .guidEqualTo(guid)
-                .findFirst();
-          }
+          final podcastCloudId = cloudEpisode['podcast_id']?.toString();
+          final podcast = podcastsByCloud[podcastCloudId];
+          if (podcast == null) continue;
+
+          final key = guid == null || guid.isEmpty ? null : (podcast.id, guid);
+          var local = episodesByPodcastAndGuid[key];
           if (local == null && cloudId != null) {
-            local = await isar.episodes
-                .filter()
-                .supabaseIdEqualTo(cloudId)
-                .findFirst();
+            final mapped = episodesByCloud[cloudId];
+            if (mapped?.podcastId == podcast.id) local = mapped;
           }
 
           if (local != null) {
             final cloudUpdatedAt = _parseDateTime(cloudEpisode['updated_at']);
-            if (cloudUpdatedAt != null &&
-                cloudUpdatedAt.isAfter(local.updatedAt)) {
-              _updateEpisodeFromCloud(local, cloudEpisode);
+            final acceptContent = cloudUpdatedAt != null &&
+                cloudUpdatedAt.isAfter(local.updatedAt);
+            if (acceptContent || (cloudId != null && local.supabaseId != cloudId)) {
+              if (acceptContent) _updateEpisodeFromCloud(local, cloudEpisode);
+              local.supabaseId = cloudId ?? local.supabaseId;
               await isar.episodes.put(local);
             }
           } else {
-            final newEpisode = await _episodeFromCloud(cloudEpisode);
-            if (newEpisode != null) {
-              await isar.episodes.put(newEpisode);
-            }
+            local = _episodeFromCloud(cloudEpisode, podcast);
+            await isar.episodes.put(local);
           }
+          if (key != null) episodesByPodcastAndGuid[key] = local;
+          if (cloudId != null) episodesByCloud[cloudId] = local;
         } catch (e) {
           failures++;
           Logger.error(
@@ -786,8 +818,16 @@ class SyncService {
         subscribedPodcastCloudIds.add(podcastCloudId);
       }
     }
-
     await isar.writeTxn(() async {
+      final allPodcasts = await isar.podcasts.where().findAll();
+      final podcastsByCloud = <String, List<Podcast>>{};
+      for (final podcast in allPodcasts) {
+        final cloudId = podcast.supabaseId;
+        if (cloudId != null && cloudId.isNotEmpty) {
+          podcastsByCloud.putIfAbsent(cloudId, () => []).add(podcast);
+        }
+      }
+
       for (final sub in cloudSubscriptions) {
         try {
           final podcastCloudId = sub['podcast_id']?.toString();
@@ -796,10 +836,7 @@ class SyncService {
           // deletion has not been pushed to the cloud yet.
           if (_pendingSubscriptionDeletes.contains(podcastCloudId)) continue;
 
-          final podcasts = await isar.podcasts
-              .filter()
-              .supabaseIdEqualTo(podcastCloudId)
-              .findAll();
+          final podcasts = podcastsByCloud[podcastCloudId] ?? const [];
           for (final podcast in podcasts) {
             if (!podcast.isSubscribed) {
               podcast.isSubscribed = true;
@@ -821,11 +858,8 @@ class SyncService {
       // elsewhere. Restricted to podcasts this device successfully pushed
       // before, so a subscription whose push failed is never wiped by a
       // stale cloud view.
-      final allSubscribedPodcasts = await isar.podcasts
-          .filter()
-          .isSubscribedEqualTo(true)
-          .findAll();
-      for (final podcast in allSubscribedPodcasts) {
+      for (final podcast in allPodcasts) {
+        if (!podcast.isSubscribed) continue;
         try {
           if (podcast.supabaseId != null &&
               _lastPushedSubscriptionIds.contains(podcast.supabaseId) &&
@@ -859,8 +893,18 @@ class SyncService {
     final isar = _isar;
     int count = 0;
     var failures = 0;
-
     await isar.writeTxn(() async {
+      final historyByCloud = <String, PlayHistory>{};
+      final historyByEpisode = <int, PlayHistory>{};
+      for (final row in await isar.playHistorys.where().findAll()) {
+        final cloudId = row.supabaseId;
+        if (cloudId != null && cloudId.isNotEmpty) {
+          historyByCloud.putIfAbsent(cloudId, () => row);
+        }
+        historyByEpisode.putIfAbsent(row.episodeId, () => row);
+      }
+      final episodesByCloud = await _episodesByCloudID(isar);
+
       for (final cloudRecord in cloudHistory) {
         try {
           final cloudId = cloudRecord['id']?.toString();
@@ -868,23 +912,14 @@ class SyncService {
 
           PlayHistory? local;
           if (cloudId != null) {
-            local = await isar.playHistorys
-                .filter()
-                .supabaseIdEqualTo(cloudId)
-                .findFirst();
+            local = historyByCloud[cloudId];
           }
 
-          if (local == null && episodeCloudId != null) {
-            final episode = await isar.episodes
-                .filter()
-                .supabaseIdEqualTo(episodeCloudId)
-                .findFirst();
-            if (episode != null) {
-              local = await isar.playHistorys
-                  .filter()
-                  .episodeIdEqualTo(episode.id)
-                  .findFirst();
-            }
+          final episode = episodeCloudId == null
+              ? null
+              : episodesByCloud[episodeCloudId];
+          if (local == null && episode != null) {
+            local = historyByEpisode[episode.id];
           }
 
           if (local != null) {
@@ -897,9 +932,15 @@ class SyncService {
               await isar.playHistorys.put(local);
             }
           } else {
-            final newHistory = await _playHistoryFromCloud(cloudRecord);
+            final newHistory = episode == null
+                ? null
+                : _playHistoryFromCloud(cloudRecord, episode);
             if (newHistory != null) {
               await isar.playHistorys.put(newHistory);
+              if (cloudId != null && cloudId.isNotEmpty) {
+                historyByCloud.putIfAbsent(cloudId, () => newHistory);
+              }
+              historyByEpisode.putIfAbsent(newHistory.episodeId, () => newHistory);
             }
           }
         } catch (e) {
@@ -943,8 +984,19 @@ class SyncService {
         cloudFavoriteRowIds.add(cloudId);
       }
     }
-
     await isar.writeTxn(() async {
+      final favoritesByCloud = <String, Favorite>{};
+      final favoritesByEpisode = <int, Favorite>{};
+      final localFavorites = await isar.favorites.where().findAll();
+      for (final row in localFavorites) {
+        final cloudId = row.supabaseId;
+        if (cloudId != null && cloudId.isNotEmpty) {
+          favoritesByCloud.putIfAbsent(cloudId, () => row);
+        }
+        favoritesByEpisode.putIfAbsent(row.episodeId, () => row);
+      }
+      final episodesByCloud = await _episodesByCloudID(isar);
+
       for (final cloudFav in cloudFavorites) {
         try {
           final cloudId = cloudFav['id']?.toString();
@@ -958,30 +1010,22 @@ class SyncService {
 
           Favorite? local;
           if (cloudId != null) {
-            local = await isar.favorites
-                .filter()
-                .supabaseIdEqualTo(cloudId)
-                .findFirst();
+            local = favoritesByCloud[cloudId];
+          }
+          final episode = episodeCloudId == null
+              ? null
+              : episodesByCloud[episodeCloudId];
+          if (local == null && episode != null) {
+            local = favoritesByEpisode[episode.id];
           }
 
-          if (local == null && episodeCloudId != null) {
-            final episode = await isar.episodes
-                .filter()
-                .supabaseIdEqualTo(episodeCloudId)
-                .findFirst();
-            if (episode != null) {
-              local = await isar.favorites
-                  .filter()
-                  .episodeIdEqualTo(episode.id)
-                  .findFirst();
+          if (local == null && episode != null) {
+            final newFav = _favoriteFromCloud(cloudFav, episode);
+            await isar.favorites.put(newFav);
+            if (cloudId != null && cloudId.isNotEmpty) {
+              favoritesByCloud.putIfAbsent(cloudId, () => newFav);
             }
-          }
-
-          if (local == null) {
-            final newFav = await _favoriteFromCloud(cloudFav);
-            if (newFav != null) {
-              await isar.favorites.put(newFav);
-            }
+            favoritesByEpisode.putIfAbsent(episode.id, () => newFav);
           }
         } catch (e) {
           failures++;
@@ -995,7 +1039,6 @@ class SyncService {
       // Propagate unfavorites made on other devices: local favorites whose
       // cloud row is known (supabaseId assigned after a successful push) but
       // absent from the cloud list were removed elsewhere.
-      final localFavorites = await isar.favorites.where().findAll();
       for (final fav in localFavorites) {
         try {
           if (fav.supabaseId != null &&
@@ -1035,8 +1078,19 @@ class SyncService {
         cloudQueueRowIds.add(cloudId);
       }
     }
-
     await isar.writeTxn(() async {
+      final queueByCloud = <String, Queue>{};
+      final queueByEpisode = <int, Queue>{};
+      final localQueue = await isar.queues.where().findAll();
+      for (final row in localQueue) {
+        final cloudId = row.supabaseId;
+        if (cloudId != null && cloudId.isNotEmpty) {
+          queueByCloud.putIfAbsent(cloudId, () => row);
+        }
+        queueByEpisode.putIfAbsent(row.episodeId, () => row);
+      }
+      final episodesByCloud = await _episodesByCloudID(isar);
+
       for (final cloudItem in cloudQueue) {
         try {
           final cloudId = cloudItem['id']?.toString();
@@ -1050,33 +1104,25 @@ class SyncService {
 
           Queue? local;
           if (cloudId != null) {
-            local = await isar.queues
-                .filter()
-                .supabaseIdEqualTo(cloudId)
-                .findFirst();
+            local = queueByCloud[cloudId];
           }
-
-          if (local == null && episodeCloudId != null) {
-            final episode = await isar.episodes
-                .filter()
-                .supabaseIdEqualTo(episodeCloudId)
-                .findFirst();
-            if (episode != null) {
-              local = await isar.queues
-                  .filter()
-                  .episodeIdEqualTo(episode.id)
-                  .findFirst();
-            }
+          final episode = episodeCloudId == null
+              ? null
+              : episodesByCloud[episodeCloudId];
+          if (local == null && episode != null) {
+            local = queueByEpisode[episode.id];
           }
 
           if (local != null) {
             _updateQueueFromCloud(local, cloudItem);
             await isar.queues.put(local);
-          } else {
-            final newQueue = await _queueItemFromCloud(cloudItem);
-            if (newQueue != null) {
-              await isar.queues.put(newQueue);
+          } else if (episode != null) {
+            final newQueue = _queueItemFromCloud(cloudItem, episode);
+            await isar.queues.put(newQueue);
+            if (cloudId != null && cloudId.isNotEmpty) {
+              queueByCloud.putIfAbsent(cloudId, () => newQueue);
             }
+            queueByEpisode.putIfAbsent(episode.id, () => newQueue);
           }
         } catch (e) {
           failures++;
@@ -1090,7 +1136,6 @@ class SyncService {
       // Propagate queue removals made on other devices: local queue items
       // known to the cloud (they have a cloud row id) but absent from the
       // cloud list were removed elsewhere.
-      final localQueue = await isar.queues.where().findAll();
       for (final item in localQueue) {
         try {
           if (item.supabaseId != null &&
@@ -1133,7 +1178,9 @@ class SyncService {
     }
 
     await isar.writeTxn(() async {
-      for (final local in locals) {
+      for (final snapshot in locals) {
+        final local = await isar.podcasts.get(snapshot.id);
+        if (local == null || local.itunesId != snapshot.itunesId) continue;
         if (local.supabaseId == null && local.itunesId != null) {
           final cloudId = itunesIdToCloudId[local.itunesId];
           if (cloudId != null) {
@@ -1151,23 +1198,34 @@ class SyncService {
   ) async {
     if (results.isEmpty) return;
     final isar = _isar;
-    final guidToCloudId = <String, String>{};
-    for (final r in results) {
-      final guid = r['guid'] as String?;
-      final cloudId = r['id']?.toString();
-      if (guid != null && cloudId != null) {
-        guidToCloudId[guid] = cloudId;
+    final cloudIdByPodcastAndGuid = <(String, String), String>{};
+    for (final row in results) {
+      final podcastID = row['podcast_id']?.toString();
+      final guid = row['guid'] as String?;
+      final cloudId = row['id']?.toString();
+      if (podcastID != null && guid != null && cloudId != null) {
+        cloudIdByPodcastAndGuid[(podcastID, guid)] = cloudId;
       }
     }
 
     await isar.writeTxn(() async {
-      for (final local in locals) {
-        if (local.supabaseId == null && local.guid != null) {
-          final cloudId = guidToCloudId[local.guid];
-          if (cloudId != null) {
-            local.supabaseId = cloudId;
-            await isar.episodes.put(local);
-          }
+      final podcastIDs = locals.map((episode) => episode.podcastId).toSet();
+      final podcasts = await isar.podcasts.getAll(podcastIDs.toList());
+      final podcastCloudIDs = {
+        for (final podcast in podcasts)
+          if (podcast != null) podcast.id: cloudRowID(podcast.supabaseId),
+      };
+      for (final snapshot in locals) {
+        final local = await isar.episodes.get(snapshot.id);
+        if (local == null || local.guid != snapshot.guid ||
+            local.podcastId != snapshot.podcastId) continue;
+        final guid = local.guid;
+        final podcastID = podcastCloudIDs[local.podcastId];
+        if (guid == null || podcastID == null) continue;
+        final cloudId = cloudIdByPodcastAndGuid[(podcastID, guid)];
+        if (cloudId != null && local.supabaseId != cloudId) {
+          local.supabaseId = cloudId;
+          await isar.episodes.put(local);
         }
       }
     });
@@ -1183,16 +1241,18 @@ class SyncService {
       for (final r in results)
         r['episode_id']?.toString(): r['id']?.toString(),
     };
-    final episodes = await isar.episodes.getAll(
-      locals.map((h) => h.episodeId).toSet().toList(),
-    );
-    final episodeById = <int, Episode>{};
-    for (final episode in episodes) {
-      if (episode != null) episodeById[episode.id] = episode;
-    }
-
     await isar.writeTxn(() async {
-      for (final local in locals) {
+      final episodes = await isar.episodes.getAll(
+        locals.map((h) => h.episodeId).toSet().toList(),
+      );
+      final episodeById = <int, Episode>{};
+      for (final episode in episodes) {
+        if (episode != null) episodeById[episode.id] = episode;
+      }
+
+      for (final snapshot in locals) {
+        final local = await isar.playHistorys.get(snapshot.id);
+        if (local == null || local.episodeId != snapshot.episodeId) continue;
         if (local.supabaseId != null) continue;
         final episodeCloudId = episodeById[local.episodeId]?.supabaseId;
         final cloudId = cloudIdByEpisodeId[episodeCloudId];
@@ -1214,16 +1274,18 @@ class SyncService {
       for (final r in results)
         r['episode_id']?.toString(): r['id']?.toString(),
     };
-    final episodes = await isar.episodes.getAll(
-      locals.map((f) => f.episodeId).toSet().toList(),
-    );
-    final episodeById = <int, Episode>{};
-    for (final episode in episodes) {
-      if (episode != null) episodeById[episode.id] = episode;
-    }
-
     await isar.writeTxn(() async {
-      for (final local in locals) {
+      final episodes = await isar.episodes.getAll(
+        locals.map((f) => f.episodeId).toSet().toList(),
+      );
+      final episodeById = <int, Episode>{};
+      for (final episode in episodes) {
+        if (episode != null) episodeById[episode.id] = episode;
+      }
+
+      for (final snapshot in locals) {
+        final local = await isar.favorites.get(snapshot.id);
+        if (local == null || local.episodeId != snapshot.episodeId) continue;
         if (local.supabaseId != null) continue;
         final episodeCloudId = episodeById[local.episodeId]?.supabaseId;
         final cloudId = cloudIdByEpisodeId[episodeCloudId];
@@ -1245,16 +1307,18 @@ class SyncService {
       for (final r in results)
         r['episode_id']?.toString(): r['id']?.toString(),
     };
-    final episodes = await isar.episodes.getAll(
-      locals.map((q) => q.episodeId).toSet().toList(),
-    );
-    final episodeById = <int, Episode>{};
-    for (final episode in episodes) {
-      if (episode != null) episodeById[episode.id] = episode;
-    }
-
     await isar.writeTxn(() async {
-      for (final local in locals) {
+      final episodes = await isar.episodes.getAll(
+        locals.map((q) => q.episodeId).toSet().toList(),
+      );
+      final episodeById = <int, Episode>{};
+      for (final episode in episodes) {
+        if (episode != null) episodeById[episode.id] = episode;
+      }
+
+      for (final snapshot in locals) {
+        final local = await isar.queues.get(snapshot.id);
+        if (local == null || local.episodeId != snapshot.episodeId) continue;
         if (local.supabaseId != null) continue;
         final episodeCloudId = episodeById[local.episodeId]?.supabaseId;
         final cloudId = cloudIdByEpisodeId[episodeCloudId];
@@ -1277,10 +1341,8 @@ class SyncService {
     if (e.podcastId > 0) {
       final isar = _isar;
       final podcast = isar.podcasts.getSync(e.podcastId);
-      if (podcast?.supabaseId != null) {
-        final podcastId = int.tryParse(podcast!.supabaseId!);
-        if (podcastId != null) map['podcast_id'] = podcastId;
-      }
+      final podcastId = cloudRowID(podcast?.supabaseId);
+      if (podcastId != null) map['podcast_id'] = podcastId;
     }
 
     return map;
@@ -1292,10 +1354,8 @@ class SyncService {
     if (h.episodeId > 0) {
       final isar = _isar;
       final episode = isar.episodes.getSync(h.episodeId);
-      if (episode?.supabaseId != null) {
-        final epId = int.tryParse(episode!.supabaseId!);
-        if (epId != null) map['episode_id'] = epId;
-      }
+      final epId = cloudRowID(episode?.supabaseId);
+      if (epId != null) map['episode_id'] = epId;
     }
 
     return map;
@@ -1307,10 +1367,8 @@ class SyncService {
     if (f.episodeId > 0) {
       final isar = _isar;
       final episode = isar.episodes.getSync(f.episodeId);
-      if (episode?.supabaseId != null) {
-        final epId = int.tryParse(episode!.supabaseId!);
-        if (epId != null) map['episode_id'] = epId;
-      }
+      final epId = cloudRowID(episode?.supabaseId);
+      if (epId != null) map['episode_id'] = epId;
     }
 
     return map;
@@ -1322,10 +1380,8 @@ class SyncService {
     if (q.episodeId > 0) {
       final isar = _isar;
       final episode = isar.episodes.getSync(q.episodeId);
-      if (episode?.supabaseId != null) {
-        final epId = int.tryParse(episode!.supabaseId!);
-        if (epId != null) map['episode_id'] = epId;
-      }
+      final epId = cloudRowID(episode?.supabaseId);
+      if (epId != null) map['episode_id'] = epId;
     }
 
     return map;
@@ -1417,17 +1473,29 @@ class SyncService {
     }
   }
 
-  Future<Episode?> _episodeFromCloud(Map<String, dynamic> cloud) async {
-    final podcastCloudId = cloud['podcast_id']?.toString();
-    if (podcastCloudId == null) return null;
+  Future<Map<String, Podcast>> _podcastsByCloudID(Isar isar) async {
+    final map = <String, Podcast>{};
+    for (final podcast in await isar.podcasts.where().findAll()) {
+      final cloudId = podcast.supabaseId;
+      if (cloudId != null && cloudId.isNotEmpty) {
+        map.putIfAbsent(cloudId, () => podcast);
+      }
+    }
+    return map;
+  }
 
-    final isar = _isar;
-    final podcast = await isar.podcasts
-        .filter()
-        .supabaseIdEqualTo(podcastCloudId)
-        .findFirst();
-    if (podcast == null) return null;
+  Future<Map<String, Episode>> _episodesByCloudID(Isar isar) async {
+    final map = <String, Episode>{};
+    for (final episode in await isar.episodes.where().findAll()) {
+      final cloudId = episode.supabaseId;
+      if (cloudId != null && cloudId.isNotEmpty) {
+        map.putIfAbsent(cloudId, () => episode);
+      }
+    }
+    return map;
+  }
 
+  Episode _episodeFromCloud(Map<String, dynamic> cloud, Podcast podcast) {
     return Episode()
       ..supabaseId = cloud['id']?.toString()
       ..podcastId = podcast.id
@@ -1483,17 +1551,7 @@ class SyncService {
     local.updatedAt = _parseDateTime(cloud['updated_at']) ?? local.updatedAt;
   }
 
-  Future<PlayHistory?> _playHistoryFromCloud(Map<String, dynamic> cloud) async {
-    final episodeCloudId = cloud['episode_id']?.toString();
-    if (episodeCloudId == null) return null;
-
-    final isar = _isar;
-    final episode = await isar.episodes
-        .filter()
-        .supabaseIdEqualTo(episodeCloudId)
-        .findFirst();
-    if (episode == null) return null;
-
+  PlayHistory _playHistoryFromCloud(Map<String, dynamic> cloud, Episode episode) {
     return PlayHistory()
       ..supabaseId = cloud['id']?.toString()
       ..episodeId = episode.id
@@ -1547,17 +1605,7 @@ class SyncService {
     local.title = cloud['title'] as String? ?? local.title;
   }
 
-  Future<Favorite?> _favoriteFromCloud(Map<String, dynamic> cloud) async {
-    final episodeCloudId = cloud['episode_id']?.toString();
-    if (episodeCloudId == null) return null;
-
-    final isar = _isar;
-    final episode = await isar.episodes
-        .filter()
-        .supabaseIdEqualTo(episodeCloudId)
-        .findFirst();
-    if (episode == null) return null;
-
+  Favorite _favoriteFromCloud(Map<String, dynamic> cloud, Episode episode) {
     return Favorite()
       ..supabaseId = cloud['id']?.toString()
       ..episodeId = episode.id
@@ -1566,17 +1614,7 @@ class SyncService {
           cloud['episode_itunes_id'] as String? ?? episode.itunesId;
   }
 
-  Future<Queue?> _queueItemFromCloud(Map<String, dynamic> cloud) async {
-    final episodeCloudId = cloud['episode_id']?.toString();
-    if (episodeCloudId == null) return null;
-
-    final isar = _isar;
-    final episode = await isar.episodes
-        .filter()
-        .supabaseIdEqualTo(episodeCloudId)
-        .findFirst();
-    if (episode == null) return null;
-
+  Queue _queueItemFromCloud(Map<String, dynamic> cloud, Episode episode) {
     return Queue()
       ..supabaseId = cloud['id']?.toString()
       ..episodeId = episode.id

@@ -1,6 +1,6 @@
 # LarkFM Apple（iOS + macOS）
 
-原生 Apple 客户端，当前聚焦 macOS。订阅、刷新、播放、队列、收藏、历史、下载、搜索和 OPML 已在 `LarkFMCore`、`LarkFMInfrastructure` 与共享 Feature 中实现。macOS 启动默认关闭账号与同步。iOS 有独立 target，界面复用 `RootShellView`；M5 暂缓，不把 iOS 壳回写进 macOS。验收清单仍需单独记录，代码存在不等于用例已勾完。
+原生 Apple 客户端，当前聚焦 macOS。订阅、刷新、播放、队列、收藏、历史、下载、搜索和 OPML 已在 `LarkFMCore`、`LarkFMInfrastructure` 与共享 Feature 中实现。macOS 启动默认关闭账号与同步。iOS 有独立 target，目前只显示占位页，M5 暂缓。验收清单仍需单独记录，代码存在不等于用例已勾完。
 
 ## 工具链（M1 固定）
 

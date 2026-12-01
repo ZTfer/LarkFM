@@ -25,7 +25,7 @@ func TestTransportDownloadFreshAndResume(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	tr := &Transport{Client: srv.Client()}
+	tr := &Transport{Client: srv.Client(), AllowPrivate: true}
 	dest := filepath.Join(t.TempDir(), "a.bin")
 	var last float64
 	if err := tr.Download(context.Background(), srv.URL, dest, func(p float64) { last = p }); err != nil {
@@ -57,7 +57,7 @@ func TestTransportHTTPErrorAndRestartWhenRangeIgnored(t *testing.T) {
 		http.Error(w, "no", http.StatusNotFound)
 	}))
 	defer srv.Close()
-	tr := &Transport{Client: srv.Client()}
+	tr := &Transport{Client: srv.Client(), AllowPrivate: true}
 	if err := tr.Download(context.Background(), srv.URL, filepath.Join(t.TempDir(), "x"), nil); err == nil {
 		t.Fatal("expected http error")
 	}
@@ -70,7 +70,7 @@ func TestTransportHTTPErrorAndRestartWhenRangeIgnored(t *testing.T) {
 	defer restart.Close()
 	dest := filepath.Join(t.TempDir(), "y.bin")
 	_ = os.WriteFile(dest, []byte("old"), 0o644)
-	tr2 := &Transport{Client: restart.Client()}
+	tr2 := &Transport{Client: restart.Client(), AllowPrivate: true}
 	if err := tr2.Download(context.Background(), restart.URL, dest, nil); err != nil {
 		t.Fatal(err)
 	}

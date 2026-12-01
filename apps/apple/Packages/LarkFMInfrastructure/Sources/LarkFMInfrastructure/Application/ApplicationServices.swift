@@ -410,40 +410,62 @@ public final class ApplicationServices {
             )
         }
         defer { removingFeeds.remove(feedKey) }
-        if let active = try await repository.fetchSubscription(feedKey: feedKey), active.status == .active {
-            _ = try await repository.cancelSubscription(feedKey: feedKey)
-        }
         await refreshCoordinator?.cancelAndWait(feedKey: feedKey)
-        refreshCoordinator?.clearMetadata(for: feedKey)
         if playback?.current?.feedKey == feedKey {
             playback?.stopAndClear(checksCompletion: false)
             await playback?.waitForPendingCommands()
         }
-        // Tombstones before local deletes so cloud unsubscribe/queue/favorite removals propagate.
-        if let map = try? await store?.makeSyncStore().fetchPodcastMap(feedKey: feedKey) {
-            try? await syncEngine?.recordSubscriptionTombstone(cloudPodcastID: map.cloudPodcastID)
+        // Capture cloud ids before local rows disappear. Write tombstones only
+        // after the local delete succeeds, so a failed cleanup does not unsubscribe
+        // a podcast the user still has.
+        let syncStore = store?.makeSyncStore()
+        let podcastCloudID = try? await syncStore?.fetchPodcastMap(feedKey: feedKey)?.cloudPodcastID
+        let queueItems = (try? await queueRepository?.listQueue()) ?? []
+        let favoriteItems = (try? await favoriteRepository?.listFavorites()) ?? []
+        var queueCloudIDs: [String] = []
+        var favoriteCloudIDs: [String] = []
+        for item in queueItems where item.feedKey == feedKey {
+            if let map = try? await syncStore?.fetchEpisodeMap(compositeKey: item.compositeKey) {
+                queueCloudIDs.append(map.cloudEpisodeID)
+            }
         }
-        await recordQueueTombstones(forFeedKey: feedKey)
-        await recordFavoriteTombstones(forFeedKey: feedKey)
+        for item in favoriteItems where item.feedKey == feedKey {
+            if let map = try? await syncStore?.fetchEpisodeMap(compositeKey: item.compositeKey) {
+                favoriteCloudIDs.append(map.cloudEpisodeID)
+            }
+        }
         defer {
             libraryRevision &+= 1
             queueRevision &+= 1
             downloadRevision &+= 1
-            syncScheduler?.requestSync()
         }
         try await downloadCoordinator?.discardJobs(for: feedKey)
         let cleanup = await cleanupService?.perform(.podcast(feedKey))
         let errors = cleanup?.failures ?? []
         if !errors.isEmpty || (cleanup?.skippedProtected ?? 0) > 0 {
+            refresh(feedKey: feedKey)
             return DeletePodcastResult(
                 feedKey: feedKey, removedEpisodes: 0, removedStates: 0, removedAliases: 0,
                 incompleteMessage: errors.first ?? "Some downloads are in use. Try again."
             )
         }
+        refreshCoordinator?.clearMetadata(for: feedKey)
         try await queueRepository?.removeAll(forFeedKey: feedKey)
         try await favoriteRepository?.removeAll(forFeedKey: feedKey)
         try await historyRepository?.removeAll(forFeedKey: feedKey)
-        return try await repository.deletePodcast(feedKey: feedKey)
+        let removed = try await repository.deletePodcast(feedKey: feedKey)
+        guard removed.incompleteMessage == nil else { return removed }
+        if let podcastCloudID {
+            try? await syncEngine?.recordSubscriptionTombstone(cloudPodcastID: podcastCloudID)
+        }
+        for cloudID in queueCloudIDs {
+            try? await syncEngine?.recordQueueTombstone(cloudEpisodeID: cloudID)
+        }
+        for cloudID in favoriteCloudIDs {
+            try? await syncEngine?.recordFavoriteTombstone(cloudEpisodeID: cloudID)
+        }
+        syncScheduler?.requestSync()
+        return removed
     }
 
     public func playNext(_ episode: EpisodeSnapshot) async {
@@ -1048,24 +1070,6 @@ public final class ApplicationServices {
         }
         queueRevision &+= 1
         syncScheduler?.requestSync()
-    }
-
-    private func recordQueueTombstones(forFeedKey feedKey: FeedKey) async {
-        let items = (try? await queueRepository?.listQueue()) ?? []
-        for item in items where item.feedKey == feedKey {
-            if let map = try? await store?.makeSyncStore().fetchEpisodeMap(compositeKey: item.compositeKey) {
-                try? await syncEngine?.recordQueueTombstone(cloudEpisodeID: map.cloudEpisodeID)
-            }
-        }
-    }
-
-    private func recordFavoriteTombstones(forFeedKey feedKey: FeedKey) async {
-        let items = (try? await favoriteRepository?.listFavorites()) ?? []
-        for item in items where item.feedKey == feedKey {
-            if let map = try? await store?.makeSyncStore().fetchEpisodeMap(compositeKey: item.compositeKey) {
-                try? await syncEngine?.recordFavoriteTombstone(cloudEpisodeID: map.cloudEpisodeID)
-            }
-        }
     }
 
     private func clearServices() {

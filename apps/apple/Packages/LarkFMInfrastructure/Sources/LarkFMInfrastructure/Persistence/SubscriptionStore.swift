@@ -355,9 +355,9 @@ public actor SubscriptionStore: SubscriptionRepository {
             modelContext.rollback()
             return DeletePodcastResult(
                 feedKey: feedKey,
-                removedEpisodes: removedEpisodes,
-                removedStates: removedStates,
-                removedAliases: removedAliases,
+                removedEpisodes: 0,
+                removedStates: 0,
+                removedAliases: 0,
                 incompleteMessage: String(describing: error)
             )
         }
@@ -635,6 +635,7 @@ public actor SubscriptionStore: SubscriptionRepository {
         record.episodeKey = episode.episodeKey.rawValue
         record.identitySourceRaw = episode.episodeKey.source.rawValue
         applyEpisodeFields(record, from: episode)
+        try retargetEpisodeReferences(from: oldComposite, feedKey: feedKey, to: episode)
 
         var stateDescriptor = FetchDescriptor<EpisodeStateRecord>(
             predicate: #Predicate { $0.compositeKey == oldComposite }
@@ -651,7 +652,139 @@ public actor SubscriptionStore: SubscriptionRepository {
         }
     }
 
+    /// Queue, favorites, downloads, history, and cloud maps key off the same composite id.
+    /// The stored download path stays put: it already names the file on disk.
+    private func retargetEpisodeReferences(
+        from oldComposite: String,
+        feedKey: String,
+        to episode: ParsedEpisode
+    ) throws {
+        let newEpisodeKey = episode.episodeKey.rawValue
+        let newComposite = "\(feedKey)|\(newEpisodeKey)"
+        let source = episode.episodeKey.source.rawValue
+        if oldComposite == newComposite { return }
+
+        if let row = try fetchQueue(compositeKey: oldComposite) {
+            if try fetchQueue(compositeKey: newComposite) != nil {
+                modelContext.delete(row)
+            } else {
+                row.compositeKey = newComposite
+                row.episodeKey = newEpisodeKey
+                row.identitySourceRaw = source
+                if !episode.title.isEmpty { row.title = episode.title }
+                if let enclosure = episode.enclosureURL { row.enclosureURL = enclosure }
+            }
+        }
+        if let row = try fetchFavorite(compositeKey: oldComposite) {
+            if try fetchFavorite(compositeKey: newComposite) != nil {
+                modelContext.delete(row)
+            } else {
+                row.compositeKey = newComposite
+                row.episodeKey = newEpisodeKey
+                row.identitySourceRaw = source
+                if !episode.title.isEmpty { row.title = episode.title }
+                if let enclosure = episode.enclosureURL { row.enclosureURL = enclosure }
+            }
+        }
+        if let row = try fetchHistory(compositeKey: oldComposite) {
+            if try fetchHistory(compositeKey: newComposite) != nil {
+                modelContext.delete(row)
+            } else {
+                row.compositeKey = newComposite
+                row.episodeKey = newEpisodeKey
+                row.identitySourceRaw = source
+                if !episode.title.isEmpty { row.title = episode.title }
+                if let enclosure = episode.enclosureURL { row.enclosureURL = enclosure }
+            }
+        }
+        if let row = try fetchDownloadAsset(compositeKey: oldComposite) {
+            if try fetchDownloadAsset(compositeKey: newComposite) != nil {
+                modelContext.delete(row)
+            } else {
+                row.compositeKey = newComposite
+                row.episodeKey = newEpisodeKey
+                if !episode.title.isEmpty { row.title = episode.title }
+                if let enclosure = episode.enclosureURL { row.enclosureURL = enclosure }
+            }
+        }
+        if let row = try fetchDownloadJob(compositeKey: oldComposite) {
+            if try fetchDownloadJob(compositeKey: newComposite) != nil {
+                modelContext.delete(row)
+            } else {
+                row.compositeKey = newComposite
+                row.episodeKey = newEpisodeKey
+                if !episode.title.isEmpty { row.title = episode.title }
+                if let enclosure = episode.enclosureURL { row.enclosureURL = enclosure }
+            }
+        }
+        if let row = try fetchCloudEpisodeMap(compositeKey: oldComposite) {
+            if try fetchCloudEpisodeMap(compositeKey: newComposite) != nil {
+                modelContext.delete(row)
+            } else {
+                row.compositeKey = newComposite
+                row.episodeKey = newEpisodeKey
+            }
+        }
+    }
+
+    private func fetchQueue(compositeKey: String) throws -> QueueEntryRecord? {
+        var descriptor = FetchDescriptor<QueueEntryRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
+    private func fetchFavorite(compositeKey: String) throws -> FavoriteRecord? {
+        var descriptor = FetchDescriptor<FavoriteRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
+    private func fetchHistory(compositeKey: String) throws -> ListeningHistoryRecord? {
+        var descriptor = FetchDescriptor<ListeningHistoryRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
+    private func fetchDownloadAsset(compositeKey: String) throws -> DownloadAssetRecord? {
+        var descriptor = FetchDescriptor<DownloadAssetRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
+    private func fetchDownloadJob(compositeKey: String) throws -> DownloadJobRecord? {
+        var descriptor = FetchDescriptor<DownloadJobRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
+    private func fetchCloudEpisodeMap(compositeKey: String) throws -> CloudEpisodeMapRecord? {
+        var descriptor = FetchDescriptor<CloudEpisodeMapRecord>(
+            predicate: #Predicate { $0.compositeKey == compositeKey }
+        )
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
     private func applyEpisodeFields(_ record: EpisodeRecord, from episode: ParsedEpisode) {
+        let changed = record.title != episode.title
+            || record.guid != episode.guid
+            || record.link != episode.link
+            || record.enclosureURL != episode.enclosureURL
+            || record.pubDate != episode.pubDate
+            || record.durationMs != episode.durationMs
+            || record.summary != episode.summary
+            || record.author != episode.author
+            || record.identitySourceRaw != episode.episodeKey.source.rawValue
         record.title = episode.title
         record.guid = episode.guid
         record.link = episode.link
@@ -661,7 +794,9 @@ public actor SubscriptionStore: SubscriptionRepository {
         record.summary = episode.summary
         record.author = episode.author
         record.identitySourceRaw = episode.episodeKey.source.rawValue
-        record.contentUpdatedAt = Date()
+        if changed {
+            record.contentUpdatedAt = Date()
+        }
     }
 
     // MARK: - Helpers

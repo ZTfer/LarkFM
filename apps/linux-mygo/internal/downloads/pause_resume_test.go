@@ -28,7 +28,7 @@ func TestPauseResumeAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coord := NewCoordinator(store.Downloads(), files, &Transport{Client: srv.Client()})
+	coord := NewCoordinator(store.Downloads(), files, &Transport{Client: srv.Client(), AllowPrivate: true})
 	feed := core.FeedKey{Raw: "f"}
 	ep := core.EpisodeKey{Raw: "e"}
 	ok, err := coord.Enqueue(feed, ep, "T", srv.URL)

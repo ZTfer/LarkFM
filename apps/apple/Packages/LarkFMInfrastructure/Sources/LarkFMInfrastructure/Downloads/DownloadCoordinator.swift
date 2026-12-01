@@ -35,7 +35,10 @@ public final class DownloadCoordinator {
     public func reconcileOnLaunch() async {
         await reloadSnapshots()
         // Mark incomplete jobs as paused so user can resume; drop orphan partials without jobs.
-        for job in jobs where job.status == .downloading || job.status == .pending {
+        // Update the in-memory snapshot before the partial sweep, or a job that was
+        // `.downloading` still looks active and its `.partial` is deleted.
+        for index in jobs.indices where jobs[index].status == .downloading || jobs[index].status == .pending {
+            let job = jobs[index]
             let paused = DownloadJobSnapshot(
                 feedKey: job.feedKey,
                 episodeKey: job.episodeKey,
@@ -46,6 +49,7 @@ public final class DownloadCoordinator {
                 errorMessage: job.errorMessage,
                 updatedAt: Date()
             )
+            jobs[index] = paused
             try? await store.upsertJob(paused)
         }
 
@@ -355,7 +359,11 @@ public final class DownloadCoordinator {
 
             transferIDs[key] = nil
             if Task.isCancelled && !pauseRequested.contains(key) { return }
-            if pauseRequested.remove(key) != nil {
+            // A finished file has no resume data. Pausing after the bytes landed
+            // keeps the file; only a mid-transfer pause (resume data present) stays paused.
+            let pauseWon = pauseRequested.contains(key) && result.resumeData != nil
+            if pauseWon {
+                pauseRequested.remove(key)
                 try? await store.upsertJob(
                     DownloadJobSnapshot(
                         feedKey: job.feedKey,
@@ -370,6 +378,7 @@ public final class DownloadCoordinator {
                 await reloadSnapshots()
                 return
             }
+            pauseRequested.remove(key)
 
             let committed = try files.commitTemporary(
                 feedKey: job.feedKey,

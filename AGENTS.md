@@ -1,6 +1,6 @@
 # AGENTS.md
 
-LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，当前聚焦 macOS：双 target、`LarkFMCore` 与 `LarkFMInfrastructure`，订阅、刷新、播放、队列、下载、搜索和 OPML 已在包内；macOS 启动默认关闭账号与同步。iOS 有独立 target，界面暂复用共享壳，M5 暂缓。后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose。Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，当前 L6：登录、pull/push、墓碑；见该目录 README）。现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Android 仍为目录骨架，Windows 工程尚未创建。共享契约位于 `packages/contracts`（feed、behavior、sync 的 native-v1 已有文本与用例；`api/` 与 `parity/` 仍空）。`supabase/` 只有 migrations 占位，没有 config、seed 或 SQL。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，当前聚焦 macOS：双 target、`LarkFMCore` 与 `LarkFMInfrastructure`，订阅、刷新、播放、队列、下载、搜索和 OPML 已在包内；macOS 启动默认关闭账号与同步。iOS 有独立 target，目前只显示占位页，M5 暂缓。后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose。Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，当前 L6：登录、pull/push、墓碑；见该目录 README）。现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Android 仍为目录骨架，Windows 工程尚未创建。共享契约位于 `packages/contracts`（feed、behavior、sync 的 native-v1 已有文本与用例；`api/` 与 `parity/` 仍空）。`supabase/` 只有 migrations 占位，没有 config、seed 或 SQL。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
 
 当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；Apple 原生遵循 [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md)。交付检查按变更路径分流：改 `apps/desktop` 跑 Flutter 门，改 `apps/apple` 跑原生命令（当前聚焦 macOS，只 build 对应平台 scheme），改 `apps/linux-mygo` 跑 Linux MyGo 门（见下文）。
 

@@ -112,7 +112,7 @@ class MockRemoteSyncDataSource extends _i1.Mock
           as _i3.Future<List<Map<String, dynamic>>>);
 
   @override
-  _i3.Future<void> deleteUserPodcastSubscription(int? podcastId) =>
+  _i3.Future<void> deleteUserPodcastSubscription(String? podcastId) =>
       (super.noSuchMethod(
             Invocation.method(#deleteUserPodcastSubscription, [podcastId]),
             returnValue: _i3.Future<void>.value(),
@@ -145,7 +145,7 @@ class MockRemoteSyncDataSource extends _i1.Mock
           as _i3.Future<List<Map<String, dynamic>>>);
 
   @override
-  _i3.Future<void> deletePlaybackHistory(int? episodeId) =>
+  _i3.Future<void> deletePlaybackHistory(String? episodeId) =>
       (super.noSuchMethod(
             Invocation.method(#deletePlaybackHistory, [episodeId]),
             returnValue: _i3.Future<void>.value(),
@@ -176,7 +176,7 @@ class MockRemoteSyncDataSource extends _i1.Mock
           as _i3.Future<List<Map<String, dynamic>>>);
 
   @override
-  _i3.Future<void> deleteFavorite(int? episodeId) =>
+  _i3.Future<void> deleteFavorite(String? episodeId) =>
       (super.noSuchMethod(
             Invocation.method(#deleteFavorite, [episodeId]),
             returnValue: _i3.Future<void>.value(),
@@ -207,7 +207,7 @@ class MockRemoteSyncDataSource extends _i1.Mock
           as _i3.Future<List<Map<String, dynamic>>>);
 
   @override
-  _i3.Future<void> deleteQueueItem(int? episodeId) =>
+  _i3.Future<void> deleteQueueItem(String? episodeId) =>
       (super.noSuchMethod(
             Invocation.method(#deleteQueueItem, [episodeId]),
             returnValue: _i3.Future<void>.value(),

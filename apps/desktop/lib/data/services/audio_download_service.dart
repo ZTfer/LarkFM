@@ -9,6 +9,7 @@ import 'package:larkfm/data/services/file_storage_service.dart';
 import 'package:larkfm/data/database/isar_service.dart';
 import 'package:larkfm/core/utils/logger.dart';
 import 'package:larkfm/core/utils/app_exception.dart';
+import 'package:larkfm/core/utils/outbound_url_policy.dart';
 import 'package:larkfm/data/services/image_cache_service.dart';
 
 enum DownloadStatus {
@@ -272,7 +273,7 @@ class AudioDownloadService {
         error: e,
         stackTrace: stackTrace,
       );
-      return;
+      rethrow;
     }
     _processQueue();
     await task.completion;
@@ -337,13 +338,9 @@ class AudioDownloadService {
     final tempFile = File(task.tempFilePath);
     final existingBytes = await tempFile.exists() ? await tempFile.length() : 0;
 
-    final response = await _dio.get<ResponseBody>(
+    final response = await _getAllowedStream(
       task.audioUrl,
-      options: Options(
-        responseType: ResponseType.stream,
-        receiveDataWhenStatusError: true,
-        headers: existingBytes > 0 ? {'Range': 'bytes=$existingBytes-'} : null,
-      ),
+      headers: existingBytes > 0 ? {'Range': 'bytes=$existingBytes-'} : null,
       cancelToken: task.cancelToken,
     );
 
@@ -1264,5 +1261,42 @@ class AudioDownloadService {
     } else {
       return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
     }
+  }
+
+  Future<Response<ResponseBody>> _getAllowedStream(
+    String raw, {
+    Map<String, dynamic>? headers,
+    CancelToken? cancelToken,
+  }) async {
+    var current = OutboundURLPolicy.require(raw);
+    for (var hop = 0; hop < 5; hop++) {
+      final response = await _dio.getUri<ResponseBody>(
+        current,
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveDataWhenStatusError: true,
+          followRedirects: false,
+          maxRedirects: 0,
+          headers: headers,
+          validateStatus: (status) => status != null && status < 400,
+        ),
+        cancelToken: cancelToken,
+      );
+      final code = response.statusCode ?? 0;
+      if (code >= 300 && code < 400) {
+        final location = response.headers.value('location');
+        final body = response.data;
+        if (body != null) {
+          await body.stream.listen(null).cancel();
+        }
+        if (location == null || location.isEmpty) {
+          throw AppException.network('Redirect without location');
+        }
+        current = OutboundURLPolicy.requireResolved(current, location);
+        continue;
+      }
+      return response;
+    }
+    throw AppException.network('Too many redirects');
   }
 }

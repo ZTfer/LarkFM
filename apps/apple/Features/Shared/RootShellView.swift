@@ -114,8 +114,7 @@ struct RootShellView: View {
         #if os(macOS)
         macDesktop
         #else
-        librarySplit
-            .overlay(alignment: .bottom) { playerBar }
+        EmptyView()
         #endif
     }
 
@@ -183,137 +182,6 @@ struct RootShellView: View {
             #endif
         }
     }
-
-    #if !os(macOS)
-    private var librarySplit: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
-        } detail: {
-            detailBody
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        breadcrumb
-                    }
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        toolbarActions
-                    }
-                    if model.showsHistoryActions {
-                        ToolbarItem(placement: .destructiveAction) {
-                            Button("Clear") { model.clearHistoryConfirm = true }
-                                .disabled(library.showsAllHistory && library.history.isEmpty)
-                        }
-                    }
-                }
-        }
-        .toolbar(removing: .sidebarToggle)
-    }
-
-    private var sidebar: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 4) {
-                sidebarRow(
-                    "Queue",
-                    systemImage: "music.note.list",
-                    selected: isSelected(.queue)
-                ) { model.select(.queue) }
-
-                libraryRow
-
-                sidebarRow(
-                    "Storage",
-                    systemImage: "externaldrive",
-                    selected: isSelected(.downloads)
-                ) { model.select(.downloads) }
-
-                sidebarRow(
-                    "Favorite",
-                    systemImage: "star",
-                    selected: isSelected(.favorites)
-                ) { model.select(.favorites) }
-            }
-            .padding(.horizontal, 8)
-            .padding(.top, 4)
-
-            Spacer(minLength: 0)
-
-            settingsRow
-                .padding(.horizontal, 8)
-                .padding(.bottom, 12)
-        }
-    }
-
-    private var libraryRow: some View {
-        HStack(spacing: 0) {
-            Button { model.select(.library) } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.grid.2x2")
-                        .frame(width: 16)
-                    Text("Library")
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(libraryHighlighted ? .isSelected : [])
-
-            Button(action: model.showAddPodcast) {
-                Image(systemName: "plus")
-                    .frame(width: 16, height: 16)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Add Podcast")
-            .accessibilityLabel(String(localized: "Add Podcast"))
-        }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.primary)
-        .padding(8)
-        .background(libraryHighlighted ? Color.primary.opacity(0.06) : Color.clear, in: Capsule())
-    }
-
-    private var settingsRow: some View {
-        sidebarRow("Settings", systemImage: "gearshape", selected: isSelected(.settings)) {
-            model.select(.settings)
-        }
-    }
-
-    private func sidebarRow(
-        _ title: LocalizedStringKey,
-        systemImage: String,
-        selected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            sidebarLabel(title, systemImage: systemImage)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(selected ? Color.primary.opacity(0.06) : Color.clear, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func sidebarLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: systemImage)
-                .frame(width: 16)
-            Text(title)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.primary)
-    }
-
-    private var libraryHighlighted: Bool {
-        model.sidebarSelection == .library
-    }
-
-    private func isSelected(_ selection: LibrarySidebarSelection) -> Bool {
-        library.selection == selection
-    }
-    #endif
 
     private var breadcrumb: some View {
         BreadcrumbView(segments: breadcrumbSegments)

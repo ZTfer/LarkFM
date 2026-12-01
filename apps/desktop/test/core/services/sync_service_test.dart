@@ -258,7 +258,7 @@ void main() {
         expect(map['itunes_genre_ids'], equals(['1', '2']));
         expect(map['keywords'], equals(['tech', 'dart']));
         expect(map['rss_urls'], equals(['https://example.com/rss.xml']));
-        expect(map['id'], equals(42));
+        expect(map['id'], equals('42'));
         expect(
           DateTime.parse(map['updated_at'] as String).toUtc(),
           equals(podcast.lastUpdated.toUtc()),
@@ -300,7 +300,7 @@ void main() {
         expect(map['itunes_id'], equals('67890'));
         expect(map['podcast_itunes_id'], equals('12345'));
         expect(map['pub_date'], isNotNull);
-        expect(map['id'], equals(99));
+        expect(map['id'], equals('99'));
         expect(
           DateTime.parse(map['updated_at'] as String).toUtc(),
           equals(episode.updatedAt.toUtc()),

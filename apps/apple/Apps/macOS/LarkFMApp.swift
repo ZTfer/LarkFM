@@ -10,6 +10,7 @@ struct LarkFMApp: App {
     @State private var googleAuthentication = GoogleAuthenticationSession()
 
     var body: some Scene {
+        let _ = MacRoutePickerInstall.install()
         WindowGroup {
             RootShellView(services: services)
                 .id(services.libraryProfileID)

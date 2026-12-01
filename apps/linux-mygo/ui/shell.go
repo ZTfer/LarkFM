@@ -16,6 +16,7 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/app"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/i18n"
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/netpolicy"
 )
 
 type shellPane string
@@ -941,7 +942,18 @@ func (s *Shell) publishNowPlaying() {
 }
 
 func (s *Shell) fetchArtwork(url, title string) {
-	client := &http.Client{Timeout: 15 * time.Second}
+	if err := netpolicy.Validate(url); err != nil {
+		return
+	}
+	client := &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			return netpolicy.ValidateURL(req.URL)
+		},
+	}
 	resp, err := client.Get(url)
 	if err != nil {
 		return

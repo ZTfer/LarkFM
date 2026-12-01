@@ -7,6 +7,7 @@ import 'package:larkfm/core/utils/logger.dart';
 import 'package:larkfm/core/utils/app_exception.dart';
 import 'package:larkfm/core/utils/app_constants.dart';
 import 'package:larkfm/core/utils/network_error_handler.dart';
+import 'package:larkfm/core/utils/outbound_url_policy.dart';
 
 /// RSS 解析器服务
 ///
@@ -47,7 +48,7 @@ class RssParserService {
       try {
         Logger.info('开始解析 RSS 订阅源: $rssUrl');
 
-        final response = await _dio.get(
+        final response = await _getAllowed(
           rssUrl,
           options: dio.Options(
             responseType: dio.ResponseType.plain,
@@ -168,7 +169,7 @@ class RssParserService {
             '暂无描述',
         artworkUrl: _getITunesImageHref(channel) ??
             _getElementText(channel, 'image', 'url') ??
-            'https://via.placeholder.com/300x300?text=No+Image',
+            '',
         rssUrl: rssUrl,
         websiteUrl: _getElementText(channel, 'link'),
         language: _getElementText(channel, 'language'),
@@ -536,5 +537,31 @@ class RssParserService {
       return true;
     }
     return false;
+  }
+
+  Future<dio.Response<dynamic>> _getAllowed(
+    String raw, {
+    required dio.Options options,
+  }) async {
+    var current = OutboundURLPolicy.require(raw);
+    final locked = options.copyWith(
+      followRedirects: false,
+      maxRedirects: 0,
+      validateStatus: (status) => status != null && status < 400,
+    );
+    for (var hop = 0; hop < 5; hop++) {
+      final response = await _dio.getUri<dynamic>(current, options: locked);
+      final code = response.statusCode ?? 0;
+      if (code >= 300 && code < 400) {
+        final location = response.headers.value('location');
+        if (location == null || location.isEmpty) {
+          throw AppException.network('Redirect without location');
+        }
+        current = OutboundURLPolicy.requireResolved(current, location);
+        continue;
+      }
+      return response;
+    }
+    throw AppException.network('Too many redirects');
   }
 }

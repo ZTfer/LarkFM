@@ -23,6 +23,7 @@ func TestServicesSignUpLastSyncResultRefreshAll(t *testing.T) {
 	defer feedSrv.Close()
 
 	fetcher := feeds.NewFetcher()
+	fetcher.AllowPrivate = true
 	fetcher.Client = feedSrv.Client()
 	auth := &lfmsync.FakeAuth{}
 	remote := &lfmsync.MockRemote{}

@@ -4,6 +4,14 @@ import 'package:larkfm/data/models/play_history_model.dart';
 import 'package:larkfm/data/models/favorite_model.dart';
 import 'package:larkfm/data/models/queue_model.dart';
 
+/// Cloud primary keys are strings (UUID in native-v1). Numeric-only values
+/// stay strings so PostgREST does not depend on a bigint cast.
+String? cloudRowID(String? raw) {
+  final value = raw?.trim();
+  if (value == null || value.isEmpty) return null;
+  return value;
+}
+
 /// Converts a [Podcast] to a cloud-compatible map.
 ///
 /// Extracted as a top-level function so that tests verify the exact
@@ -51,8 +59,7 @@ Map<String, dynamic> podcastToCloudMap(Podcast p) {
   }
   if (p.keywords != null) map['keywords'] = p.keywords;
   if (p.rssUrl.isNotEmpty) map['rss_urls'] = [p.rssUrl];
-  final podcastCloudId =
-      p.supabaseId != null ? int.tryParse(p.supabaseId!) : null;
+  final podcastCloudId = cloudRowID(p.supabaseId);
   if (podcastCloudId != null) map['id'] = podcastCloudId;
 
   return map;
@@ -92,8 +99,7 @@ Map<String, dynamic> episodeToCloudMap(Episode e) {
   if (e.link != null) map['link'] = e.link;
   if (e.podcastITunesId != null) map['podcast_itunes_id'] = e.podcastITunesId;
   map['pub_date'] = e.pubDate.toUtc().toIso8601String();
-  final episodeCloudId =
-      e.supabaseId != null ? int.tryParse(e.supabaseId!) : null;
+  final episodeCloudId = cloudRowID(e.supabaseId);
   if (episodeCloudId != null) map['id'] = episodeCloudId;
 
   return map;

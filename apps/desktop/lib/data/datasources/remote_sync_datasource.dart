@@ -230,7 +230,7 @@ class RemoteSyncDataSource {
     }
   }
 
-  Future<void> deleteUserPodcastSubscription(int podcastId) async {
+  Future<void> deleteUserPodcastSubscription(String podcastId) async {
     try {
       _ensureUserId();
 
@@ -311,7 +311,7 @@ class RemoteSyncDataSource {
     }
   }
 
-  Future<void> deletePlaybackHistory(int episodeId) async {
+  Future<void> deletePlaybackHistory(String episodeId) async {
     try {
       _ensureUserId();
 
@@ -369,7 +369,7 @@ class RemoteSyncDataSource {
     }
   }
 
-  Future<void> deleteFavorite(int episodeId) async {
+  Future<void> deleteFavorite(String episodeId) async {
     try {
       _ensureUserId();
 
@@ -423,7 +423,7 @@ class RemoteSyncDataSource {
     }
   }
 
-  Future<void> deleteQueueItem(int episodeId) async {
+  Future<void> deleteQueueItem(String episodeId) async {
     try {
       _ensureUserId();
 

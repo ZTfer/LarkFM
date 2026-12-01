@@ -53,7 +53,7 @@ iOS / Android 的目标设备取自 `.env` 中的 `iOS_Device_ID` 和 `Android_D
 
 `./run.sh` 要求 `.env` 存在，缺失时会直接退出。在 `apps/desktop` 下直接执行 `flutter run` 不会读取 `.env`。不配置 Supabase 时有两种做法：原样复制 `.env.example`（占位值会让应用跳过云服务初始化），或直接在 `apps/desktop` 下执行 `flutter run`；本地订阅、播放与下载功能仍可使用。完整说明见 [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md)。
 
-用 Xcode 打开 `apps/apple/LarkFM.xcodeproj`，运行 `LarkFM-macOS` scheme。macOS 启动时关闭账号。iOS target 存在，并复用同一套壳；iOS 适配（M5）暂缓。Android 只有目录，没有 Gradle 工程。
+用 Xcode 打开 `apps/apple/LarkFM.xcodeproj`，运行 `LarkFM-macOS` scheme。macOS 启动时关闭账号。iOS target 当前显示占位页，iOS 适配（M5）暂缓。Android 只有目录，没有 Gradle 工程。
 
 ## 项目结构
 

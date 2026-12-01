@@ -462,6 +462,9 @@ struct DownloadControlTests {
                 isValid: true
             )
         )
+        let partialName = DownloadFileNaming.temporaryRelativePath(feedKey: feed, episodeKey: episode)
+        try Data("partial".utf8).write(to: files.absoluteURL(relativePath: partialName))
+        try Data("orphan".utf8).write(to: files.absoluteURL(relativePath: "orphan.partial"))
 
         let coordinator = DownloadCoordinator(
             store: downloadStore,
@@ -474,6 +477,8 @@ struct DownloadControlTests {
         #expect(job?.status == .paused)
         let asset = try #require(try await downloadStore.listAssets().first)
         #expect(asset.isValid == false)
+        #expect(files.fileExists(relativePath: partialName))
+        #expect(files.fileExists(relativePath: "orphan.partial") == false)
     }
 }
 

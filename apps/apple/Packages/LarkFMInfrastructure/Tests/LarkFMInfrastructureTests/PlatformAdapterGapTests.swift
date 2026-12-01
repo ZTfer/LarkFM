@@ -58,6 +58,58 @@ func silentWAV(sampleCount: Int = 1_600) -> Data {
     #expect(try store.load() == nil)
 }
 
+private final class CancelProbeProtocol: URLProtocol, @unchecked Sendable {
+    static let lock = NSLock()
+    static var stopped = false
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.scheme == "larkfm-cancel"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {}
+
+    override func stopLoading() {
+        Self.lock.lock()
+        Self.stopped = true
+        Self.lock.unlock()
+        client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+    }
+}
+
+@Test func urlSessionDownloadTransportCancelStopsTheTask() async throws {
+    CancelProbeProtocol.lock.lock()
+    CancelProbeProtocol.stopped = false
+    CancelProbeProtocol.lock.unlock()
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [CancelProbeProtocol.self]
+    let transport = URLSessionDownloadTransport(configuration: configuration)
+    let destination = FileManager.default.temporaryDirectory
+        .appendingPathComponent("larkfm-cancel-\(UUID().uuidString).bin")
+    defer { try? FileManager.default.removeItem(at: destination) }
+
+    let work = Task {
+        try await transport.download(
+            from: URL(string: "larkfm-cancel://hold")!,
+            destination: destination,
+            resumeData: nil
+        ) { _ in }
+    }
+    try await Task.sleep(nanoseconds: 100_000_000)
+    work.cancel()
+    let outcome = await work.result
+    guard case .failure(let error) = outcome else {
+        Issue.record("expected cancellation")
+        return
+    }
+    #expect(error is CancellationError || (error as? DownloadTransportError) == .cancelled)
+    CancelProbeProtocol.lock.lock()
+    let stopped = CancelProbeProtocol.stopped
+    CancelProbeProtocol.lock.unlock()
+    #expect(stopped)
+}
+
 @Test func urlSessionDownloadTransportCopiesFileAndRejectsBadResumeData() async throws {
     let source = FileManager.default.temporaryDirectory
         .appendingPathComponent("larkfm-src-\(UUID().uuidString).bin")

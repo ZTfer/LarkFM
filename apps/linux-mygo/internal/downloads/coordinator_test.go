@@ -29,7 +29,7 @@ func TestEnqueueDedupAndComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coord := NewCoordinator(store.Downloads(), files, &Transport{Client: srv.Client()})
+	coord := NewCoordinator(store.Downloads(), files, &Transport{Client: srv.Client(), AllowPrivate: true})
 
 	feed := core.FeedKey{Raw: "f1"}
 	ep := core.EpisodeKey{Raw: "e1"}
@@ -83,7 +83,7 @@ func TestCancelRemovesPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coord := NewCoordinator(store.Downloads(), files, &Transport{Client: srv.Client()})
+	coord := NewCoordinator(store.Downloads(), files, &Transport{Client: srv.Client(), AllowPrivate: true})
 	feed := core.FeedKey{Raw: "f1"}
 	ep := core.EpisodeKey{Raw: "e1"}
 	if _, err := coord.Enqueue(feed, ep, "T", srv.URL); err != nil {

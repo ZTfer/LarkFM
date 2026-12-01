@@ -17,6 +17,7 @@ func TestFetcherOKErrorAndTooLarge(t *testing.T) {
 	}))
 	defer ok.Close()
 	f := NewFetcher()
+	f.AllowPrivate = true
 	f.Client = ok.Client()
 	res, err := f.Fetch(context.Background(), ok.URL)
 	if err != nil || !strings.Contains(string(res.Body), "rss") {

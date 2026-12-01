@@ -4,22 +4,41 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/netpolicy"
 )
 
 // Transport downloads enclosure bytes to a destination file.
 type Transport struct {
 	Client *http.Client
+	// AllowPrivate lets tests fetch httptest servers on loopback.
+	AllowPrivate bool
 }
 
 func (t *Transport) client() *http.Client {
 	if t != nil && t.Client != nil {
 		return t.Client
 	}
-	return &http.Client{Timeout: 0} // streaming; rely on context cancel
+	return &http.Client{
+		// No overall timeout: enclosure bodies can be long. Connect and
+		// header deadlines still fail a stalled server.
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
+			ResponseHeaderTimeout: 30 * time.Second,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("too many redirects")
+			}
+			return netpolicy.ValidateURL(req.URL)
+		},
+	}
 }
 
 // ProgressFunc receives 0..1 progress when Content-Length (or total) is known.
@@ -28,6 +47,11 @@ type ProgressFunc func(progress float64)
 // Download writes from url into destPath. If destPath already has bytes and the
 // server accepts Range, it resumes; otherwise it restarts from scratch.
 func (t *Transport) Download(ctx context.Context, url, destPath string, onProgress ProgressFunc) error {
+	if t == nil || !t.AllowPrivate {
+		if err := netpolicy.Validate(url); err != nil {
+			return err
+		}
+	}
 	var existing int64
 	if info, err := os.Stat(destPath); err == nil {
 		existing = info.Size()

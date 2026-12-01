@@ -227,7 +227,7 @@ void main() {
         }),
       );
 
-      await dataSource.deleteUserPodcastSubscription(7);
+      await dataSource.deleteUserPodcastSubscription('7');
 
       expect(requests.single.method, 'DELETE');
       expect(

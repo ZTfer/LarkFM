@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
+
+	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/netpolicy"
 )
 
 const (
@@ -19,6 +22,8 @@ type Fetcher struct {
 	Client    *http.Client
 	MaxBytes  int64
 	UserAgent string
+	// AllowPrivate lets tests fetch httptest servers on loopback.
+	AllowPrivate bool
 }
 
 // NewFetcher returns a fetcher with finite timeout and size bounds.
@@ -26,9 +31,17 @@ func NewFetcher() *Fetcher {
 	return &Fetcher{
 		Client: &http.Client{
 			Timeout: defaultTimeout,
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+				ResponseHeaderTimeout: 20 * time.Second,
+			},
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 10 {
 					return fmt.Errorf("too many redirects")
+				}
+				if err := netpolicy.ValidateURL(req.URL); err != nil {
+					return err
 				}
 				return nil
 			},
@@ -56,6 +69,12 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (FetchResult, error)
 	ua := f.UserAgent
 	if ua == "" {
 		ua = defaultUserAgent
+	}
+
+	if !f.AllowPrivate {
+		if err := netpolicy.Validate(rawURL); err != nil {
+			return FetchResult{}, err
+		}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)

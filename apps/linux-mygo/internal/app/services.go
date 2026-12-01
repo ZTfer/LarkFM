@@ -71,6 +71,7 @@ type Services struct {
 	syncEngine     *lfmsync.Engine
 	syncSched      *lfmsync.Scheduler
 	lastSyncResult core.SyncResult
+	allowPrivateDownloads bool
 }
 
 // Option configures Services construction.
@@ -109,6 +110,11 @@ func WithAuth(auth lfmsync.AuthClient) Option {
 // WithRemote injects a sync remote (tests use MockRemote).
 func WithRemote(remote lfmsync.Remote) Option {
 	return func(s *Services) { s.syncRemote = remote }
+}
+
+// WithPrivateDownloadsForTests allows loopback enclosure URLs used by httptest.
+func WithPrivateDownloadsForTests() Option {
+	return func(s *Services) { s.allowPrivateDownloads = true }
 }
 
 // NewServices builds the default process services for a desktop session.
@@ -280,7 +286,9 @@ func (s *Services) Bootstrap() {
 		s.fail(err)
 		return
 	}
-	coord := downloads.NewCoordinator(store.Downloads(), fileStore, &downloads.Transport{})
+	coord := downloads.NewCoordinator(store.Downloads(), fileStore, &downloads.Transport{
+		AllowPrivate: s.allowPrivateDownloads,
+	})
 	coord.SetOnChange(func() { s.notify() })
 	if err := coord.ReconcileOnLaunch(); err != nil {
 		_ = store.Close()
