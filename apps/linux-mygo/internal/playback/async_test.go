@@ -211,3 +211,65 @@ func TestNewPlaybackCancelsOlderLoad(t *testing.T) {
 		t.Fatalf("current episode = %+v", current)
 	}
 }
+
+type blockedEndQueue struct {
+	core.QueueRepository
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (q blockedEndQueue) PeekFront() (*core.QueueEntrySnapshot, error) {
+	select {
+	case <-q.entered:
+	default:
+		close(q.entered)
+	}
+	<-q.release
+	return q.QueueRepository.PeekFront()
+}
+
+func TestLateEndCannotOverrideManualPlayback(t *testing.T) {
+	s, err := persistence.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	q := blockedEndQueue{s.Queue(), make(chan struct{}), make(chan struct{})}
+	queued := l3Episode("queued")
+	_, err = q.AddToEnd(core.QueueEntrySnapshot{FeedKey: queued.FeedKey, EpisodeKey: queued.EpisodeKey, Title: queued.Title, EnclosureURL: &queued.EnclosureURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl := NewController(NewFakeEngine(), nil)
+	ctrl.AttachQueueHistory(q, nil)
+	ctrl.SetContinuousPlay(false)
+	defer ctrl.Close()
+	if err := ctrl.Play(l3Episode("old")); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, ctrl, core.PlaybackPlaying)
+	ctrl.loadMu.Lock()
+	ctrl.loadMu.Unlock()
+	ctrl.SetContinuousPlay(true)
+	ended := make(chan struct{})
+	go func() { ctrl.HandleEnded(); close(ended) }()
+	select {
+	case <-q.entered:
+	case <-time.After(time.Second):
+		t.Fatal("end did not reach queue")
+	}
+	manual := l3Episode("manual")
+	if err := ctrl.Play(manual); err != nil {
+		close(q.release)
+		t.Fatal(err)
+	}
+	close(q.release)
+	<-ended
+	if cur := ctrl.Current(); cur == nil || cur.EpisodeKey != manual.EpisodeKey {
+		t.Fatalf("old completion overrode the latest play request: %+v", cur)
+	}
+	entries, err := q.ListQueue()
+	if err != nil || len(entries) != 1 || entries[0].EpisodeKey != queued.EpisodeKey {
+		t.Fatalf("stale end consumed the queue: %+v %v", entries, err)
+	}
+}

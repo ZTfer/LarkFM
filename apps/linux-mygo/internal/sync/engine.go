@@ -78,7 +78,7 @@ func (e *Engine) Sync() core.SyncResult {
 	if remote, ok := e.remote.(snapshotRemote); ok {
 		pulled, err := remote.fetchSnapshot(since)
 		if err == nil {
-			err = e.remapLegacyTombstones(pulled, sess.UserID)
+			err = e.remapLegacyMembership(pulled, sess.UserID)
 		}
 		if err != nil {
 			return core.SyncResult{Status: core.SyncPullFailed, FailedSteps: []string{"pull_snapshot"},

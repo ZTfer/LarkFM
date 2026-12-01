@@ -4,6 +4,23 @@ import Testing
 @testable import LarkFMInfrastructure
 
 struct SyncLocalBridgeMergeTests {
+    @Test func redactedCatalogKeepsLocalURLsAndRekeysCloudMappings() async throws {
+        let f = try await Fixture.make()
+        try await f.bridge.mergePodcasts([[
+            "id": "new-podcast", "legacy_id": f.cloudPodcastID, "title": "Redacted Podcast",
+        ]])
+        try await f.bridge.mergeEpisodes([[
+            "id": "new-episode", "legacy_id": f.cloudEpisodeID, "podcast_id": "new-podcast",
+            "guid": "legacy-redacted:placeholder", "title": "Redacted Episode",
+        ]])
+        #expect(try await f.syncStore.fetchPodcastMap(cloudID: "new-podcast")?.feedKey == f.feedKey)
+        #expect(try await f.syncStore.fetchEpisodeMap(cloudID: "new-episode")?.episodeKey == f.episode.episodeKey)
+        #expect(try await f.repo.episode(feedKey: f.feedKey, episodeKey: f.episode.episodeKey)?.enclosureURL ==
+                f.episode.enclosureURL)
+        #expect(try await f.bridge.podcastPushRows(since: nil).first?["rss_urls"] ==
+                SyncCloudCodec.encodeJSONArray([f.feedURL.absoluteString]))
+    }
+
     @Test func firstPullActivatesSubscriptionFromCloudCatalogOnly() async throws {
         let store = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
         let subscriptions = store.makeSubscriptionRepository()

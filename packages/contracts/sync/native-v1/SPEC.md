@@ -20,7 +20,7 @@ All must hold or the cycle returns `skipped`:
 |-------|------|
 | `profiles` | Ensure row for current user (`_ensureUserProfile`) |
 | `podcasts` | Account-owned catalog rows (upsert conflict: `owner_id,itunes_id`) |
-| `episodes` | Episode rows (upsert conflict: `guid,podcast_id`) |
+| `episodes` | Episode rows (upsert conflict: `sync_identity,podcast_id`) |
 | `user_podcast_subscriptions` | Per-user subscriptions (`user_id,podcast_id`) |
 | `playback_history` | Progress / history |
 | `favorites` | Favorites |
@@ -36,7 +36,10 @@ The incremental window uses server observation time (`sync_changed_at`), while c
 uses the original device content timestamp. The cursor is the last successful server snapshot
 time and retains the 2-minute overlap. A missing or malformed snapshot fails the pull.
 RSS and enclosure URLs stay in the owning account catalog. Legacy references keep their user
-rows and return a catalog alias so clients can rekey pending deletions before the merge.
+rows and return a catalog alias so clients can rekey known membership and pending deletions before
+the merge. The migration copies minimal metadata and withholds legacy URL fields. An existing
+device can republish its local URLs. The server derives the conflict identity from the episode GUID,
+allowing the matching GUID to rehydrate the account's episode without changing its row ID.
 
 ## Cycle order
 
@@ -105,7 +108,7 @@ stringified as JSON text and re-parsed by the HTTP client.
 | Table | Push key fields | Conflict / LWW |
 |-------|-----------------|----------------|
 | `podcasts` | `title`, `author`, `description`, `itunes_id`, `rss_urls`, `last_updated`, `updated_at`, optional artwork | upsert on `owner_id,itunes_id`; merge LWW via `last_updated` (fallback `updated_at`) |
-| `episodes` | `title`, `guid`, `podcast_id`, `audio_url`, `duration` (seconds; native clients convert to ms), `pub_date`, `updated_at`, `podcast_itunes_id` | upsert on `guid,podcast_id`; merge LWW via `updated_at` |
+| `episodes` | `title`, `guid`, `podcast_id`, `audio_url`, `duration` (seconds; native clients convert to ms), `pub_date`, `updated_at`, `podcast_itunes_id` | upsert on `sync_identity,podcast_id`; merge LWW via `updated_at` |
 | `user_podcast_subscriptions` | `podcast_id`, `subscribed_at` | skip pending tombstones; unsubscribe locals in `last_pushed` but absent from pull |
 | `playback_history` | `episode_id`, progress fields (`last_played_position_ms`, `play_progress`, `is_played`, `status`, …), `last_update_time` | LWW via `last_update_time`; Apple also writes `EpisodeState` |
 | `favorites` | `episode_id`, `episode_guid` | skip pending deletes; mirror-delete locals whose cloud row id is absent from pull |

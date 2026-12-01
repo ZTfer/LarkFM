@@ -168,12 +168,13 @@ struct HTTPAuthAndSyncRemoteTests {
         let session = try await auth.signInEmail(email: "a@b.c", password: "x")
         let store = InMemorySyncStore()
         try await store.recordTombstone(kind: .favorite, cloudID: "old-episode", userID: session.userID)
+        try await store.saveLastPushedSubscriptionIDs(["old-podcast"], userID: session.userID)
         let engine = SyncEngine(auth: auth, remote: makeRemote(userID: session.userID), store: store)
 
         TestURLProtocol.enqueue(.data(204, body: Data()))
         try TestURLProtocol.enqueue(.json(200, object: [
             "snapshot_at": "2026-12-01T12:00:00Z",
-            "podcasts": [],
+            "podcasts": [["id": "new-podcast", "legacy_id": "old-podcast"]],
             "episodes": [["id": "new-episode", "legacy_id": "old-episode"]],
             "subscriptions": [],
             "history": [],
@@ -185,6 +186,7 @@ struct HTTPAuthAndSyncRemoteTests {
         let capturedAt = SyncCloudCodec.parseDate("2026-12-01T12:00:00Z")
         #expect(await engine.lastSyncTime() == capturedAt)
         #expect(try await store.pendingTombstones(kind: .favorite, userID: session.userID).isEmpty)
+        #expect(try await store.lastPushedSubscriptionIDs(userID: session.userID) == ["new-podcast"])
         let initialRequests = TestURLProtocol.recordedRequests()
         #expect(initialRequests.map { $0.url?.path } ==
                 ["/rest/v1/profiles", "/rest/v1/rpc/native_sync_snapshot", "/rest/v1/favorites"])
@@ -466,7 +468,7 @@ struct HTTPAuthAndSyncRemoteTests {
         #expect(url(4).contains("/rest/v1/favorites"))
         #expect(url(4).contains("updated_at=") == false)
         #expect(url(5).contains("/rest/v1/queue_items"))
-        #expect(url(6).contains("on_conflict=guid"))
+        #expect(url(6).contains("on_conflict=sync_identity"))
         #expect(requests[6].httpMethod == "POST")
         #expect(url(7).contains("on_conflict=user_id"))
         #expect(bodyText(requests[7]).contains("user-1"))

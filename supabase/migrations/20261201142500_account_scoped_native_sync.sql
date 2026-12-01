@@ -4,6 +4,27 @@ alter table public.podcasts
     add column owner_id uuid references auth.users(id) on delete cascade,
     add column legacy_id uuid;
 alter table public.episodes add column legacy_id uuid;
+-- The conflict identity lets a device with the original GUID rehydrate the
+-- redacted row in place, without changing the account's episode references.
+alter table public.episodes add column sync_identity text;
+update public.episodes set sync_identity = encode(sha256(convert_to(guid, 'UTF8')), 'hex');
+alter table public.episodes alter column sync_identity set not null;
+alter table public.episodes add unique (sync_identity, podcast_id);
+
+create function larkfm_private.set_native_episode_identity()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+    new.sync_identity := case when new.guid ~ '^legacy-redacted:[0-9a-f]{64}$'
+        then substr(new.guid, 17)
+        else encode(sha256(convert_to(new.guid, 'UTF8')), 'hex')
+    end;
+    return new;
+end;
+$$;
+revoke execute on function larkfm_private.set_native_episode_identity() from public, anon, authenticated;
+create trigger assign_native_episode_identity before insert or update on public.episodes
+    for each row execute function larkfm_private.set_native_episode_identity();
+
 alter table public.episodes drop constraint episodes_podcast_id_fkey;
 alter table public.episodes add foreign key (podcast_id) references public.podcasts(id) on delete cascade;
 
@@ -33,14 +54,16 @@ union
 select link.user_id, e.podcast_id
 from native_episode_relink link join public.episodes e on e.id = link.old_id;
 
-insert into public.podcasts
-select (jsonb_populate_record(null::public.podcasts, to_jsonb(p) ||
-    jsonb_build_object('id', link.new_id, 'legacy_id', link.old_id, 'owner_id', link.user_id))).*
+-- No legacy shared URL has trustworthy account provenance. Keep minimal
+-- metadata and an opaque episode conflict identity; owning clients can
+-- republish URLs they already have in their own local library.
+insert into public.podcasts (id, owner_id, legacy_id, itunes_id, title, last_updated, updated_at)
+select link.new_id, link.user_id, link.old_id, p.itunes_id, p.title, '0001-01-01 00:00:00+00', '0001-01-01 00:00:00+00'
 from native_podcast_relink link join public.podcasts p on p.id = link.old_id;
 
-insert into public.episodes
-select (jsonb_populate_record(null::public.episodes, to_jsonb(e) ||
-    jsonb_build_object('id', link.new_id, 'legacy_id', link.old_id, 'podcast_id', parent.new_id))).*
+insert into public.episodes (id, legacy_id, podcast_id, guid, title, duration, pub_date, updated_at)
+select link.new_id, link.old_id, parent.new_id, 'legacy-redacted:' || e.sync_identity,
+    e.title, e.duration, e.pub_date, '0001-01-01 00:00:00+00'
 from native_episode_relink link
 join public.episodes e on e.id = link.old_id
 join native_podcast_relink parent on parent.old_id = e.podcast_id and parent.user_id = link.user_id;
@@ -136,7 +159,9 @@ as $$
     ),
     history as (
         select h.* from public.playback_history h where h.user_id = (select id from account)
-          and (p_since is null or h.sync_changed_at > p_since)
+          and (p_since is null or h.sync_changed_at > p_since or exists (
+              select 1 from public.episodes e where e.id = h.episode_id and e.sync_changed_at > p_since
+          ))
     ),
     episode_ids as (
         select episode_id from favorites union select episode_id from queue union select episode_id from history

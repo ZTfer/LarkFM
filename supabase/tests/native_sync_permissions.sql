@@ -48,6 +48,25 @@ begin
 end;
 $$;
 
+-- Upserting an original GUID restores a withheld URL on the same episode ID.
+insert into public.episodes (id, podcast_id, legacy_id, guid, updated_at)
+values ('deda0000-0000-4000-8000-000000000005', 'deda0000-0000-4000-8000-000000000003',
+        'deda0000-0000-4000-8000-000000000006',
+        'legacy-redacted:' || encode(sha256(convert_to('restore-guid', 'UTF8')), 'hex'),
+        '0001-01-01 00:00:00+00');
+insert into public.episodes (podcast_id, guid, audio_url)
+values ('deda0000-0000-4000-8000-000000000003', 'restore-guid', 'https://example.test/audio')
+on conflict (sync_identity, podcast_id) do update
+set guid = excluded.guid, audio_url = excluded.audio_url, updated_at = excluded.updated_at;
+do $$
+begin
+    if (select audio_url from public.episodes where id = 'deda0000-0000-4000-8000-000000000005')
+        is distinct from 'https://example.test/audio' then
+        raise exception 'rehydration did not keep the migrated episode ID';
+    end if;
+end;
+$$;
+
 insert into public.episodes (podcast_id, guid)
 select 'deda0000-0000-4000-8000-000000000003', 'bulk-' || n from generate_series(1, 1001) n;
 insert into public.queue_items (user_id, episode_id)
@@ -56,7 +75,7 @@ select auth.uid(), id from public.episodes where guid like 'bulk-%';
 do $$
 begin
     if jsonb_array_length(public.native_sync_snapshot()->'queue') <> 1002
-        or jsonb_array_length(public.native_sync_snapshot()->'episodes') <> 1002 then
+        or jsonb_array_length(public.native_sync_snapshot()->'episodes') <> 1003 then
         raise exception 'snapshot did not include the full membership set';
     end if;
 end;

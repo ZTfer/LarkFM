@@ -52,15 +52,16 @@ func (e *Engine) RecordTombstoneIfMapped(kind string, feedKey core.FeedKey, epis
 	}
 }
 
-// Relink outstanding deletes before merge can restore the corresponding row.
-func (e *Engine) remapLegacyTombstones(snapshot pullSnapshot, userID string) error {
+// Relink prior membership and outstanding deletes before updating catalog maps.
+func (e *Engine) remapLegacyMembership(snapshot pullSnapshot, userID string) error {
 	for _, catalog := range []struct {
 		kind string
+		meta string
 		rows []map[string]any
 	}{
-		{core.TombstoneSubscription, snapshot.Podcasts},
-		{core.TombstoneFavorite, snapshot.Episodes},
-		{core.TombstoneQueue, snapshot.Episodes},
+		{core.TombstoneSubscription, core.SyncMetaPushedSubs, snapshot.Podcasts},
+		{core.TombstoneFavorite, core.SyncMetaPushedFavs, snapshot.Episodes},
+		{core.TombstoneQueue, core.SyncMetaPushedQueue, snapshot.Episodes},
 	} {
 		aliases := map[string]string{}
 		for _, row := range catalog.rows {
@@ -72,6 +73,25 @@ func (e *Engine) remapLegacyTombstones(snapshot pullSnapshot, userID string) err
 		if len(aliases) == 0 {
 			continue
 		}
+		raw, found, err := e.store.GetMeta(userID, catalog.meta)
+		if err != nil {
+			return err
+		}
+		if found {
+			ids := splitCSV(raw)
+			changed := false
+			for i, oldID := range ids {
+				if id, ok := aliases[oldID]; ok {
+					ids[i], changed = id, true
+				}
+			}
+			if changed {
+				if err := e.store.SetMeta(userID, catalog.meta, joinCSV(ids)); err != nil {
+					return err
+				}
+			}
+		}
+
 		pending, err := e.store.PendingTombstones(catalog.kind, userID)
 		if err != nil {
 			return err

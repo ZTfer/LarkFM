@@ -5,6 +5,7 @@ import (
 	"log"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
@@ -58,10 +59,19 @@ func (m *LibraryMerge) MergePodcasts(rows []map[string]any) error {
 				continue
 			}
 			feedKey = key
-		} else if existing, _ := m.Store.FetchPodcastMapByCloudID(cloudID); existing != nil {
-			feedKey = existing.FeedKey
 		} else {
-			continue
+			existing, err := m.Store.FetchPodcastMapByCloudID(cloudID)
+			if err == nil && existing == nil && asString(row["legacy_id"]) != "" {
+				existing, err = m.Store.FetchPodcastMapByCloudID(asString(row["legacy_id"]))
+			}
+			if err != nil {
+				failures++
+				continue
+			}
+			if existing == nil {
+				continue
+			}
+			feedKey = existing.FeedKey
 		}
 		if err := m.Store.UpsertPodcastMap(core.CloudPodcastMap{
 			FeedKey:        feedKey,
@@ -110,11 +120,28 @@ func (m *LibraryMerge) MergeEpisodes(rows []map[string]any) error {
 		}
 		pub := parseAnyTime(row["pub_date"])
 		epKey := core.ResolveEpisodeKey(guidPtr, linkPtr, audioPtr, strPtr(title), pub)
-		if existing, err := m.Store.FetchEpisodeMapByCloudID(cloudID); err != nil {
+		existing, err := m.Store.FetchEpisodeMapByCloudID(cloudID)
+		if err == nil && existing == nil && asString(row["legacy_id"]) != "" {
+			existing, err = m.Store.FetchEpisodeMapByCloudID(asString(row["legacy_id"]))
+		}
+		if err != nil {
 			failures++
 			continue
-		} else if existing != nil && existing.FeedKey == pm.FeedKey {
+		}
+		if existing != nil && existing.FeedKey == pm.FeedKey {
 			epKey = &existing.EpisodeKey
+		}
+		if strings.HasPrefix(guid, "legacy-redacted:") && asString(row["legacy_id"]) != "" {
+			if existing == nil || existing.FeedKey != pm.FeedKey {
+				continue
+			}
+			// Preserve the real local episode and migrate only its cloud ID.
+			if err := m.Store.UpsertEpisodeMap(core.CloudEpisodeMap{
+				FeedKey: pm.FeedKey, EpisodeKey: *epKey, CloudEpisodeID: cloudID, CloudPodcastID: podcastID,
+			}); err != nil {
+				failures++
+			}
+			continue
 		}
 		if epKey == nil {
 			continue

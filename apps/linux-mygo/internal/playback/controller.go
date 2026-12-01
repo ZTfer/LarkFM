@@ -31,7 +31,6 @@ type Controller struct {
 	skipBackSec    int
 	skipForwardSec int
 	sleep          *core.SleepTimer
-	handlingEnd    bool
 	gen            int
 	closed         bool
 	cancelLoad     context.CancelFunc
@@ -49,9 +48,6 @@ func NewController(engine Engine, states core.EpisodeStateRepository) *Controlle
 		skipBackSec:    15,
 		skipForwardSec: 30,
 		sleep:          core.NewSleepTimer(),
-	}
-	if engine != nil {
-		engine.SetOnEnd(func() { c.HandleEnded() })
 	}
 	return c
 }
@@ -257,6 +253,13 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 		c.mu.Unlock()
 		return nil
 	}
+	c.startPlayLocked(ep)
+	c.mu.Unlock()
+	c.notify()
+	return nil
+}
+
+func (c *Controller) startPlayLocked(ep core.EpisodePlaybackIdentity) {
 	c.cancelPendingLoad()
 	loadContext, cancel := context.WithCancel(context.Background())
 	c.cancelLoad = cancel
@@ -269,8 +272,6 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 	gen := c.gen
 	engine := c.engine
 	states := c.states
-	c.mu.Unlock()
-	c.notify()
 
 	go func() {
 		c.loadMu.Lock()
@@ -288,7 +289,7 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 			load = cancellable.load
 		}
 		if err := load(loadContext, ep.PlaybackURL()); err != nil {
-			c.finishLoad(gen, ep, err, false)
+			c.failLoad(gen, err)
 			return
 		}
 		startMs := 0
@@ -305,46 +306,35 @@ func (c *Controller) Play(ep core.EpisodePlaybackIdentity) error {
 		if startMs > 0 {
 			_ = engine.SeekMs(startMs)
 		}
+		engine.SetOnEnd(func() { c.handleEnded(gen) })
 		engine.SetRate(c.rate)
-		err := engine.Play()
-		c.mu.Unlock()
-		if err != nil {
-			c.finishLoad(gen, ep, err, false)
+		if err := engine.Play(); err != nil {
+			c.mu.Unlock()
+			c.failLoad(gen, err)
 			return
 		}
-		c.finishLoad(gen, ep, nil, true)
+		// Publish the playing state before the engine's end callback can enter.
+		// The loaded stream belongs to the engine until replacement or Close.
+		c.cancelLoad = nil
+		c.status = core.PlaybackPlaying
+		_ = c.persistCurrentLocked(false)
+		_ = c.recordHistoryLocked(ep)
+		c.mu.Unlock()
+		c.maybeWarmNext()
+		c.notify()
 	}()
-	return nil
 }
 
-func (c *Controller) finishLoad(gen int, ep core.EpisodePlaybackIdentity, err error, playing bool) {
+func (c *Controller) failLoad(gen int, err error) {
 	c.mu.Lock()
 	if gen != c.gen {
 		c.mu.Unlock()
 		return
 	}
-	if err != nil {
-		c.cancelPendingLoad()
-		c.status = core.PlaybackFailed
-		c.lastError = err.Error()
-		c.mu.Unlock()
-		c.notify()
-		return
-	}
-	// The loaded stream belongs to the engine until replacement or Close.
-	c.cancelLoad = nil
-	cp := ep
-	c.current = &cp
-	if playing {
-		c.status = core.PlaybackPlaying
-	} else {
-		c.status = core.PlaybackPaused
-	}
-	c.lastError = ""
-	_ = c.persistCurrentLocked(false)
-	_ = c.recordHistoryLocked(ep)
+	c.cancelPendingLoad()
+	c.status = core.PlaybackFailed
+	c.lastError = err.Error()
 	c.mu.Unlock()
-	c.maybeWarmNext()
 	c.notify()
 }
 
@@ -426,59 +416,58 @@ func (c *Controller) Tick() {
 // HandleEnded marks completion and optionally continues into the queue.
 func (c *Controller) HandleEnded() {
 	c.mu.Lock()
-	if c.handlingEnd || c.current == nil {
-		c.mu.Unlock()
-		return
-	}
-	c.handlingEnd = true
-	cur := *c.current
-	sleep := c.sleep
-	continuous := c.continuousPlay
-	queue := c.queue
-	removeQueueItem := c.removeQueueItem
-	states := c.states
-	engine := c.engine
+	gen := c.gen
 	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		c.handlingEnd = false
-		c.mu.Unlock()
-	}()
+	c.handleEnded(gen)
+}
 
-	_ = engine.Pause()
-	if states != nil {
-		_ = states.MarkCompleted(cur.FeedKey, cur.EpisodeKey)
-	}
-	_ = c.recordHistory(cur)
-
-	if sleep != nil && (sleep.HandleEpisodeEnded() || sleep.FiredBlockingNext) {
-		c.mu.Lock()
-		c.status = core.PlaybackPaused
+func (c *Controller) handleEnded(gen int) {
+	c.mu.Lock()
+	if gen != c.gen || c.current == nil || c.status != core.PlaybackPlaying {
 		c.mu.Unlock()
-		c.notify()
 		return
 	}
-
-	if continuous && queue != nil {
-		if removeQueueItem == nil {
-			removeQueueItem = queue.Remove
-		}
+	cur := *c.current
+	queue, removeQueueItem := c.queue, c.removeQueueItem
+	_ = c.engine.Pause()
+	if c.states != nil {
+		_ = c.states.MarkCompleted(cur.FeedKey, cur.EpisodeKey)
+	}
+	_ = c.recordHistoryLocked(cur)
+	sleepBlocked := c.sleep.HandleEpisodeEnded() || c.sleep.FiredBlockingNext
+	if sleepBlocked {
+		c.status = core.PlaybackPaused
+	} else {
+		c.status = core.PlaybackEnded
+	}
+	advance := !sleepBlocked && c.continuousPlay && queue != nil
+	c.mu.Unlock()
+	if advance {
 		next, err := queue.PeekFront()
 		if err == nil && next != nil {
 			if identity, ok := next.PlaybackIdentity(); ok {
-				if err := removeQueueItem(next.FeedKey, next.EpisodeKey); err == nil {
-					_ = c.Play(identity)
+				c.mu.Lock()
+				if gen != c.gen || !c.continuousPlay || c.sleep.FiredBlockingNext {
+					c.mu.Unlock()
 					return
 				}
+				if removeQueueItem == nil {
+					removeQueueItem = queue.Remove
+				}
+				if err := removeQueueItem(next.FeedKey, next.EpisodeKey); err == nil {
+					c.startPlayLocked(identity)
+					c.mu.Unlock()
+					c.notify()
+					return
+				}
+				c.mu.Unlock()
 			}
 		}
 	}
-
-	if engine != nil {
-		engine.DropWarm()
-	}
 	c.mu.Lock()
-	c.status = core.PlaybackEnded
+	if gen == c.gen && !sleepBlocked {
+		c.engine.DropWarm()
+	}
 	c.mu.Unlock()
 	c.notify()
 }
@@ -585,12 +574,6 @@ func (c *Controller) cancelPendingLoad() {
 		c.cancelLoad()
 		c.cancelLoad = nil
 	}
-}
-
-func (c *Controller) recordHistory(ep core.EpisodePlaybackIdentity) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.recordHistoryLocked(ep)
 }
 
 func (c *Controller) recordHistoryLocked(ep core.EpisodePlaybackIdentity) error {

@@ -275,3 +275,53 @@ func TestPushUsesUUIDsAndPreservesCatalogConflictKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestMigratedQueueRespectsRemoteRemoval(t *testing.T) {
+	store, err := persistence.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	lib := persistence.NewSyncLibrary(store)
+	merge := &LibraryMerge{Store: store.Sync(), Lib: lib}
+	oldPodcast := map[string]any{"id": "old-podcast", "rss_urls": []string{"https://example.test/feed"}}
+	oldEpisode := map[string]any{"id": "old-episode", "podcast_id": "old-podcast", "guid": "episode", "title": "Episode", "audio_url": "https://example.test/episode.mp3"}
+	if err := merge.MergePodcasts([]map[string]any{oldPodcast}); err != nil {
+		t.Fatal(err)
+	}
+	if err := merge.MergeEpisodes([]map[string]any{oldEpisode}); err != nil {
+		t.Fatal(err)
+	}
+	if err := merge.MergeQueueItems([]map[string]any{{"episode_id": "old-episode", "position": 0}}, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _, err := store.Sync().GetMeta("user", core.SyncMetaPushedQueue); err != nil || raw != "old-episode" {
+		t.Fatalf("old metadata: %q %v", raw, err)
+	}
+	// Another device removed the queue item. A favorite still references the same episode.
+	oldPodcast["id"], oldPodcast["legacy_id"] = "new-podcast", "old-podcast"
+	oldEpisode["id"], oldEpisode["podcast_id"], oldEpisode["legacy_id"] = "new-episode", "new-podcast", "old-episode"
+	delete(oldPodcast, "rss_urls")
+	delete(oldEpisode, "audio_url")
+	oldEpisode["guid"] = "legacy-redacted:placeholder"
+	snapshot := pullSnapshot{Podcasts: []map[string]any{oldPodcast}, Episodes: []map[string]any{oldEpisode}}
+	engine := NewEngine(nil, nil, store.Sync(), lib)
+	if err := engine.remapLegacyMembership(snapshot, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.remapLegacyMembership(snapshot, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if err := merge.MergePodcasts(snapshot.Podcasts); err != nil {
+		t.Fatal(err)
+	}
+	if err := merge.MergeEpisodes(snapshot.Episodes); err != nil {
+		t.Fatal(err)
+	}
+	if err := merge.MergeQueueItems(nil, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := lib.ListQueue(); err != nil || len(items) != 0 {
+		t.Fatalf("queue item deleted remotely survived the migrated snapshot: %+v %v", items, err)
+	}
+}

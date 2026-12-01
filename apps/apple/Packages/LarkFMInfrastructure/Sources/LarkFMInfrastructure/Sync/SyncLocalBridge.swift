@@ -586,6 +586,10 @@ public actor SyncLocalBridge: SyncLocalActions {
         if feedKey == nil, let existing = try await syncStore.fetchPodcastMap(cloudID: cloudID) {
             feedKey = existing.feedKey
         }
+        if feedKey == nil, let legacyID = row["legacy_id"],
+           let existing = try await syncStore.fetchPodcastMap(cloudID: legacyID) {
+            feedKey = existing.feedKey
+        }
         if feedKey == nil, let itunesID, let synthetic = SyncConflictPolicy.feedKey(fromSyntheticItunesID: itunesID) {
             feedKey = synthetic
         }
@@ -637,6 +641,17 @@ public actor SyncLocalBridge: SyncLocalActions {
         let duration: Int? = SyncCloudCodec.parseInt(row[SyncCloudCodec.duration]).flatMap { seconds in
             guard seconds >= 0, seconds <= Int.max / 1000 else { return nil }
             return seconds * 1000
+        }
+
+        if cloudGUID?.hasPrefix("legacy-redacted:") == true, let legacyID = row["legacy_id"] {
+            var map = try await syncStore.fetchEpisodeMap(cloudID: cloudID)
+            if map == nil { map = try await syncStore.fetchEpisodeMap(cloudID: legacyID) }
+            guard let map, map.feedKey == podcastMap.feedKey else { return }
+            try await syncStore.upsertEpisodeMap(CloudEpisodeMap(
+                feedKey: map.feedKey, episodeKey: map.episodeKey,
+                cloudEpisodeID: cloudID, cloudPodcastID: podcastID
+            ))
+            return
         }
 
         let rawLegacyKey = cloudGUID.flatMap(Self.legacyEpisodeKey)

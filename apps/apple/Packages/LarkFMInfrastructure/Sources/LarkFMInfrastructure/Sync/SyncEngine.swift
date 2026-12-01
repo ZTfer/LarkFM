@@ -271,13 +271,18 @@ public actor SyncEngine {
     }
 
     private func remapLegacyTombstones(_ snapshot: SyncPullSnapshot, userID: String) async throws {
+        let podcastAliases = legacyAliases(snapshot.podcasts)
+        if !podcastAliases.isEmpty {
+            let known = try await store.lastPushedSubscriptionIDs(userID: userID)
+            let remapped = Set(known.map { podcastAliases[$0] ?? $0 })
+            if remapped != known {
+                try await store.saveLastPushedSubscriptionIDs(remapped, userID: userID)
+            }
+        }
         let catalog = [(SyncTombstoneKind.subscription, snapshot.podcasts),
                        (.favorite, snapshot.episodes), (.queue, snapshot.episodes)]
         for (kind, rows) in catalog {
-            let aliases = Dictionary(rows.compactMap { row -> (String, String)? in
-                guard let oldID = row["legacy_id"], let id = row["id"], oldID != id else { return nil }
-                return (oldID, id)
-            }, uniquingKeysWith: { first, _ in first })
+            let aliases = legacyAliases(rows)
             guard !aliases.isEmpty else { continue }
             let pending = try await store.pendingTombstones(kind: kind, userID: userID)
             for oldID in pending {
@@ -286,6 +291,13 @@ public actor SyncEngine {
                 try await store.resolveTombstones(kind: kind, userID: userID, cloudIDs: [oldID])
             }
         }
+    }
+
+    private func legacyAliases(_ rows: [[String: String]]) -> [String: String] {
+        Dictionary(rows.compactMap { row -> (String, String)? in
+            guard let oldID = row["legacy_id"], let id = row["id"], oldID != id else { return nil }
+            return (oldID, id)
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private func pushDeletes(

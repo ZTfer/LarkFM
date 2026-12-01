@@ -93,7 +93,7 @@ public final class HTTPSyncRemote: SnapshotSyncRemote, @unchecked Sendable {
 
     public func upsertEpisodes(_ rows: [[String: String]]) async throws -> [[String: String]] {
         guard !rows.isEmpty else { return [] }
-        return try await upsert(table: "episodes", rows: rows, onConflict: "guid,podcast_id", preferReturn: true)
+        return try await upsert(table: "episodes", rows: rows, onConflict: "sync_identity,podcast_id", preferReturn: true)
     }
 
     public func upsertSubscriptions(_ rows: [[String: String]]) async throws {

@@ -110,7 +110,7 @@ func (r *PostgRESTRemote) UpsertPodcasts(rows []map[string]any) ([]map[string]an
 }
 
 func (r *PostgRESTRemote) UpsertEpisodes(rows []map[string]any) ([]map[string]any, error) {
-	return r.upsert("episodes", "guid,podcast_id", rows)
+	return r.upsert("episodes", "sync_identity,podcast_id", rows)
 }
 
 func (r *PostgRESTRemote) UpsertSubscriptions(rows []map[string]any) error {
