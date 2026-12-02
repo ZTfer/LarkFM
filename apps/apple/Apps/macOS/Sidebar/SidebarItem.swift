@@ -21,7 +21,7 @@ struct SidebarItem: View {
     @FocusState private var focusedControl: Control?
 
     private var showsAccessory: Bool {
-        isHovered || focusedControl != nil
+        isSelected || isHovered || focusedControl != nil
     }
 
     var body: some View {
