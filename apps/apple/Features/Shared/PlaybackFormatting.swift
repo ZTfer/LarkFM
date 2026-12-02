@@ -46,4 +46,14 @@ enum PlaybackFormatting {
         }
         return String(format: "%d:%02d", m, s)
     }
+
+    static func episodeDurationLabel(_ ms: Int) -> String {
+        let seconds = max(0, ms) / 1000
+        let units: Set<Duration.UnitsFormatStyle.Unit> = seconds < 60 ? [.seconds] : [.hours, .minutes]
+        return Duration.seconds(seconds).formatted(.units(
+            allowed: units,
+            width: .abbreviated,
+            maximumUnitCount: 2
+        ))
+    }
 }

@@ -9,7 +9,9 @@ struct EpisodeFeedRow<MenuContent: View>: View {
     let pubDate: Date?
     let durationMs: Int?
     let artworkURL: String?
-    let isPlaying: Bool
+    let playbackStatus: PlaybackStatus?
+    let isPodcastDetail: Bool
+    let isCompleted: Bool
     let playEnabled: Bool
     let progressLabel: String?
     let download: EpisodeDownloadIndicator?
@@ -23,7 +25,9 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         pubDate: Date? = nil,
         durationMs: Int? = nil,
         artworkURL: String? = nil,
-        isPlaying: Bool = false,
+        playbackStatus: PlaybackStatus? = nil,
+        isPodcastDetail: Bool = false,
+        isCompleted: Bool = false,
         playEnabled: Bool = true,
         progressLabel: String? = nil,
         download: EpisodeDownloadIndicator? = nil,
@@ -36,7 +40,9 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         self.pubDate = pubDate
         self.durationMs = durationMs
         self.artworkURL = artworkURL
-        self.isPlaying = isPlaying
+        self.playbackStatus = playbackStatus
+        self.isPodcastDetail = isPodcastDetail
+        self.isCompleted = isCompleted
         self.playEnabled = playEnabled
         self.progressLabel = progressLabel
         self.download = download
@@ -47,7 +53,9 @@ struct EpisodeFeedRow<MenuContent: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            PodcastArtworkView(urlString: artworkURL, size: 44, cornerRadius: 6)
+            if !isPodcastDetail || artworkURL != nil {
+                PodcastArtworkView(urlString: artworkURL, size: 44, cornerRadius: isPodcastDetail ? 4 : 6)
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -58,17 +66,14 @@ struct EpisodeFeedRow<MenuContent: View>: View {
                     }
 
                     if let onOpen {
-                        Button(action: onOpen) { titleLabel }
+                        Button(action: onOpen) {
+                            episodeText
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
                             .buttonStyle(.plain)
                     } else {
-                        titleLabel
-                    }
-
-                    if !displaySummary.isEmpty {
-                        Text(displaySummary)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
+                        episodeText
                     }
                 }
 
@@ -80,31 +85,52 @@ struct EpisodeFeedRow<MenuContent: View>: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
+                    if isCompleted, isPodcastDetail {
+                        Image(systemName: "checkmark.circle")
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(Text("Played"))
+                            .help("Played")
+                    }
                     if let download { download }
                     Menu {
                         menu()
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24, height: 24)
+                            .foregroundStyle(.primary)
+                            .frame(width: 22, height: 24, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
                     .fixedSize()
                     .accessibilityLabel(String(localized: "More"))
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, isPodcastDetail ? 0 : 4)
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.primary.opacity(0.08))
-                .frame(height: 0.5)
-                .padding(.leading, 52)
+            if !isPodcastDetail {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: 0.5)
+                    .padding(.leading, 52)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(displayTitle)
+    }
+
+    private var episodeText: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            titleLabel
+            if !displaySummary.isEmpty {
+                Text(displaySummary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
+        }
     }
 
     private var titleLabel: some View {
@@ -125,21 +151,46 @@ struct EpisodeFeedRow<MenuContent: View>: View {
     private var playPill: some View {
         Button(action: onPlay) {
             HStack(spacing: 4) {
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 10, weight: .semibold))
+                switch playbackStatus {
+                case .loading, .buffering:
+                    ProgressView()
+                        .controlSize(.mini)
+                        .frame(width: 12, height: 12)
+                case .playing:
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                case .failed:
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10, weight: .semibold))
+                default:
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                }
                 if let durationMs {
-                    Text(PlaybackFormatting.shortDurationLabel(durationMs))
+                    Text(isPodcastDetail ? PlaybackFormatting.episodeDurationLabel(durationMs)
+                        : PlaybackFormatting.shortDurationLabel(durationMs))
                         .font(.system(size: 12))
                 }
             }
             .foregroundStyle(.primary)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Color.primary.opacity(0.12), in: Capsule())
+            .frame(minHeight: 26)
+            .background(Color.primary.opacity(0.10), in: Capsule())
         }
         .buttonStyle(.plain)
         .disabled(!playEnabled)
-        .accessibilityLabel(isPlaying ? String(localized: "Pause") : String(localized: "Play"))
+        .accessibilityLabel(playbackLabel)
+        .help(playbackLabel)
+    }
+
+    private var playbackLabel: String {
+        switch playbackStatus {
+        case .playing, .loading, .buffering: String(localized: "Pause")
+        case .failed: String(localized: "Retry Playback")
+        case .paused: String(localized: "Resume")
+        default: String(localized: "Play")
+        }
     }
 }
 

@@ -43,6 +43,7 @@ public struct ParsedEpisode: Hashable, Sendable, Identifiable {
     public let durationMs: Int?
     public let summary: String?
     public let author: String?
+    public let artworkURL: String?
 
     public init(
         episodeKey: EpisodeKey,
@@ -53,7 +54,8 @@ public struct ParsedEpisode: Hashable, Sendable, Identifiable {
         pubDate: Date? = nil,
         durationMs: Int? = nil,
         summary: String? = nil,
-        author: String? = nil
+        author: String? = nil,
+        artworkURL: String? = nil
     ) {
         self.episodeKey = episodeKey
         self.title = title
@@ -64,5 +66,7 @@ public struct ParsedEpisode: Hashable, Sendable, Identifiable {
         self.durationMs = durationMs
         self.summary = summary
         self.author = author
+        self.artworkURL = artworkURL
     }
+
 }

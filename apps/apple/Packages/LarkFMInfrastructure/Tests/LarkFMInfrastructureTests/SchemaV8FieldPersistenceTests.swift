@@ -19,6 +19,7 @@ struct SchemaV8FieldPersistenceTests {
             "7.0.0": "463b1b1155be6da09a5f31ea06aac5571cdc2d79af32471ccdd49b39775d8351",
             "8.0.0": "9fcf702a16c6cc4d7bcfb91b14553fd56ef7a0ca8c6c5d519449fb791cd3a2da",
             "9.0.0": "6df329c4e7974054e2cd7011be479c380a41ade5e16676a5ce5c442ea4139571",
+            "10.0.0": "46f2b828c3762eb9139cfadc81ac8270ff1fb3daef99d463d1edeed75c539f97",
         ]
         #expect(expected.count == LarkFMMigrationPlan.schemas.count)
         for stage in LarkFMMigrationPlan.schemas {
@@ -40,6 +41,55 @@ struct SchemaV8FieldPersistenceTests {
             )
             #expect(fingerprint == expected[stage.versionIdentifier.description], "Schema \(stage.versionIdentifier) changed")
         }
+    }
+
+    @Test func v9EpisodesKeepTheirIdentityAndCanStoreArtworkAfterRefresh() async throws {
+        let configuration = try PersistenceStoreConfiguration.temporaryDisk()
+        let storeURL = try #require(configuration.storeURL)
+        defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
+        let feedURL = URL(string: "https://example.test/library.xml")!
+        let feedKey = FeedKey.fromNormalizedURL(feedURL)
+        let episodeKey = try #require(EpisodeKey.resolve(
+            guid: "original-episode", link: nil, enclosureURL: nil, title: nil, pubDate: nil
+        ))
+        do {
+            let schema = Schema(versionedSchema: LarkFMSchemaV9.self)
+            let config = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
+            let context = ModelContext(try ModelContainer(for: schema, configurations: [config]))
+            let feed = FeedRecord(feedKey: feedKey.rawValue, canonicalURL: feedURL.absoluteString, title: "Podcast")
+            let subscription = SubscriptionRecord(feedKey: feedKey.rawValue, statusRaw: "active")
+            context.insert(feed)
+            context.insert(subscription)
+            subscription.feed = feed
+            context.insert(LarkFMSchemaV8.EpisodeRecord(
+                feedKey: feedKey.rawValue, episodeKey: episodeKey.rawValue,
+                identitySourceRaw: episodeKey.source.rawValue, title: "Episode", guid: "original-episode"
+            ))
+            try context.save()
+        }
+
+        let repository = try PersistenceStore.open(configuration).makeSubscriptionRepository()
+        let before = try #require(await repository.episode(feedKey: feedKey, episodeKey: episodeKey))
+        #expect(before.title == "Episode")
+        #expect(before.artworkURL == nil)
+        let artwork = "https://example.test/episode.png"
+        let parsed = try RSSFeedParser.parse(data: Data("""
+        <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+          <channel><title>Podcast</title><itunes:image href="https://example.test/podcast.png"/>
+            <item><guid>original-episode</guid><title>Episode</title><itunes:image href="\(artwork)"/></item>
+            <item><guid>no-art</guid><title>No Art</title><itunes:image href="file:///tmp/invalid.png"/></item>
+          </channel>
+        </rss>
+        """.utf8))
+        #expect(parsed.artworkURL == "https://example.test/podcast.png")
+        #expect(parsed.episodes.map(\.artworkURL) == [artwork, nil])
+        _ = try await repository.applyRefresh(feedKey: feedKey, parsed: parsed, finalURL: feedURL, matching: nil)
+        let reopened = try PersistenceStore.open(configuration).makeSubscriptionRepository()
+        let after = try #require(await reopened.episode(feedKey: feedKey, episodeKey: episodeKey))
+        #expect(after.compositeKey == before.compositeKey)
+        #expect(after.artworkURL == artwork)
+        let recentEpisodes = try await reopened.recentEpisodes(for: [feedKey], limitPerFeed: 3)
+        #expect(recentEpisodes[feedKey]?.contains(after) == true)
     }
 
     @Test func v1StoreMigratesItsSubscriptionAndFeed() async throws {

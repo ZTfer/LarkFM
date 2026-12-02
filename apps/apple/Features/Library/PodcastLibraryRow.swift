@@ -7,15 +7,33 @@ enum PodcastLibraryMetrics {
     static var dividerInset: CGFloat { artworkSize + contentSpacing }
 }
 
-/// Library subscription row: 64pt artwork, title with an overflow menu, and a two-line summary.
+/// Shared identity block for the library list and podcast detail.
 struct PodcastLibraryRow<MenuContent: View>: View {
     let title: String
+    let metadata: String?
     let summary: String?
     let artworkURL: String?
-    let onOpen: () -> Void
+    var isUpdating = false
+    var onOpen: (() -> Void)?
     @ViewBuilder let menu: () -> MenuContent
 
     var body: some View {
+        Group {
+            if let onOpen {
+                Button(action: onOpen) { identity }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(displayTitle)
+                    .accessibilityHint(String(localized: "Opens this podcast"))
+            } else {
+                identity
+            }
+        }
+        .overlay(alignment: .topTrailing) { overflowMenu }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var identity: some View {
         HStack(alignment: .top, spacing: PodcastLibraryMetrics.contentSpacing) {
             PodcastArtworkView(
                 urlString: artworkURL,
@@ -24,45 +42,58 @@ struct PodcastLibraryRow<MenuContent: View>: View {
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .center, spacing: 8) {
-                    Text(displayTitle)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.primary)
+                Text(displayTitle)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .padding(.trailing, 24)
+                    .accessibilityAddTraits(onOpen == nil ? .isHeader : [])
+
+                if let metadata, !metadata.isEmpty {
+                    Text(metadata)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    Spacer(minLength: 8)
-                    overflowMenu
                 }
 
                 if !displaySummary.isEmpty {
                     Text(displaySummary)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
+                        .lineSpacing(2)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
+        .frame(minHeight: metadata?.isEmpty == false && !displaySummary.isEmpty ? 75 : 64, alignment: .topLeading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture(perform: onOpen)
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(.default, onOpen)
-        .accessibilityHint(String(localized: "Opens this podcast"))
     }
 
     private var overflowMenu: some View {
-        Menu {
-            menu()
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15))
-                .foregroundStyle(.primary)
-                .frame(width: 16, height: 16)
-                .contentShape(Rectangle())
+        Group {
+            if isUpdating {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 18, height: 18)
+                    .accessibilityLabel(Text("Updating Podcast…"))
+            } else {
+                Menu {
+                    menu()
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 18, height: 18, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .modifier(PodcastLibraryMenuModifier())
+                .accessibilityLabel(Text("Podcast Actions"))
+                .help("Podcast Actions")
+            }
         }
-        .modifier(PodcastLibraryMenuModifier())
-        .accessibilityLabel(String(localized: "More"))
     }
 
     private var displayTitle: String {

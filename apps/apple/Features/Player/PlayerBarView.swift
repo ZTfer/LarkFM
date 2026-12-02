@@ -6,6 +6,7 @@ struct PlayerBarView: View {
     @Bindable var playback: PlaybackController
     var artworkURL: String?
     var publishedAt: Date?
+    var compact = false
 
     @State private var showingVolume = false
     @State private var isSeeking = false
@@ -40,37 +41,37 @@ struct PlayerBarView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
-                    HStack(spacing: 6) {
-                        Text(PlaybackFormatting.clockLabel(displayPositionMs))
+                    if compact {
                         thinProgress
-                        Text(durationMs.map(PlaybackFormatting.clockLabel) ?? "–:–")
+                            .frame(maxWidth: 250, alignment: .leading)
+                    } else {
+                        HStack(spacing: 6) {
+                            Text(PlaybackFormatting.clockLabel(displayPositionMs))
+                            thinProgress
+                            Text(durationMs.map(PlaybackFormatting.clockLabel) ?? "–:–")
+                        }
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: 250, alignment: .leading)
                     }
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 250, alignment: .leading)
                 }
 
                 controlButtons
-                    .padding(.leading, 8)
-                Button {
-                    showingVolume.toggle()
-                } label: {
-                    Image(systemName: playback.volume == 0 ? "speaker.slash" : "speaker.wave.2")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Playback Volume"))
-                .accessibilityValue(Text(playback.volume, format: .percent.precision(.fractionLength(0))))
-                .popover(isPresented: $showingVolume) {
-                    Slider(value: Binding(get: { playback.volume }, set: playback.setVolume), in: 0...1) {
-                        Text("Playback Volume")
+                    .padding(.leading, compact ? 15 : 8)
+                if !compact {
+                    Button {
+                        showingVolume.toggle()
+                    } label: {
+                        Image(systemName: playback.volume == 0 ? "speaker.slash" : "speaker.wave.2")
                     }
-                    .frame(minWidth: 170)
-                    .padding()
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Playback Volume"))
+                    .accessibilityValue(Text(playback.volume, format: .percent.precision(.fractionLength(0))))
                 }
             }
             .padding(.leading, 15)
             .padding(.trailing, 16)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: compact ? 431 : .infinity)
             .frame(height: 60)
             .background {
                 Capsule()
@@ -79,6 +80,16 @@ struct PlayerBarView: View {
                     .fill(colorScheme == .dark ? Color.black.opacity(0.72) : Color.white.opacity(0.9))
             }
             .shadow(color: .black.opacity(0.1), radius: 9, y: 6)
+            .contextMenu {
+                Button("Playback Volume") { showingVolume = true }
+            }
+            .popover(isPresented: $showingVolume) {
+                Slider(value: Binding(get: { playback.volume }, set: playback.setVolume), in: 0...1) {
+                    Text("Playback Volume")
+                }
+                .frame(minWidth: 170)
+                .padding()
+            }
             .accessibilityElement(children: .contain)
         }
     }
@@ -143,7 +154,7 @@ struct PlayerBarView: View {
 
             Button { playback.togglePlayPause() } label: {
                 Image(systemName: playPauseSymbol)
-                    .font(.system(size: 22))
+                    .font(.system(size: compact ? 24 : 22))
             }
             .buttonStyle(.plain)
             .disabled(!canToggle)

@@ -109,7 +109,12 @@ private final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked S
             item = ItemDraft()
         }
         if local == "image", ns == RSSFeedParser.itunesURI || qualifiedName?.hasPrefix("itunes:") == true {
-            if isInChannel, item == nil {
+            if isInItem, path.dropLast().last == "item" {
+                if let href = optionalString(attributeDict["href"]), let url = URL(string: href),
+                   url.host != nil, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                    item?.artworkURL = href
+                }
+            } else if isInChannel, item == nil {
                 channelArtwork = attributeDict["href"]
             }
         }
@@ -248,7 +253,8 @@ private final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked S
                 pubDate: draft.pubDate,
                 durationMs: draft.durationMs,
                 summary: draft.summary ?? draft.encodedContent,
-                author: draft.author
+                author: draft.author,
+                artworkURL: draft.artworkURL
             )
         )
     }
@@ -270,6 +276,7 @@ private struct ItemDraft {
     var summary: String?
     var encodedContent: String?
     var author: String?
+    var artworkURL: String?
 }
 
 enum RSSDateParser {

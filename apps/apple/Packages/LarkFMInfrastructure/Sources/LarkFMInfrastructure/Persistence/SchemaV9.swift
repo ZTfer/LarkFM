@@ -1,6 +1,6 @@
 import SwiftData
 
-/// Current schema. Freeze these model definitions when adding another migration.
+/// Frozen schema for stores written before episode artwork was added.
 public enum LarkFMSchemaV9: VersionedSchema {
     public static let versionIdentifier = Schema.Version(9, 0, 0)
 
@@ -8,7 +8,7 @@ public enum LarkFMSchemaV9: VersionedSchema {
         [
             FeedRecord.self,
             SubscriptionRecord.self,
-            EpisodeRecord.self,
+            LarkFMSchemaV8.EpisodeRecord.self,
             FeedAliasRecord.self,
             EpisodeStateRecord.self,
             QueueEntryRecord.self,

@@ -121,6 +121,7 @@ public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {
     public let guid: String?
     public let link: String?
     public let contentUpdatedAt: Date?
+    public let artworkURL: String?
 
     public var cloudGUID: String? {
         [guid, link, enclosureURL].compactMap { value in
@@ -138,7 +139,8 @@ public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {
         summary: String? = nil,
         guid: String? = nil,
         link: String? = nil,
-        contentUpdatedAt: Date? = nil
+        contentUpdatedAt: Date? = nil,
+        artworkURL: String? = nil
     ) {
         self.feedKey = feedKey
         self.episodeKey = episodeKey
@@ -150,5 +152,6 @@ public struct EpisodeSnapshot: Hashable, Sendable, Identifiable {
         self.guid = guid
         self.link = link
         self.contentUpdatedAt = contentUpdatedAt
+        self.artworkURL = artworkURL
     }
 }

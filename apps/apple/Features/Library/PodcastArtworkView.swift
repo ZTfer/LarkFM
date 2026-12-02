@@ -36,7 +36,7 @@ struct PodcastArtworkView: View {
 
     private func load() async {
         guard let urlString, let url = URL(string: urlString),
-              url.scheme == "http" || url.scheme == "https" else {
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             image = nil
             loadedKey = nil
             return

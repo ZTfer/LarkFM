@@ -81,6 +81,16 @@
         }
       }
     },
+    "Cancel Download" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消下载"
+          }
+        }
+      }
+    },
     "Could Not Update Podcast" : {
       "localizations" : {
         "zh-Hans" : {
@@ -97,6 +107,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法恢复播放位置。"
+          }
+        }
+      }
+    },
+    "Daily" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每日更新"
           }
         }
       }
@@ -131,6 +151,16 @@
         }
       }
     },
+    "Dismiss" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭"
+          }
+        }
+      }
+    },
     "Download Selected" : {
       "localizations" : {
         "zh-Hans" : {
@@ -151,6 +181,16 @@
         }
       }
     },
+    "Every Two Weeks" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每两周更新"
+          }
+        }
+      }
+    },
     "Latest Episodes" : {
       "localizations" : {
         "zh-Hans" : {
@@ -161,12 +201,72 @@
         }
       }
     },
+    "Library Actions" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "资料库操作"
+          }
+        }
+      }
+    },
+    "Loading Episodes…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载单集…"
+          }
+        }
+      }
+    },
+    "Loading More Episodes…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载更多单集…"
+          }
+        }
+      }
+    },
+    "Loading Podcasts…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载播客…"
+          }
+        }
+      }
+    },
+    "Monthly" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每月更新"
+          }
+        }
+      }
+    },
     "New episodes will no longer refresh or download automatically. Your downloads, queue, favorites and listening progress are kept." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "此播客将停止自动更新和下载。已下载内容、待播队列、收藏和收听进度都会保留。"
+          }
+        }
+      }
+    },
+    "No Episodes" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无单集"
           }
         }
       }
@@ -201,6 +301,16 @@
         }
       }
     },
+    "Pause Download" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停下载"
+          }
+        }
+      }
+    },
     "Play Offline" : {
       "localizations" : {
         "zh-Hans" : {
@@ -227,6 +337,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连续播放队列"
+          }
+        }
+      }
+    },
+    "Podcast Actions" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播客操作"
+          }
+        }
+      }
+    },
+    "Refreshing Podcasts…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在刷新播客…"
+          }
+        }
+      }
+    },
+    "Resume Download" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续下载"
+          }
+        }
+      }
+    },
+    "Retry Download" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试下载"
           }
         }
       }
@@ -902,12 +1052,32 @@
         }
       }
     },
+    "Updating Podcast…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在更新播客…"
+          }
+        }
+      }
+    },
     "Use the arrow keys to choose a link and Return to open it." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "用方向键选择链接，按回车打开。"
+          }
+        }
+      }
+    },
+    "Weekly" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一周一更"
           }
         }
       }

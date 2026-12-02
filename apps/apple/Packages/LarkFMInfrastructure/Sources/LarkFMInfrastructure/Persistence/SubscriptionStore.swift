@@ -449,10 +449,11 @@ public actor SubscriptionStore: SubscriptionRepository {
     public func recentEpisodes(for feedKeys: [FeedKey], limitPerFeed: Int) async throws -> [FeedKey: [EpisodeSnapshot]] {
         guard !feedKeys.isEmpty, limitPerFeed > 0 else { return [:] }
         let ids = feedKeys.map(\.rawValue)
-        let descriptor = FetchDescriptor<EpisodeRecord>(
+        var descriptor = FetchDescriptor<EpisodeRecord>(
             predicate: #Predicate { ids.contains($0.feedKey) },
             sortBy: [SortDescriptor(\.pubDate, order: .reverse), SortDescriptor(\.compositeKey)]
         )
+        descriptor.includePendingChanges = false
         var results: [FeedKey: [EpisodeSnapshot]] = [:]
         var remaining = Set(feedKeys)
         for record in try modelContext.fetch(descriptor, batchSize: 128) {
@@ -705,7 +706,8 @@ public actor SubscriptionStore: SubscriptionRepository {
                     pubDate: episode.pubDate,
                     durationMs: episode.durationMs,
                     summary: episode.summary,
-                    author: episode.author
+                    author: episode.author,
+                    artworkURL: episode.artworkURL
                 )
                 modelContext.insert(record)
                 inserted.append(makeEpisodeSnapshot(from: record))
@@ -873,6 +875,7 @@ public actor SubscriptionStore: SubscriptionRepository {
         record.durationMs = episode.durationMs
         record.summary = episode.summary
         record.author = episode.author
+        record.artworkURL = episode.artworkURL
         if changed {
             record.contentUpdatedAt = Date()
         }
@@ -976,7 +979,8 @@ public actor SubscriptionStore: SubscriptionRepository {
             summary: record.summary,
             guid: record.guid,
             link: record.link,
-            contentUpdatedAt: record.contentUpdatedAt
+            contentUpdatedAt: record.contentUpdatedAt,
+            artworkURL: record.artworkURL
         )
     }
 }

@@ -97,6 +97,7 @@ public enum LarkFMMigrationPlan: SchemaMigrationPlan {
             LarkFMSchemaV7.self,
             LarkFMSchemaV8.self,
             LarkFMSchemaV9.self,
+            LarkFMSchemaV10.self,
         ]
     }
 

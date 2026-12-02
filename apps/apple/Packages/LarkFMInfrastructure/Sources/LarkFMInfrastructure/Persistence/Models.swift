@@ -81,6 +81,7 @@ public final class EpisodeRecord {
     public var author: String?
     /// Content LWW timestamp (Flutter `Episode.updatedAt` / cloud `updated_at`).
     public var contentUpdatedAt: Date?
+    public var artworkURL: String?
 
     public init(
         feedKey: String,
@@ -94,7 +95,8 @@ public final class EpisodeRecord {
         durationMs: Int? = nil,
         summary: String? = nil,
         author: String? = nil,
-        contentUpdatedAt: Date? = nil
+        contentUpdatedAt: Date? = nil,
+        artworkURL: String? = nil
     ) {
         self.compositeKey = "\(feedKey)|\(episodeKey)"
         self.feedKey = feedKey
@@ -109,6 +111,7 @@ public final class EpisodeRecord {
         self.summary = summary
         self.author = author
         self.contentUpdatedAt = contentUpdatedAt
+        self.artworkURL = artworkURL
     }
 }
 

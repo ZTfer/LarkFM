@@ -36,6 +36,9 @@ final class LibraryModel {
     var activeSubscriptions: [SubscriptionSnapshot] = []
     var cancelledSubscriptions: [SubscriptionSnapshot] = []
     private(set) var recentEpisodes: [FeedKey: [EpisodeSnapshot]] = [:]
+    private(set) var isLoadingSubscriptions = true
+    private(set) var subscriptionsError: String?
+    private(set) var updatingPodcastKeys: Set<FeedKey> = []
     var queue: [QueueEntrySnapshot] = []
     private(set) var activity: [ListeningLibraryItem] = []
     private(set) var hasMoreActivity = false
@@ -84,6 +87,7 @@ final class LibraryModel {
     var podcastActionError: String?
     private var episodeGeneration = 0
     private var episodeOffset = 0
+    private var failedEpisodeReset = true
     private var reloadGeneration = 0
 
     private let services: ApplicationServices
@@ -112,36 +116,45 @@ final class LibraryModel {
         guard let repository = services.subscriptionRepository else { return }
         reloadGeneration &+= 1
         let generation = reloadGeneration
+        isLoadingSubscriptions = true
+        subscriptionsError = nil
+        defer {
+            if generation == reloadGeneration { isLoadingSubscriptions = false }
+        }
         do {
             let all = try await repository.listSubscriptions(includingCancelled: true)
             let active = all.filter { $0.status == .active }
-            let recent = try await repository.recentEpisodes(for: active.map(\.feedKey), limitPerFeed: 3)
+            let recent = try? await repository.recentEpisodes(for: active.map(\.feedKey), limitPerFeed: 3)
+            guard generation == reloadGeneration, !Task.isCancelled else { return }
+            activeSubscriptions = active
+            recentEpisodes = recent ?? [:]
+            cancelledSubscriptions = all.filter { $0.status == .cancelled }
+            isLoadingSubscriptions = false
+            if let key = selectedFeedKey, !all.contains(where: { $0.feedKey == key }) {
+                selection = .library
+            }
+        } catch {
+            if generation == reloadGeneration, !Task.isCancelled {
+                subscriptionsError = UserFacingText.error(error)
+            }
+        }
+        do {
             let queue = try await services.queueRepository?.listQueue() ?? []
             let favorites = try await services.favoriteRepository?.listFavorites() ?? []
             let rowIDs = Set(queue.map(\.id) + favorites.map(\.id))
             let snapshots = try await services.episodes(withIDs: rowIDs)
             let completed = try await services.completedEpisodeIDs(in: Array(rowIDs))
             guard generation == reloadGeneration, !Task.isCancelled else { return }
-            activeSubscriptions = active
-            recentEpisodes = recent
-            cancelledSubscriptions = all.filter { $0.status == .cancelled }
             self.queue = queue
             self.favorites = favorites
             remember(snapshots)
             completedIDs.subtract(rowIDs)
             completedIDs.formUnion(completed)
-            if let key = selectedFeedKey {
-                if all.contains(where: { $0.feedKey == key }) {
-                    await loadEpisodes(for: key, reset: true)
-                } else {
-                    selection = .library
-                }
-            }
         } catch {
-            if generation == reloadGeneration, !Task.isCancelled {
-                errorMessage = UserFacingText.error(error)
-            }
+            // Keep the previous queue and favorites if their snapshots cannot be reloaded.
         }
+        guard generation == reloadGeneration, !Task.isCancelled else { return }
+        if let key = selectedFeedKey { await loadEpisodes(for: key, reset: true) }
     }
 
     func selectSubscription(feedKey: FeedKey) async {
@@ -156,7 +169,7 @@ final class LibraryModel {
 
     func retryEpisodes() async {
         guard let key = selectedFeedKey else { return }
-        await loadEpisodes(for: key, reset: true)
+        await loadEpisodes(for: key, reset: failedEpisodeReset)
     }
 
     func setShowsAllHistory(_ value: Bool) async {
@@ -252,6 +265,8 @@ final class LibraryModel {
     }
 
     func resubscribe(feedKey key: FeedKey) async {
+        guard updatingPodcastKeys.insert(key).inserted else { return }
+        defer { updatingPodcastKeys.remove(key) }
         do {
             try await services.resubscribe(feedKey: key)
             await reload()
@@ -262,6 +277,12 @@ final class LibraryModel {
 
     func performPodcastAction(_ action: PodcastLibraryAction) async {
         podcastConfirmation = nil
+        let feedKey: FeedKey
+        switch action {
+        case .unsubscribe(let key), .delete(let key): feedKey = key
+        }
+        guard updatingPodcastKeys.insert(feedKey).inserted else { return }
+        defer { updatingPodcastKeys.remove(feedKey) }
         do {
             switch action {
             case .unsubscribe(let key):
@@ -278,6 +299,35 @@ final class LibraryModel {
         } catch {
             podcastActionError = UserFacingText.error(error)
         }
+    }
+
+    func updateAutoDownload(for subscription: SubscriptionSnapshot, enabled: Bool, limit: AutoDownloadLimit) async {
+        let key = subscription.feedKey
+        guard updatingPodcastKeys.insert(key).inserted else { return }
+        defer { updatingPodcastKeys.remove(key) }
+        do {
+            guard let repository = services.subscriptionRepository else { throw PersistenceError.notFound }
+            let updated = try await repository.updateAutoDownload(feedKey: key, enabled: enabled, limit: limit)
+            if let index = activeSubscriptions.firstIndex(where: { $0.feedKey == key }) {
+                activeSubscriptions[index] = updated
+            }
+            services.libraryRevision &+= 1
+        } catch {
+            podcastActionError = UserFacingText.error(error)
+        }
+    }
+
+    func publishingCadence(for feedKey: FeedKey) -> String? {
+        let dates = (recentEpisodes[feedKey] ?? []).compactMap(\.pubDate).sorted()
+        let gaps = zip(dates.dropFirst(), dates).map { newer, older in
+            newer.timeIntervalSince(older) / 86_400
+        }
+        guard gaps.count >= 2 else { return nil }
+        if gaps.allSatisfy({ (0.75...1.5).contains($0) }) { return String(localized: "Daily") }
+        if gaps.allSatisfy({ (5...9).contains($0) }) { return String(localized: "Weekly") }
+        if gaps.allSatisfy({ (11...17).contains($0) }) { return String(localized: "Every Two Weeks") }
+        if gaps.allSatisfy({ (25...35).contains($0) }) { return String(localized: "Monthly") }
+        return nil
     }
 
     private func loadEpisodes(for feedKey: FeedKey, reset: Bool) async {
@@ -309,6 +359,7 @@ final class LibraryModel {
             hasMoreEpisodes = page.count == limit
         } catch {
             if episodeGeneration == generation, selectedFeedKey == feedKey, !Task.isCancelled {
+                failedEpisodeReset = reset
                 errorMessage = UserFacingText.error(error)
             }
         }
