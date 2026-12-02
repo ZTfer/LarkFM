@@ -1,6 +1,6 @@
 # LarkFM 原生多客户端 Monorepo 重构设计
 
-> 历史提案：未来架构、共享契约与开发顺序已由 [全原生客户端技术方案](2026-10-29-native-platform-architecture.md) 取代。新方向是 Apple 从零开发，Windows 使用 C# + WinUI 3，Android 使用 Kotlin + Compose；Flutter 仅作功能逻辑参考。下文保留历史讨论，不作为新客户端执行依据。
+> 本文保留 2026-10-22 的历史提案。当时计划过渡期沿用 Flutter 作为 Windows/Linux 客户端。各平台当前选型、共享契约与开发顺序见 [客户端技术方案](2026-10-29-native-platform-architecture.md)。
 
 - 状态：已取代（历史提案）
 - 日期：2026-10-22

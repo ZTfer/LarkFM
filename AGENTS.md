@@ -1,6 +1,8 @@
 # AGENTS.md
 
-LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，当前聚焦 macOS：双 target、`LarkFMCore` 与 `LarkFMInfrastructure`，订阅、刷新、播放、队列、下载、搜索和 OPML 已在包内；macOS 启动默认关闭账号与同步。iOS 有独立 target，目前只显示占位页，M5 暂缓。后续 Windows 使用 C# + WinUI 3、Android 使用 Kotlin + Jetpack Compose。Linux 试验线位于 `apps/linux-mygo`（MyGo + Go，当前 L6：登录、pull/push、墓碑；见该目录 README）。现有 Flutter 位于 `apps/desktop`，仅作功能与业务逻辑参考。Android 仍为目录骨架，Windows 工程尚未创建。共享契约位于 `packages/contracts`（feed、behavior、sync 的 native-v1 已有文本与用例；同步 Data API 由 sync/native-v1 与 SQL 迁移定义，其他 API 与平台差异矩阵待定）。`supabase/migrations/` 提供 native-v1 同步数据库和 RLS。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
+LarkFM 是按平台独立实现的播客客户端 monorepo，优先使用原生技术。Apple 使用 Swift + SwiftUI，当前聚焦 macOS。订阅、刷新、播放、队列、下载、搜索和 OPML 已在 `LarkFMCore` 与 `LarkFMInfrastructure` 中实现，macOS 启动默认关闭账号与同步。iOS 有独立 target，M5 暂缓。Android 计划使用 Kotlin + Jetpack Compose，目前为目录骨架。Linux 暂定 MyGo + Go，沿 `apps/linux-mygo` 推进，当前为 L6（登录、pull/push、墓碑）。Windows 沿用 C# + .NET + WinUI 3 方案，待 Apple 客户端稳定后单独启动。旧 Flutter 客户端 `apps/desktop` 暂停开发，保留作功能与业务逻辑参考。
+
+共享契约位于 `packages/contracts`（feed、behavior、sync 的 native-v1 已有文本与用例。同步 Data API 由 sync/native-v1 与 SQL 迁移定义，其他 API 与平台差异矩阵待定）。`supabase/migrations/` 提供 native-v1 同步数据库和 RLS。本文件是 agent 的根级入口，提供项目约定与领域文档的路由索引。
 
 当前架构入口：[全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。不要求迁移 Isar 数据、兼容旧接口或让 Flutter 执行新契约。下文 Flutter/Dart 的 Riverpod、Isar、AppRouter、HOCON 与 UI 规则仅适用于旧 Flutter 代码；Apple 原生遵循 [`.agents/rules/ai-rules-for-apple-swift.md`](.agents/rules/ai-rules-for-apple-swift.md)。交付检查按变更路径分流：改 `apps/desktop` 跑 Flutter 门，改 `apps/apple` 跑原生命令（当前聚焦 macOS，只 build 对应平台 scheme），改 `apps/linux-mygo` 跑 Linux MyGo 门（见下文）。
 
@@ -10,10 +12,10 @@ LarkFM 是全原生播客客户端 monorepo。Apple 从零开发，当前聚焦 
 
 ```text
 apps/
-├── desktop/       # 旧 Flutter 参考实现：lib/、test/、assets/、platform targets
+├── desktop/       # 暂停开发的旧 Flutter 客户端，供功能和业务逻辑参考
 ├── apple/         # 原生 iOS/macOS：双 target；业务在两包，当前产品面是 macOS
 ├── android/       # 原生 Android 客户端（目录骨架，无 Gradle）
-└── linux-mygo/    # Linux 桌面试验线：MyGo + Go，当前 L6
+└── linux-mygo/    # Linux 暂定实现，MyGo + Go，当前 L6
 packages/
 ├── contracts/  # native-v1 feed / behavior / sync；api 与 parity 仍空
 ├── design/     # 品牌设计语义与资产（生成器后续按实际需要实施）
@@ -97,7 +99,7 @@ scripts/        # 含 Apple 合成库基线脚本
 
 | 文档 | 适用场景 |
 |------|----------|
-| [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md) | 当前架构：Apple 从零开发、SwiftUI/SwiftData、Windows C#/WinUI 3、Android Kotlin/Compose、native-v1 共享契约与交付阶段 |
+| [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md) | 当前平台选型、native-v1 共享契约与交付阶段 |
 | [docs/superpowers/specs/2026-10-29_mvp_scope.md](docs/superpowers/specs/2026-10-29_mvp_scope.md) | macOS MVP 范围与 F01–F14 产品规则：订阅、播放、队列、资料库、下载、默认参数、恢复与后置功能 |
 | [docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md) | MVP 分阶段计划：M1–M4、最早体验切片 E1、近期任务、风险、估算与实际检查入口 |
 | [docs/superpowers/plans/2026-11-16_m5_ios_ipados_adaptation.md](docs/superpowers/plans/2026-11-16_m5_ios_ipados_adaptation.md) | M5 iOS/iPadOS 本地适配短计划（暂缓；macOS 独立桌面壳，iOS/iPad 暂共用；导航/音频/后台下载/真机清单） |

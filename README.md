@@ -2,25 +2,24 @@
 
 # LarkFM
 
-A native podcast client monorepo. Development starts fresh on Apple with Swift and SwiftUI; Windows will use C# + WinUI 3 and Android will use Kotlin + Jetpack Compose. The existing Flutter code in [`apps/desktop`](apps/desktop) is a reference for features and business logic. New clients do not require its data, API, or implementation compatibility. macOS is the current product surface: subscriptions, refresh, playback, queue, downloads, search, and OPML live in [`apps/apple`](apps/apple). The Linux trial in [`apps/linux-mygo`](apps/linux-mygo) is at L6 (sign-in, pull/push, tombstones). [`apps/android`](apps/android) is still directories only, and the Windows project has not been created. See the [native platform architecture](docs/superpowers/specs/2026-10-29-native-platform-architecture.md).
+LarkFM is a podcast client monorepo with independent implementations for each platform. The current focus is the Swift and SwiftUI macOS client in [`apps/apple`](apps/apple). Linux is provisionally using MyGo and Go, with the implementation in [`apps/linux-mygo`](apps/linux-mygo) at L6 (sign-in, pull/push, tombstones). Windows follows the C#/.NET and WinUI 3 plan and starts once the Apple client is stable. Android is planned in Kotlin and Jetpack Compose. Development on the existing Flutter client in [`apps/desktop`](apps/desktop) is paused. Its code remains available as a reference for features and business logic. See the [native platform architecture](docs/superpowers/specs/2026-10-29-native-platform-architecture.md).
 
 ## Features
 
-The macOS client implements subscriptions, playback, queue, downloads, library search, and local persistence. Account sync stays off at macOS launch. The Linux trial implements the native-v1 sync flow. The list below is the product scope; the Flutter reference still contains these behaviors plus the HOCON theme. Android and Windows have not started.
+The macOS client implements subscriptions, playback, queue, downloads, library search, and local persistence. Account sync stays off at macOS launch. The Linux implementation includes the native-v1 sync flow. The list below describes the product scope. The paused Flutter client also has a HOCON theme. The Android directory is a scaffold, and the Windows project has yet to be created.
 
 - **Subscriptions**: subscribe by RSS URL with episode preview and selection; subscribed feeds refresh on a configurable schedule.
 - **Playback**: background playback and lock-screen controls, 0.5×–2.0× speed, configurable skip durations, continuous play, sleep timer, and a play queue.
 - **Offline downloads**: download individual episodes, batches, or an entire podcast; pause, resume, and cancel downloads, with support for resuming partial downloads; configure automatic download policies and clean up cached files by type, podcast, or retention count.
 - **Library**: local search, favorites, playback history, search history, and downloaded episodes.
 - **Cloud sync**: after signing in with Supabase, subscriptions, playback history, favorites, and the play queue sync incrementally across devices.
-- **Theming**: a custom HOCON-driven design system that follows the system light/dark mode and does not use Material `ThemeData`.
 
 ## Tech stack
 
-| Client | Planned native stack |
+| Client | Technology |
 |--------|----------------------|
 | Apple (current, macOS first) | Swift 6, SwiftUI, Observation, SwiftData, AVFoundation, URLSession |
-| Linux (trial) | Go, MyGo, SQLite |
+| Linux (provisional) | Go, MyGo, SQLite. Flutter remains an alternative. |
 | Windows (later) | C#, .NET, WinUI 3, Windows App SDK, SQLite |
 | Android (later) | Kotlin, Jetpack Compose, Coroutines/Flow, Room, Media3 |
 
@@ -28,7 +27,10 @@ Clients share versioned contracts and fixtures, with independent implementations
 
 ## Getting started
 
-These commands run the Flutter reference. For the macOS client, start with the [Apple README](apps/apple/README.md). For the Linux trial, start with the [linux-mygo README](apps/linux-mygo/README.md).
+- **macOS**. Open `apps/apple/LarkFM.xcodeproj` in Xcode and run the `LarkFM-macOS` scheme. The iOS target is separate, and M5 iOS adaptation is deferred. See the [Apple README](apps/apple/README.md).
+- **Linux**. Use the MyGo development commands in the [Linux README](apps/linux-mygo/README.md).
+
+### Running the paused Flutter client for reference
 
 Requirements: Flutter with Dart SDK `^3.9.2` (desktop client).
 
@@ -53,16 +55,14 @@ For iOS and Android, the target device comes from `iOS_Device_ID` and `Android_D
 
 `./run.sh` requires a `.env` file and exits when it is missing. Running `flutter run` directly from `apps/desktop` does not read `.env`. To run without Supabase credentials, copy `.env.example` as-is (the placeholder values make the app skip cloud initialization) or use `flutter run` from `apps/desktop`; local subscriptions, playback, and downloads remain available. See [docs/guides/supabase_setup.md](docs/guides/supabase_setup.md) for details.
 
-Open `apps/apple/LarkFM.xcodeproj` and run the `LarkFM-macOS` scheme for the current client. macOS starts with accounts disabled. The iOS target displays a placeholder while iOS adaptation (M5) is deferred. `apps/android` has directories but no Gradle project.
-
 ## Project structure
 
 ```text
 apps/
-├── desktop/          # Legacy Flutter reference implementation
+├── desktop/          # Paused Flutter client, kept for reference
 ├── apple/            # Native iOS/macOS; macOS is the current client
 ├── android/          # Native Android client (directory scaffold, no Gradle project)
-└── linux-mygo/       # Linux trial: MyGo + Go, currently L6
+└── linux-mygo/       # Provisional Linux implementation, MyGo + Go, currently L6
 packages/
 ├── contracts/        # native-v1 feed, behavior, and sync text; api/ and parity/ are empty
 ├── design/           # Brand semantics and assets; generators added when needed
@@ -94,7 +94,7 @@ After changing an Isar collection definition, regenerate the model code from the
 ## Documentation
 
 - [AGENTS.md](AGENTS.md): coding conventions, architecture rules, and the full documentation index; the root entry point for developers and AI agents
-- [apps/desktop/README.md](apps/desktop/README.md): desktop client commands and local development notes
+- [apps/desktop/README.md](apps/desktop/README.md): commands for running the paused Flutter client
 - [apps/apple/README.md](apps/apple/README.md) / [apps/linux-mygo/README.md](apps/linux-mygo/README.md) / [apps/android/README.md](apps/android/README.md): native clients and their current stage
 - [docs/README.md](docs/README.md): documentation index organized by task
 - [docs/reference/database.md](docs/reference/database.md): Isar collection definitions, relationships, and code generation
@@ -103,7 +103,7 @@ After changing an Isar collection definition, regenerate the model code from the
 - [docs/guides/audio_download_usage.md](docs/guides/audio_download_usage.md): download and cache cleanup APIs
 - [docs/theme/overview.md](docs/theme/overview.md): HOCON theme loading and usage
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md): platform permissions, sandboxing, and file access
-- [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md): current native architecture, Apple implementation stages, and Windows/Android direction
+- [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md): platform technology choices, shared contracts, and delivery stages
 - MVP planning (Chinese): [scope and product rules](docs/superpowers/specs/2026-10-29_mvp_scope.md), [delivery plan](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md), and [acceptance checklist](docs/superpowers/specs/2026-10-29_mvp_acceptance.md). Scope rules still apply. Checked acceptance cases are recorded in the checklist, not implied by the presence of code.
 - [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md): project rename record and the storage identifiers intentionally left unchanged
 
@@ -127,7 +127,7 @@ flutter analyze   # final line: No issues found!
 flutter test      # final line: All tests passed!
 ```
 
-Linux trial (`apps/linux-mygo/`):
+Linux MyGo (`apps/linux-mygo/`):
 
 ```bash
 cd apps/linux-mygo

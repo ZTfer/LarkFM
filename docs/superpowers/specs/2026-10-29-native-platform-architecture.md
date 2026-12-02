@@ -1,9 +1,8 @@
 # LarkFM 全原生客户端技术方案
 
 - 日期：2026-10-29
-- 状态：技术提案仍是各端边界的依据；2026-12-01 起代码已越过骨架，见下方「实现现状」
-- 开发方向：Apple 从零开发；Windows、Android 后续分别使用各自的原生语言与框架
-- 旧 Flutter 的角色：功能和业务逻辑参考，不承担新客户端运行、兼容、迁移或验收职责
+- 平台方向更新于 2026-12-03。各平台独立实现，优先采用原生技术。Apple 使用 Swift + SwiftUI，Android 计划使用 Kotlin + Jetpack Compose，Windows 沿用 C# + .NET + WinUI 3 方案，Linux 暂定 MyGo + Go。
+- 旧 Flutter 客户端 `apps/desktop` 暂停开发，保留作功能和业务逻辑参考。
 - 范围：平台选型、Apple 架构、共享契约、数据边界、系统服务与交付阶段
 
 ## 实现现状（2026-12-01）
@@ -20,14 +19,14 @@
 
 这是一次从零实现的产品重建。先在 Apple 平台完成产品闭环，再逐个平台开发。monorepo 用于集中管理产品规则、协议、测试数据和各端代码，各客户端拥有独立工具链与发布流程。
 
-| 平台 | 建议技术栈 | 开发顺序 |
+| 平台 | 技术方向 | 开发顺序 |
 |------|------------|----------|
 | Apple | Swift 6、SwiftUI、Observation、SwiftData、AVFoundation、URLSession | 首先开发，macOS 验证业务闭环，随后完成 iOS/iPadOS |
-| Windows | C#、.NET、WinUI 3、Windows App SDK、SQLite | Apple 稳定后单独启动 |
+| Windows | C#、.NET、WinUI 3、Windows App SDK、SQLite | Apple 稳定后在 M7 单独启动，尚未创建工程 |
 | Android | Kotlin、Jetpack Compose、Coroutines/Flow、Room、Media3 | Apple 稳定后单独启动；与 Windows 的先后顺序届时决定 |
-| Linux | MyGo + Go（试验线，`apps/linux-mygo`） | 当前 L6（登录、pull/push、墓碑）。实机 Supabase 与安装包后置，不阻塞 macOS MVP |
+| Linux | 暂定 MyGo + Go（`apps/linux-mygo`），Flutter 保留为备选 | 当前 L6（登录、pull/push、墓碑）。实机 Supabase 与安装包后置，不阻塞 macOS MVP |
 
-Apple 内部共享 Swift 业务与基础设施代码；Apple、Windows、Android 之间共享协议与数据文件。三个平台分别实现领域逻辑、本地数据库、播放器、下载器和 UI。无需 KMP、Rust 内核、FFI、Flutter 容器或跨端 UI 框架。
+Apple 内部共享 Swift 业务与基础设施代码。各平台共享版本化协议和测试夹具，分别实现领域逻辑、本地数据库、播放器、下载器和 UI。Apple、Windows 与 Android 无需 KMP、Rust 内核、FFI、Flutter 容器或跨端 UI 框架。
 
 本文取代下列文档中的未来架构与开发顺序：
 
@@ -35,7 +34,7 @@ Apple 内部共享 Swift 业务与基础设施代码；Apple、Windows、Android
 - `2026-10-29-apple-macos-native-design.md`：保留为上一版 macOS 提案。
 - `../plans/2026-10-29-apple-macos-01-foundation-feed.md`：停止作为执行依据。后续实施计划从本文逐阶段拆解，不复制其中尚未修正的示例代码。
 
-旧 Isar 数据、文件命名、Flutter 的 API/数据库 schema、页面结构、路由、状态管理、HOCON 运行时和历史缺陷均不构成新实现约束。不要求 Flutter 执行新契约夹具，也不因重建原生客户端而给旧端补齐功能。当前目录与历史代码暂时保留，后续归档是独立的仓库整理任务。
+旧 Isar 数据、文件命名、Flutter 的 API/数据库 schema、页面结构、路由、状态管理、HOCON 运行时和历史缺陷均不构成新实现约束。各新客户端按共享契约验收。旧 Flutter 暂停功能开发，保留目录与历史代码供对照。
 
 ## 2. 产品范围与交付目标
 
@@ -71,10 +70,10 @@ apps/
       LarkFMCore/                # 值类型、业务规则、用例、能力协议
       LarkFMInfrastructure/      # SwiftData、网络、播放器、文件和系统适配
       LarkFMDesign/              # 后续按实际复用需求评估，macOS MVP 不创建
-  windows/                       # 后续创建 C# solution
+  windows/                       # M7 创建 C# solution
   android/                       # 后续创建 Gradle 工程
-  linux-mygo/                    # Linux MyGo 试验线（当前 L6）
-  desktop/                       # 旧 Flutter 参考实现，当前保留原路径
+  linux-mygo/                    # Linux 暂定实现，当前 L6
+  desktop/                       # 暂停开发的旧 Flutter 参考实现
 packages/
   contracts/
     feeds/native-v1/             # RSS 规范、输入、期望输出、错误用例
@@ -93,7 +92,7 @@ Apple 已有独立的 macOS 与 iOS app target，分别管理 bundle ID、entitl
 
 跨平台共享的是：功能定义、实体身份规则、网络协议、错误语义、Feed 夹具、业务黄金用例、品牌资产与文案 key。各端拥有不同的实体类型和持久化 schema，以适合自身平台。
 
-UI 遵循各端自己的界面：macOS 用 SwiftUI 窗口壳，窗口内按设计图自绘；Windows 使用 Fluent/WinUI；Android 使用 Compose/Material 3。菜单仍走系统菜单栏。品牌颜色与内容语义可以统一，不要求复制页面布局或像素尺寸。旧 Flutter 禁用 Material 的约定仅适用于旧 Flutter。
+各端 UI 遵循平台交互习惯。macOS 用 SwiftUI 窗口壳，窗口内按设计图自绘，菜单走系统菜单栏。Windows 使用 Fluent/WinUI，Android 使用 Compose/Material 3，Linux 当前使用 MyGo 原生 UI。品牌颜色与内容语义可在各端共用。旧 Flutter 禁用 Material 的约定仅适用于 `apps/desktop`。
 
 macOS MVP 直接使用系统外观，不实施品牌主题或共享配色。Asset Catalog 用于应用图标、内容占位等资源，String Catalog 用于文案；共享设计语义、主题及资源生成器留待后续有明确需求时另行评估，不作为 Apple 启动条件。
 
@@ -253,6 +252,8 @@ CloudKit 不作为产品主同步通道：本项目需要 Windows/Android 与 Ap
 
 ### 10.1 Windows
 
+Windows 沿用 2026-10-29 的 WinUI 3 方案，待 Apple 客户端稳定后在 M7 单独启动。Windows 与 Android 的先后顺序届时决定。
+
 - C# + .NET + WinUI 3/XAML，Windows App SDK；采用 MVVM，ViewModel 暴露可观察状态和异步命令。
 - 目录分为 App/Features、Core、Infrastructure；Core 只依赖 .NET 基础能力，系统适配通过接口注入。
 - SQLite 保存本地资料库，Microsoft.Data.Sqlite 起步，显式 migrations；有复杂对象映射需求再评估 ORM。
@@ -269,15 +270,15 @@ CloudKit 不作为产品主同步通道：本项目需要 Windows/Android 与 Ap
 - OkHttp/Ktor 二选一并固定；kotlinx.serialization；依赖注入按规模采用 Hilt 或手工装配。
 - Material 3 遵循 Android 交互与无障碍，品牌 token 定义颜色语义；执行同一组 native-v1 契约。
 
-Windows 与 Android 目前只确定路线。具体版本和兼容矩阵在各端启动时冻结，避免现在锁定尚未使用的依赖版本。两端不与 Apple 全量重写并行推进。
+Windows 与 Android 的具体依赖版本和兼容矩阵在各端启动时确认。两端均在 Apple 客户端稳定后启动。
 
-### 10.3 Linux（MyGo 试验线）
+### 10.3 Linux（暂定 MyGo）
 
 - 目录：`apps/linux-mygo`；壳层使用 [MyGo](https://mygo.run)（优先原生 `ui`），业务在 Go `internal/` 自实现。
 - 本地库 SQLite + 显式 migration；凭证走 Linux keyring；播放栈在启动阶段验证后冻结。
 - 执行与 Apple 同一组 `native-v1` 夹具；不迁 Flutter Isar 数据，不共享 SwiftData / FFI 内核。
 - 账号同步在本地闭环后按统一 Supabase 协议接入（`supabase-go` 或契约 HTTP）。
-- 分阶段路线与 F01–F14 对照见 [Linux MyGo 功能迁移计划](../plans/2026-11-16_linux_mygo_migration_plan.md)。本端为试验线，不改变 Apple 优先的交付顺序。
+- Linux 当前沿 MyGo 实现推进，Flutter 保留为备选。分阶段路线与 F01–F14 对照见 [Linux MyGo 功能迁移计划](../plans/2026-11-16_linux_mygo_migration_plan.md)。
 
 ## 11. 分阶段执行与验收
 
@@ -293,7 +294,7 @@ Windows 与 Android 目前只确定路线。具体版本和兼容矩阵在各端
 
 M1 起保持 iOS 壳与共享 packages 可构建；业务先在 macOS 验证，iOS/iPad 的页面和系统服务在 M5 补齐。当前聚焦 **macOS 桌面端**；M5 不得为迁就 iPad 而改写 macOS 壳。这是 Apple 平台内的实施顺序：Core/Infrastructure 共享业务，导航与系统生命周期按端独立。
 
-每个阶段只编写足够执行的短计划，列出接口、状态、测试和手工验收；不预先生成数千行未编译的实现代码。后续开始实施时，先更新根 AGENTS 的原生规则与命令路由，避免旧 Flutter 的命名/UI/交付门被错误套用到 Swift/C#/Kotlin。
+每个阶段只编写足够执行的短计划，列出接口、状态、测试和手工验收。后续平台开始实施时，在根 AGENTS 登记该平台适用的项目规则和验证命令。
 
 ## 12. 验证与性能基线
 
@@ -325,4 +326,4 @@ xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destinatio
 - [Android：MediaSessionService 后台播放](https://developer.android.com/media/media3/session/background-playback)
 - [Supabase：Auth 与统一用户身份](https://supabase.com/docs/guides/auth)
 
-待后续阶段冻结：最低系统是否提高、登录方式、联网 API 的精确 schema/冲突规则、Windows 与 Android 的先后顺序、发布渠道。上述事项不阻塞 Apple 的本地闭环，也不要求实现旧客户端兼容。
+待后续确认的事项包括最低系统版本、登录方式、联网 API 的精确 schema 与冲突规则、Windows 与 Android 的先后顺序，以及发布渠道。

@@ -15,11 +15,11 @@
 | 云同步不生效、步骤失败、删除未传播 | [debugging/sync_debug_guide.md](debugging/sync_debug_guide.md) |
 | 处理各平台沙盒、权限与文件访问 | [reference/platform_permissions.md](reference/platform_permissions.md) |
 | 理解或扩展 HOCON 主题 | [theme/overview.md](theme/overview.md)、[colors.md](theme/colors.md)、[typography.md](theme/typography.md) |
-| 开发 Apple 原生客户端、了解 Windows/Android 后续路线 | [superpowers/specs/2026-10-29-native-platform-architecture.md](superpowers/specs/2026-10-29-native-platform-architecture.md) |
+| 查看各平台技术方向与共享契约 | [superpowers/specs/2026-10-29-native-platform-architecture.md](superpowers/specs/2026-10-29-native-platform-architecture.md) |
 | 确认 macOS MVP 范围、默认行为与后置功能 | [superpowers/specs/2026-10-29_mvp_scope.md](superpowers/specs/2026-10-29_mvp_scope.md) |
 | 按阶段安排 MVP 开发、查看近期任务与交付门 | [superpowers/plans/2026-10-29_mvp_delivery_plan.md](superpowers/plans/2026-10-29_mvp_delivery_plan.md) |
 | M5 iOS/iPadOS 本地适配（暂缓，备查） | [superpowers/plans/2026-11-16_m5_ios_ipados_adaptation.md](superpowers/plans/2026-11-16_m5_ios_ipados_adaptation.md) |
-| Linux MyGo 试验线功能迁移（F01–F14 / L0–L6） | [superpowers/plans/2026-11-16_linux_mygo_migration_plan.md](superpowers/plans/2026-11-16_linux_mygo_migration_plan.md) |
+| Linux MyGo 功能迁移（F01–F14 / L0–L6） | [superpowers/plans/2026-11-16_linux_mygo_migration_plan.md](superpowers/plans/2026-11-16_linux_mygo_migration_plan.md) |
 | 查阅 Linux MyGo L0 工程壳验证 | [superpowers/records/2026-11-16_linux_mygo_l0_verification.md](superpowers/records/2026-11-16_linux_mygo_l0_verification.md) |
 | 查阅 Linux MyGo L1 持久化验证 | [superpowers/records/2026-11-16_linux_mygo_l1_verification.md](superpowers/records/2026-11-16_linux_mygo_l1_verification.md) |
 | 查阅 Linux MyGo L2 Feed 闭环验证 | [superpowers/records/2026-11-16_linux_mygo_l2_verification.md](superpowers/records/2026-11-16_linux_mygo_l2_verification.md) |
