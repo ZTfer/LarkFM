@@ -91,6 +91,16 @@
         }
       }
     },
+    "Could Not Remove Download" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法移除下载"
+          }
+        }
+      }
+    },
     "Could Not Update Podcast" : {
       "localizations" : {
         "zh-Hans" : {
@@ -427,6 +437,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载的音频文件已丢失。重新下载后即可离线播放。"
+          }
+        }
+      }
+    },
+    "This download is in use. Try again once playback or the transfer ends." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此下载正在使用中。请在播放或传输结束后重试。"
           }
         }
       }

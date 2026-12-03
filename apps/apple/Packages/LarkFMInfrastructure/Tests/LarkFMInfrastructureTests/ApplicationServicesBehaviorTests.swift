@@ -123,6 +123,7 @@ struct ApplicationServicesBehaviorTests {
         try await downloadStore.upsertAsset(asset)
 
         #expect(try await services.latestEpisodes(limit: 10, offset: 0).map(\.id) == [episode.id])
+        _ = try await repo.updateAutoDownload(feedKey: episode.feedKey, enabled: true, limit: .three)
         try await services.cancelSubscription(feedKey: episode.feedKey)
         #expect(try await repo.fetchSubscription(feedKey: episode.feedKey)?.status == .cancelled)
         #expect(try await services.latestEpisodes(limit: 10, offset: 0).isEmpty)
@@ -136,6 +137,22 @@ struct ApplicationServicesBehaviorTests {
         #expect(engine.loadedURLs == [file])
         #expect(engine.positionMs == 42_000)
         #expect(try await states.fetchState(feedKey: episode.feedKey, episodeKey: episode.episodeKey)?.enclosureURL == remote)
+
+        let protected = await services.removeEpisodeDownload(episode)
+        #expect(protected.skippedProtected == 1)
+        #expect(protected.removedFiles == 0)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        services.playback?.stopAndClear(checksCompletion: false)
+        await services.playback?.waitForPendingCommands()
+        let removed = await services.removeEpisodeDownload(episode)
+        #expect(removed.removedFiles == 1)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        let updated = try await repo.updateAutoDownload(feedKey: episode.feedKey, enabled: false, limit: .three)
+        #expect(updated.status == .cancelled)
+        let restored = try await repo.resubscribe(feedKey: episode.feedKey)
+        #expect(!restored.autoDownloadEnabled)
+        #expect(restored.autoDownloadLimit == .three)
     }
 
     @Test func movingQueuedEpisodeToFrontKeepsActivePlayback() async throws {

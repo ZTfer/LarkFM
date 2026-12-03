@@ -12,6 +12,7 @@ struct RootShellView: View {
     @Bindable var services: ApplicationServices
     @State private var model: RootShellViewModel
     @State private var downloadPodcast: SubscriptionSnapshot?
+    @State private var downloadRemovalError: String?
     @State private var refreshFeedbackDismissed = false
     @State private var visiblePodcast: FeedKey?
     @State private var playerEpisode: EpisodeSnapshot?
@@ -108,6 +109,14 @@ struct RootShellView: View {
             Button("OK") { library.podcastActionError = nil }
         } message: {
             Text(library.podcastActionError ?? "")
+        }
+        .alert("Could Not Remove Download", isPresented: Binding(
+            get: { downloadRemovalError != nil },
+            set: { if !$0 { downloadRemovalError = nil } }
+        )) {
+            Button("OK") { downloadRemovalError = nil }
+        } message: {
+            Text(downloadRemovalError ?? "")
         }
         .confirmationDialog(
             "Clear listening history? Progress and favorites are kept.",
@@ -585,28 +594,29 @@ struct RootShellView: View {
             Button("Refresh") { services.refresh(feedKey: item.feedKey) }
                 .disabled(services.refreshCoordinator?.perFeedPhase[item.feedKey.rawValue] == .refreshing)
             Button("Select Episodes to Download…") { downloadPodcast = item }
-            Menu("Auto-download new episodes") {
-                Toggle("Auto-download new episodes", isOn: Binding(
-                    get: { item.autoDownloadEnabled },
-                    set: { enabled in
-                        Task { await library.updateAutoDownload(for: item, enabled: enabled, limit: item.autoDownloadLimit) }
+        } else {
+            Button("Resubscribe") { Task { await library.resubscribe(feedKey: item.feedKey) } }
+                .disabled(library.updatingPodcastKeys.contains(item.feedKey))
+        }
+        Menu("Auto-download new episodes") {
+            Toggle("Auto-download new episodes", isOn: Binding(
+                get: { item.autoDownloadEnabled },
+                set: { enabled in
+                    Task { await library.updateAutoDownload(for: item, enabled: enabled, limit: item.autoDownloadLimit) }
+                }
+            ))
+            if item.autoDownloadEnabled {
+                Picker("Limit", selection: Binding(
+                    get: { item.autoDownloadLimit },
+                    set: { limit in
+                        Task { await library.updateAutoDownload(for: item, enabled: true, limit: limit) }
                     }
-                ))
-                if item.autoDownloadEnabled {
-                    Picker("Limit", selection: Binding(
-                        get: { item.autoDownloadLimit },
-                        set: { limit in
-                            Task { await library.updateAutoDownload(for: item, enabled: true, limit: limit) }
-                        }
-                    )) {
-                        ForEach(AutoDownloadLimit.allCases, id: \.rawValue) { limit in
-                            Text(limit.displayLabel).tag(limit)
-                        }
+                )) {
+                    ForEach(AutoDownloadLimit.allCases, id: \.rawValue) { limit in
+                        Text(limit.displayLabel).tag(limit)
                     }
                 }
             }
-        } else {
-            Button("Resubscribe") { Task { await library.resubscribe(feedKey: item.feedKey) } }
         }
         #if os(macOS)
         if let url = item.feed?.canonicalURL {
@@ -975,7 +985,7 @@ struct RootShellView: View {
             if episode.enclosureURL != nil || downloaded {
                 Button {
                     Task {
-                        if downloaded { await services.removeEpisodeDownload(episode) }
+                        if downloaded { await removeEpisodeDownload(episode) }
                         else { await services.download(episode) }
                     }
                 } label: {
@@ -1026,13 +1036,22 @@ struct RootShellView: View {
         }
     }
 
+    private func removeEpisodeDownload(_ episode: EpisodeSnapshot) async {
+        let report = await services.removeEpisodeDownload(episode)
+        if report.skippedProtected > 0 {
+            downloadRemovalError = String(localized: "This download is in use. Try again once playback or the transfer ends.")
+        } else if let failure = report.failures.first {
+            downloadRemovalError = UserFacingText.message(failure)
+        }
+    }
+
     @ViewBuilder
     private func episodeDownloadActions(_ episode: EpisodeSnapshot) -> some View {
         let coordinator = services.downloadCoordinator
         let status = coordinator?.jobs.first { $0.id == episode.compositeKey }?.status
         if isDownloaded(episode) {
             Button("Remove Download", role: .destructive) {
-                Task { await services.removeEpisodeDownload(episode) }
+                Task { await removeEpisodeDownload(episode) }
             }
         } else if let coordinator, let status, status != .completed {
             switch status {

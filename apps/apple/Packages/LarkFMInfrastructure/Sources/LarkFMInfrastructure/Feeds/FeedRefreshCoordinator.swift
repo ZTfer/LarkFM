@@ -322,7 +322,12 @@ public final class FeedRefreshCoordinator {
             try checkCurrent(feedKey, generation: generation)
             // A 304 cannot retry GUID upgrades that are waiting for a download job.
             let body = applied.hasDeferredIdentityUpgrades ? nil : applied.subscription.feed.map {
-                FeedRefreshMetadata.Body(finalURL: finalURL, validators: validators, contentUpdatedAt: $0.updatedAt)
+                FeedRefreshMetadata.Body(
+                    finalURL: finalURL,
+                    validators: validators,
+                    contentUpdatedAt: $0.updatedAt,
+                    parserVersion: FeedRefreshMetadata.Body.currentParserVersion
+                )
             }
             metadataStore.set(FeedRefreshMetadata(subscription: applied.subscription, body: body), for: feedKey)
             onLibraryChanged()

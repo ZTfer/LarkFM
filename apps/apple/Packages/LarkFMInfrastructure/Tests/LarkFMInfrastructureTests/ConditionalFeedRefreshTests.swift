@@ -7,6 +7,40 @@ import Testing
 struct ConditionalFeedRefreshTests {
     private let url = URL(string: "https://example.test/feed.xml")!
 
+    @Test func legacyValidatorsAreReplacedAfterBackfillingEpisodeArtwork() async throws {
+        let repository = try memoryRepository()
+        let subscription = try await seed(repository, url: url)
+        let artwork = "https://example.test/episode.png"
+        let previousValidators = FeedHTTPValidators(etag: "unchanged")
+        let metadataURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: metadataURL) }
+        let legacyBody = FeedRefreshMetadata.Body(
+            finalURL: url, validators: previousValidators,
+            contentUpdatedAt: try #require(subscription.feed).updatedAt, parserVersion: nil
+        )
+        let metadata = try #require(FeedRefreshMetadata(subscription: subscription, body: legacyBody))
+        FeedRefreshMetadataStore(fileURL: metadataURL).set(metadata, for: subscription.feedKey)
+        let fetcher = ConditionalFeedStub()
+        let coordinator = FeedRefreshCoordinator(fetcher: fetcher, repository: repository, metadataFileURL: metadataURL)
+
+        await fetcher.enqueue(.notModified(finalURL: url, validators: previousValidators, wasConditional: false), for: url)
+        await fetcher.enqueue(.body(Data("""
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+            <channel><title>Test feed</title>
+            <item><guid>one</guid><title>one</title><itunes:image href="\(artwork)"/></item>
+            </channel></rss>
+            """.utf8), finalURL: url, validators: previousValidators), for: url)
+        let first = await coordinator.refresh(feedKey: subscription.feedKey).value
+        #expect(first.phase == .succeeded)
+        #expect(first.newEpisodes == 0)
+        #expect(try await repository.listEpisodes(feedKey: subscription.feedKey, limit: 10, offset: 0).first?.artworkURL == artwork)
+
+        let reopened = FeedRefreshCoordinator(fetcher: fetcher, repository: repository, metadataFileURL: metadataURL)
+        await fetcher.enqueue(.notModified(finalURL: url, validators: previousValidators, wasConditional: true), for: url)
+        #expect(await reopened.refresh(feedKey: subscription.feedKey).value.phase == .succeeded)
+        #expect(await fetcher.requests(for: url).map(\.validators) == [nil, nil, previousValidators])
+    }
+
     @Test func successfulBodyAndNotModifiedSurviveReopenWithoutTouchingContent() async throws {
         let configuration = try PersistenceStoreConfiguration.temporaryDisk()
         let storeURL = try #require(configuration.storeURL)

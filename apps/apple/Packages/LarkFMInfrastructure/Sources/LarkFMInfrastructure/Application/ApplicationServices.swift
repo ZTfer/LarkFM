@@ -700,11 +700,15 @@ public final class ApplicationServices {
         syncScheduler?.requestSync()
     }
 
-    public func removeEpisodeDownload(_ episode: EpisodeSnapshot) async {
-        guard beginLibraryWrite() else { return }
+    @discardableResult
+    public func removeEpisodeDownload(_ episode: EpisodeSnapshot) async -> CleanupReport {
+        guard let cleanupService, beginLibraryWrite() else {
+            return CleanupReport(removedFiles: 0, skippedProtected: 0, freedBytes: 0, failures: ["Store unavailable"])
+        }
         defer { endLibraryWrite() }
-        _ = await cleanupService?.perform(.episode(feedKey: episode.feedKey, episodeKey: episode.episodeKey))
+        let report = await cleanupService.perform(.episode(feedKey: episode.feedKey, episodeKey: episode.episodeKey))
         downloadRevision &+= 1
+        return report
     }
 
     public func download(_ episode: EpisodeSnapshot) async {

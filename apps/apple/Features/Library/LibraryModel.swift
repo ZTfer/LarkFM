@@ -310,6 +310,8 @@ final class LibraryModel {
             let updated = try await repository.updateAutoDownload(feedKey: key, enabled: enabled, limit: limit)
             if let index = activeSubscriptions.firstIndex(where: { $0.feedKey == key }) {
                 activeSubscriptions[index] = updated
+            } else if let index = cancelledSubscriptions.firstIndex(where: { $0.feedKey == key }) {
+                cancelledSubscriptions[index] = updated
             }
             services.libraryRevision &+= 1
         } catch {

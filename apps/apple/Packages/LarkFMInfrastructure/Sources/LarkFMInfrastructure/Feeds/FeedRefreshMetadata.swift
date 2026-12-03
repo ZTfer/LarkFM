@@ -4,12 +4,16 @@ import OSLog
 
 struct FeedRefreshMetadata: Codable {
     struct Body: Codable {
+        // Bump when existing feeds need to be parsed again to populate new fields.
+        static let currentParserVersion = 1
+
         let finalURL: URL
         let validators: FeedHTTPValidators
         let contentUpdatedAt: Date
+        let parserVersion: Int?
 
         enum CodingKeys: String, CodingKey {
-            case finalURL, validators
+            case finalURL, validators, parserVersion
             case contentUpdatedAt = "refreshedAt"
         }
     }
@@ -41,7 +45,8 @@ struct FeedRefreshMetadata: Codable {
 
     func conditionalRequest(for subscription: SubscriptionSnapshot) -> FeedConditionalRequest? {
         guard subscription.feed?.updatedAt == contentUpdatedAt,
-              let body, body.contentUpdatedAt == contentUpdatedAt, !body.validators.isEmpty else { return nil }
+              let body, body.parserVersion == Body.currentParserVersion,
+              body.contentUpdatedAt == contentUpdatedAt, !body.validators.isEmpty else { return nil }
         return FeedConditionalRequest(resourceURL: body.finalURL, validators: body.validators)
     }
 
