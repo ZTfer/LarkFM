@@ -64,3 +64,10 @@ supabase/.temp/
 # Xcode user state
 **/xcuserdata/
 *.xcuserstate
+
+# Archify local runs and receipts. Keep the published diagram and its source.
+/.archify/*
+!/.archify/architecture-larkfm-20261203-111856/
+/.archify/architecture-larkfm-20261203-111856/*
+!/.archify/architecture-larkfm-20261203-111856/candidate.json
+!/.archify/architecture-larkfm-20261203-111856/larkfm.html
