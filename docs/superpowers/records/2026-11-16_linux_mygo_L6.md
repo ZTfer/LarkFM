@@ -12,7 +12,7 @@
 
 ## 已交付
 
-- [packages/contracts/sync/native-v1/SPEC.md](../../../packages/contracts/sync/native-v1/SPEC.md) + 4 个黄金用例（MockRemote 单测执行）
+- [packages/contracts/sync/native-v1/cases/](../../../packages/contracts/sync/native-v1/cases/) + 4 个黄金用例（MockRemote 单测执行）
 - schema v6：`cloud_*_map` / `sync_tombstones` / `sync_meta`
 - `internal/sync`：Config、HTTPAuth、KeyringSessionStore、Engine、Scheduler、**PostgRESTRemote**、LibraryMerge、六表 push、tombstone
 - `persistence.SyncLibrary`：merge/push 本地读写；`ClearUserState` 清订阅/进度/收藏/队列/历史/map

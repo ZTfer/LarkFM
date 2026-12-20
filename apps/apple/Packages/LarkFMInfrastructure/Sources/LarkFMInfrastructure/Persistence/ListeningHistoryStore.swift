@@ -125,13 +125,4 @@ public actor ListeningHistoryStore: ListeningHistoryRepository {
             isDeleted: record.isDeleted ?? false
         )
     }
-
-    private func saveOrRollback() throws {
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw PersistenceError.saveFailed(String(describing: error))
-        }
-    }
 }

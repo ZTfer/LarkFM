@@ -174,15 +174,6 @@ public actor DownloadStore: DownloadRepository {
         return try modelContext.fetch(descriptor).first
     }
 
-    private func saveOrRollback() throws {
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw PersistenceError.saveFailed(String(describing: error))
-        }
-    }
-
     private func makeAssetSnapshot(from record: DownloadAssetRecord) -> DownloadAssetSnapshot {
         DownloadAssetSnapshot(
             feedKey: FeedKey(rawValue: record.feedKey),

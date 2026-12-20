@@ -69,13 +69,4 @@ public actor FavoriteStore: FavoriteRepository {
             favoritedAt: record.favoritedAt
         )
     }
-
-    private func saveOrRollback() throws {
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw PersistenceError.saveFailed(String(describing: error))
-        }
-    }
 }

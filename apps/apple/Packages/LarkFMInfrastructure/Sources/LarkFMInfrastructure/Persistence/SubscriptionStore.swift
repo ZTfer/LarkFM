@@ -891,15 +891,6 @@ public actor SubscriptionStore: SubscriptionRepository {
         modelContext.insert(FeedAliasRecord(aliasURL: aliasURL, feedKey: feedKey))
     }
 
-    private func saveOrRollback() throws {
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw PersistenceError.saveFailed(String(describing: error))
-        }
-    }
-
     private func makeSubscriptionSnapshot(feedKey: FeedKey) throws -> SubscriptionSnapshot? {
         guard let record = try fetchSubscriptionRecord(feedKey: feedKey.rawValue) else {
             return nil

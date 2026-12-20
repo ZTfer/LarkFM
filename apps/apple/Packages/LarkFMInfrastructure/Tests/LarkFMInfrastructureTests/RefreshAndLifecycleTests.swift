@@ -47,18 +47,6 @@ actor ScriptedFeedFetcher: FeedFetching {
     }
 }
 
-private func repositoryRoot(filePath: String = #filePath) throws -> URL {
-    var url = URL(fileURLWithPath: filePath)
-    for _ in 0..<12 {
-        url.deleteLastPathComponent()
-        let marker = url.appendingPathComponent("packages/contracts/feeds/native-v1/SPEC.md")
-        if FileManager.default.fileExists(atPath: marker.path) {
-            return url
-        }
-    }
-    throw PersistenceError.notFound
-}
-
 private func fixtureData(_ relative: String) throws -> Data {
     let url = try repositoryRoot().appendingPathComponent(relative)
     return try Data(contentsOf: url)

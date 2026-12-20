@@ -7,18 +7,6 @@ import LarkFMCore
     #expect(LarkFMInfrastructureModule.name == "LarkFMInfrastructure")
 }
 
-private func repositoryRoot(filePath: String = #filePath) throws -> URL {
-    var url = URL(fileURLWithPath: filePath)
-    for _ in 0..<12 {
-        url.deleteLastPathComponent()
-        let marker = url.appendingPathComponent("packages/contracts/feeds/native-v1/SPEC.md")
-        if FileManager.default.fileExists(atPath: marker.path) {
-            return url
-        }
-    }
-    throw PersistenceError.notFound
-}
-
 @Test func writeCloseReopenKeepsSingleSubscription() async throws {
     let configuration = try PersistenceStoreConfiguration.temporaryDisk()
     let storeURL = try #require(configuration.storeURL)

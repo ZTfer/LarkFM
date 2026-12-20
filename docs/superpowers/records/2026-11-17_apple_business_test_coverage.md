@@ -2,7 +2,7 @@
 
 - 日期：2026-11-17
 - 范围：`LarkFMCore` / `LarkFMInfrastructure` 包测（不含 UI / 真机双端 / A44–A45）
-- 对照：`packages/contracts/sync/native-v1/SPEC.md`、MVP A01–A45 可自动化子集
+- 对照：`packages/contracts/sync/native-v1/cases/`、MVP A01–A45 可自动化子集
 
 ## 覆盖矩阵
 

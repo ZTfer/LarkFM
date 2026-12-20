@@ -35,6 +35,11 @@ func CanonicalFeedURL(raw string) (string, error) {
 		return "", ErrInvalidURL(trimmed)
 	}
 
+	// Hostname strips IPv6 brackets even when no port is present.
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+
 	u.Scheme = scheme
 	u.Fragment = ""
 	if port := u.Port(); port != "" &&

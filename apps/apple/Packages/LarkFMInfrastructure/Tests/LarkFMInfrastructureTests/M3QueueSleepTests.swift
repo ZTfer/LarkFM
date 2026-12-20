@@ -143,9 +143,18 @@ func sleepTimerBlocksContinuousPlayOnEnd() async throws {
     await controller.waitForPendingCommands()
     engine.emitEnded()
     await controller.waitForPendingCommands()
-    // Sleep end-of-episode should block dequeuing B.
-    #expect(controller.current?.episodeKey == a.episodeKey)
-    #expect(try await queue.listQueue().count == 1)
+    struct Sleep: Decodable {
+        let currentEpisode: String
+        let queueCount: Int
+        let status: String
+    }
+    let expected: Sleep = try behaviorExpectation(
+        "m3-sleep-blocks-next", events: ["play-a", "queue-b", "sleep-end-of-episode", "natural-end"]
+    )
+    #expect(controller.current?.episodeKey.rawValue == expected.currentEpisode)
+    #expect(try await queue.listQueue().count == expected.queueCount)
+    #expect(expected.status == "ended-or-paused")
+    #expect(controller.status == .ended || controller.status == .paused)
 }
 
 @Test @MainActor
@@ -210,7 +219,15 @@ func continuousPlayKeepsNextItemQueuedUntilItFinishes() async throws {
     await controller.waitForPendingCommands()
     engine.emitEnded()
     await controller.waitForPendingCommands()
-    #expect(controller.current?.episodeKey == b.episodeKey)
+    struct Continuous: Decodable {
+        let currentEpisode: String
+        let queueEmpty: Bool
+    }
+    let expected: Continuous = try behaviorExpectation(
+        "m3-queue-continuous", events: ["play-a", "queue-b", "natural-end", "continuous-on", "sleep-off"]
+    )
+    #expect(controller.current?.episodeKey.rawValue == expected.currentEpisode)
+    #expect(try await queue.listQueue().isEmpty == expected.queueEmpty)
     #expect(try await queue.listQueue().map(\.episodeKey) == [b.episodeKey])
     engine.emitEnded()
     await controller.waitForPendingCommands()

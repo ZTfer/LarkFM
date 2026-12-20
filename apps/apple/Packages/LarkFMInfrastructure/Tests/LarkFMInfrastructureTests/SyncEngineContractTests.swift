@@ -94,18 +94,7 @@ private func loadExpected(_ caseID: String) throws -> [String: Any] {
 }
 
 private func contractsCaseURL(_ caseID: String) throws -> URL {
-    // …/apps/apple/Packages/LarkFMInfrastructure/Tests/.../SyncEngineContractTests.swift
-    // → repo root → packages/contracts/sync/native-v1/cases/<id>
-    let thisFile = URL(fileURLWithPath: #filePath)
-    let root = thisFile
-        .deletingLastPathComponent() // SyncEngineContractTests.swift dir
-        .deletingLastPathComponent() // LarkFMInfrastructureTests
-        .deletingLastPathComponent() // Tests
-        .deletingLastPathComponent() // LarkFMInfrastructure
-        .deletingLastPathComponent() // Packages
-        .deletingLastPathComponent() // apple
-        .deletingLastPathComponent() // apps
-    return root
+    try repositoryRoot()
         .appendingPathComponent("packages/contracts/sync/native-v1/cases")
         .appendingPathComponent(caseID)
 }

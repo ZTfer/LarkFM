@@ -168,36 +168,55 @@ func playbackPausePersistsPosition() async throws {
     controller.pause()
     await controller.waitForPendingCommands()
 
-    #expect(controller.status == .paused)
+    struct Pause: Decodable {
+        let persistedPositionMs: Int
+        let statusAfterPause: String
+    }
+    let expected: Pause = try behaviorExpectation(
+        "e1-pause-persist", events: ["play", "advance-to-12000ms", "pause"]
+    )
+    #expect(String(describing: controller.status) == expected.statusAfterPause)
     let saved = try await repo.fetchState(feedKey: identity.feedKey, episodeKey: identity.episodeKey)
-    #expect(saved?.positionMs == 12_000)
+    #expect(saved?.positionMs == expected.persistedPositionMs)
     #expect(saved?.title == "One")
 }
 
 @Test @MainActor
 func playbackRestoreStartsPausedAtSavedPosition() async throws {
     let engine = FakePlaybackEngine()
-    let repo = InMemoryEpisodeStateRepository()
+    let configuration = try PersistenceStoreConfiguration.temporaryDisk()
     let identity = try makeIdentity(key: "ep-restore", title: "Restore Me")
-    try await repo.upsertProgress(
-        EpisodeStateSnapshot(
-            feedKey: identity.feedKey,
-            episodeKey: identity.episodeKey,
-            positionMs: 45_000,
-            durationMs: 60_000,
-            lastPlayedAt: Date(),
-            title: identity.title,
-            enclosureURL: identity.enclosureURL.absoluteString
+    do {
+        let repo = try PersistenceStore.open(configuration).makeEpisodeStateRepository()
+        try await repo.upsertProgress(
+            EpisodeStateSnapshot(
+                feedKey: identity.feedKey,
+                episodeKey: identity.episodeKey,
+                positionMs: 45_000,
+                durationMs: 60_000,
+                lastPlayedAt: Date(),
+                title: identity.title,
+                enclosureURL: identity.enclosureURL.absoluteString
+            )
         )
-    )
+    }
 
-    let controller = PlaybackController(engine: engine, stateRepository: repo)
+    let reopened = try PersistenceStore.open(configuration).makeEpisodeStateRepository()
+    let controller = PlaybackController(engine: engine, stateRepository: reopened)
     controller.restoreLastSessionPaused()
     await controller.waitForPendingCommands()
 
-    #expect(controller.status == .paused)
-    #expect(controller.positionMs == 45_000)
-    #expect(engine.isPlaying == false)
+    struct Restore: Decodable {
+        let positionMs: Int
+        let status: String
+        let autoplay: Bool
+    }
+    let expected: Restore = try behaviorExpectation(
+        "e1-restore-paused", events: ["persist-position-45000ms", "close-store", "reopen", "restore"]
+    )
+    #expect(String(describing: controller.status) == expected.status)
+    #expect(controller.positionMs == expected.positionMs)
+    #expect(engine.isPlaying == expected.autoplay)
     #expect(controller.current?.episodeKey == identity.episodeKey)
 }
 

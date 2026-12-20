@@ -23,5 +23,3 @@ apps/android/
 ## 当前状态
 
 仅为目录占位。Apple 客户端先从零开发，Android 后续独立启动；旧 Flutter 仅作功能逻辑参考。具体依赖、最低版本和后台任务方案在 Android 启动阶段重新验证，以上为建议选型。
-
-设计见 [全原生客户端技术方案](../../docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。

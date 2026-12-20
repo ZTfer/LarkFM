@@ -2,7 +2,7 @@
 
 # LarkFM
 
-LarkFM is a podcast client monorepo with independent implementations for each platform. The current focus is the Swift and SwiftUI macOS client in [`apps/apple`](apps/apple). Linux is provisionally using MyGo and Go, with the implementation in [`apps/linux-mygo`](apps/linux-mygo) at L6 (sign-in, pull/push, tombstones). Windows follows the C#/.NET and WinUI 3 plan and starts once the Apple client is stable. Android is planned in Kotlin and Jetpack Compose. Development on the existing Flutter client in [`apps/desktop`](apps/desktop) is paused. Its code remains available as a reference for features and business logic. See the [native platform architecture](docs/superpowers/specs/2026-10-29-native-platform-architecture.md).
+LarkFM is a podcast client monorepo with independent implementations for each platform. The current focus is the Swift and SwiftUI macOS client in [`apps/apple`](apps/apple). Linux is provisionally using MyGo and Go, with the implementation in [`apps/linux-mygo`](apps/linux-mygo) at L6 (sign-in, pull/push, tombstones). Windows follows the C#/.NET and WinUI 3 plan and starts once the Apple client is stable. Android is planned in Kotlin and Jetpack Compose. Development on the existing Flutter client in [`apps/desktop`](apps/desktop) is paused. Its code remains available as a reference for features and business logic.
 
 ## Features
 
@@ -64,7 +64,7 @@ apps/
 ├── android/          # Native Android client (directory scaffold, no Gradle project)
 └── linux-mygo/       # Provisional Linux implementation, MyGo + Go, currently L6
 packages/
-├── contracts/        # native-v1 feed, behavior, and sync text; api/ and parity/ are empty
+├── contracts/        # native-v1 feed, behavior, and sync fixtures; api/ and parity/ are empty
 ├── design/           # Brand semantics and assets; generators added when needed
 └── i18n/             # Shared string keys and translations (phase 2)
 supabase/             # native-v1 sync schema and row-level security
@@ -91,9 +91,10 @@ After changing an Isar collection definition, regenerate the model code from the
 (cd apps/desktop && dart run build_runner build --delete-conflicting-outputs)
 ```
 
+The Flutter client keeps its TinyCast storage identifiers so it can read existing libraries and settings.
+
 ## Documentation
 
-- [AGENTS.md](AGENTS.md): coding conventions, architecture rules, and the full documentation index; the root entry point for developers and AI agents
 - [apps/desktop/README.md](apps/desktop/README.md): commands for running the paused Flutter client
 - [apps/apple/README.md](apps/apple/README.md) / [apps/linux-mygo/README.md](apps/linux-mygo/README.md) / [apps/android/README.md](apps/android/README.md): native clients and their current stage
 - [docs/README.md](docs/README.md): documentation index organized by task
@@ -103,44 +104,9 @@ After changing an Isar collection definition, regenerate the model code from the
 - [docs/guides/audio_download_usage.md](docs/guides/audio_download_usage.md): download and cache cleanup APIs
 - [docs/theme/overview.md](docs/theme/overview.md): HOCON theme loading and usage
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md): platform permissions, sandboxing, and file access
-- [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md): platform technology choices, shared contracts, and delivery stages
-- MVP planning (Chinese): [scope and product rules](docs/superpowers/specs/2026-10-29_mvp_scope.md), [delivery plan](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md), and [acceptance checklist](docs/superpowers/specs/2026-10-29_mvp_acceptance.md). Scope rules still apply. Checked acceptance cases are recorded in the checklist, not implied by the presence of code.
-- [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md): project rename record and the storage identifiers intentionally left unchanged
+- [Shared fixtures](packages/contracts/README.md)
 
 ## Pre-delivery checks
 
-Run the gate for each tree you changed. A session that touches more than one tree runs each matching gate.
-
-Apple (`apps/apple/`), current focus macOS:
-
-```bash
-swift test --package-path apps/apple/Packages/LarkFMCore
-swift test --package-path apps/apple/Packages/LarkFMInfrastructure
-xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
-```
-
-Flutter reference (`apps/desktop/`):
-
-```bash
-cd apps/desktop
-flutter analyze   # final line: No issues found!
-flutter test      # final line: All tests passed!
-```
-
-Linux MyGo (`apps/linux-mygo/`):
-
-```bash
-cd apps/linux-mygo
-CGO_ENABLED=0 go test ./...
-go tool mygo vet .
-```
-
-Pass criteria: `swift test` and `go test` exit `0`; `xcodebuild` ends with `** BUILD SUCCEEDED **`; Flutter matches the final lines above. Skipped Flutter tests do not fail the gate, but a new skip needs a reason.
-
-The agent delivery summary records the command, the key result line, and the exit code. See [AGENTS.md](AGENTS.md#交付前检查).
-
-### CI policy
-
-The project currently has **no hosted CI** (no GitHub Actions or GitLab CI pipeline). Delivery verification is the local gate for the paths that changed.
-
-This is intentional: the project is in early iteration, and the test suite and multi-platform build matrix are not yet fully stable, so a mandatory CI gate would add excessive maintenance cost. If CI is added later, the minimal pipeline should call the Flutter, Apple, and Linux commands by path.
+Run `python3 scripts/check.py` from the repository root. It checks changes against HEAD, including untracked files.
+Use `--base <ref>` for committed changes, `--all` for all local gates, `--ios` to add the simulator build, or `--lint-only` for repository lint.

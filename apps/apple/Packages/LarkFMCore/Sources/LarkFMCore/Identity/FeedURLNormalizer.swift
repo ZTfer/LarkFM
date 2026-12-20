@@ -20,7 +20,7 @@ public enum FeedContractError: Error, Equatable, Sendable {
     }
 }
 
-/// native-v1 Feed URL normalization. See packages/contracts/feeds/native-v1/SPEC.md.
+/// native-v1 Feed URL normalization. See packages/contracts/feeds/native-v1/vectors/feed-key.json.
 public enum FeedURLNormalizer: Sendable {
     public static func normalize(_ raw: String) throws -> URL {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

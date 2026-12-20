@@ -29,12 +29,7 @@ public actor EpisodeStateStore: EpisodeStateRepository {
             modelContext.insert(record)
         }
 
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw PersistenceError.saveFailed(String(describing: error))
-        }
+        try saveOrRollback()
     }
 
     public func fetchState(feedKey: FeedKey, episodeKey: EpisodeKey) async throws -> EpisodeStateSnapshot? {
@@ -100,15 +95,6 @@ public actor EpisodeStateStore: EpisodeStateRepository {
             )
         }
         try saveOrRollback()
-    }
-
-    private func saveOrRollback() throws {
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw PersistenceError.saveFailed(String(describing: error))
-        }
     }
 
     private func fetchRecord(compositeKey: String) throws -> EpisodeStateRecord? {

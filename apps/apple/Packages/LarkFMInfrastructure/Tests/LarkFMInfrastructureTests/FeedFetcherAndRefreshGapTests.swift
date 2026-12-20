@@ -20,17 +20,9 @@ actor DelayedFeedFetcher: FeedFetching {
 
 struct FeedFetcherAndRefreshGapTests {
     private func fixtureBasic() throws -> Data {
-        var url = URL(fileURLWithPath: #filePath)
-        for _ in 0..<12 {
-            url.deleteLastPathComponent()
-            let marker = url.appendingPathComponent("packages/contracts/feeds/native-v1/SPEC.md")
-            if FileManager.default.fileExists(atPath: marker.path) {
-                return try Data(contentsOf: url.appendingPathComponent(
-                    "packages/contracts/feeds/native-v1/fixtures/feed-basic-rss20/input.xml"
-                ))
-            }
-        }
-        throw PersistenceError.notFound
+        try Data(contentsOf: repositoryRoot().appendingPathComponent(
+            "packages/contracts/feeds/native-v1/fixtures/feed-basic-rss20/input.xml"
+        ))
     }
 
     @Test @MainActor func invalidateDuringRefreshYieldsStaleDiscarded() async throws {

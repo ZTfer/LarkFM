@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**L6 联网**（L5 + Flutter 对齐的 Auth/同步引擎：邮箱登录、pull/push、墓碑、token refresh、登出仅清 sync meta/墓碑、换号清用户态库、5 分钟周期与播放防抖；契约见 `packages/contracts/sync/native-v1`）。可在 macOS 上开发与开窗；实机 Supabase 联调与 deb/rpm 在具备凭据/Linux 构建机时验证。
+当前阶段：**L6 联网**（L5 + Flutter 对齐的 Auth/同步引擎：邮箱登录、pull/push、墓碑、token refresh、退出保留待同步删除记录、换号清用户态库、5 分钟周期与播放防抖；契约见 `packages/contracts/sync/native-v1`）。可在 macOS 上开发与开窗；实机 Supabase 联调与 deb/rpm 在具备凭据/Linux 构建机时验证。
 
 ## 工具链（已冻结）
 
@@ -99,26 +99,11 @@ export SUPABASE_URL="https://YOUR_PROJECT.supabase.co"
 export SUPABASE_ANON_KEY="YOUR_ANON_KEY"
 ```
 
-占位 / 空值时跳过 Auth 初始化（设置页显示「未配置」）。会话存 OS keyring；契约与黄金用例见 [`packages/contracts/sync/native-v1`](../../packages/contracts/sync/native-v1/SPEC.md)。
+占位 / 空值时跳过 Auth 初始化（设置页显示「未配置」）。会话存 OS keyring；契约与黄金用例见 [`packages/contracts/sync/native-v1`](../../packages/contracts/sync/native-v1/cases/)。
 
 退出保留本地资料和该账号的待发送删除记录。同一账号再次登录时继续发送，直到服务端确认。新版 SQLite 迁移会重置增量游标，让首次同步拉取现有播客的云端键。既有云端映射和待发送删除记录会保留。
 
 ## 文档
 
-- 功能迁移计划：[Linux MyGo 功能迁移计划](../../docs/superpowers/plans/2026-11-16_linux_mygo_migration_plan.md)
 - L6 验收记录：[2026-11-16_linux_mygo_L6.md](../../docs/superpowers/records/2026-11-16_linux_mygo_L6.md)
-- 产品规则：[MVP 范围](../../docs/superpowers/specs/2026-10-29_mvp_scope.md)
-- 架构：[全原生客户端技术方案](../../docs/superpowers/specs/2026-10-29-native-platform-architecture.md)
 - 原生与旧 Flutter 同步调试：[sync_debug_guide.md](../../docs/debugging/sync_debug_guide.md)
-
-## 交付门
-
-改动本目录时，在宣告完成前实跑：
-
-```bash
-cd apps/linux-mygo
-CGO_ENABLED=0 go test ./...
-go tool mygo vet .
-```
-
-预期：`go test` 全部通过（退出码 0）。`mygo build` / Linux 开窗在具备 GTK 的机器上验证；macOS 上 `mygo build` 产出的是 macOS 包，用于开发机冒烟，不替代 Linux 验收。

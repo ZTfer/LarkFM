@@ -2,7 +2,7 @@
 
 # LarkFM
 
-LarkFM 是按平台独立实现的播客客户端，采用 monorepo 组织。当前聚焦 [`apps/apple`](apps/apple) 中使用 Swift + SwiftUI 的 macOS 客户端。Linux 暂定 MyGo + Go，[`apps/linux-mygo`](apps/linux-mygo) 已进入 L6（登录、pull/push、墓碑）。Windows 沿用 C# + .NET + WinUI 3 方案，待 Apple 客户端稳定后启动。Android 计划使用 Kotlin + Jetpack Compose。旧 Flutter 客户端 [`apps/desktop`](apps/desktop) 暂停开发，保留作功能与业务逻辑参考。当前方案见 [全原生客户端技术方案](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)。
+LarkFM 是按平台独立实现的播客客户端，采用 monorepo 组织。当前聚焦 [`apps/apple`](apps/apple) 中使用 Swift + SwiftUI 的 macOS 客户端。Linux 暂定 MyGo + Go，[`apps/linux-mygo`](apps/linux-mygo) 已进入 L6（登录、pull/push、墓碑）。Windows 沿用 C# + .NET + WinUI 3 方案，待 Apple 客户端稳定后启动。Android 计划使用 Kotlin + Jetpack Compose。旧 Flutter 客户端 [`apps/desktop`](apps/desktop) 暂停开发，保留作功能与业务逻辑参考。
 
 ## 功能特性
 
@@ -64,7 +64,7 @@ apps/
 ├── android/          # 原生 Android 客户端（目录骨架，无 Gradle 工程）
 └── linux-mygo/       # Linux 暂定实现，MyGo + Go，当前 L6
 packages/
-├── contracts/        # native-v1 的 feed、behavior、sync 文本；api/ 与 parity/ 仍空
+├── contracts/        # native-v1 的 feed、behavior、sync 测试数据；api/ 与 parity/ 仍空
 ├── design/           # 品牌设计语义与资产，生成器按实际需要实施
 └── i18n/             # 共享文案 key 与翻译源（第二阶段）
 supabase/             # native-v1 云同步表与行级权限
@@ -91,9 +91,10 @@ apps/desktop/integration/    # 远端同步集成测试
 (cd apps/desktop && dart run build_runner build --delete-conflicting-outputs)
 ```
 
+Flutter 中的 TinyCast 存储标识保留用于读取已有资料库和设置。
+
 ## 文档
 
-- [AGENTS.md](AGENTS.md)：编码约定、架构规范与完整文档索引，所有开发者和 AI agent 的根级入口
 - [apps/desktop/README.md](apps/desktop/README.md)：运行旧 Flutter 客户端的命令
 - [apps/apple/README.md](apps/apple/README.md) / [apps/linux-mygo/README.md](apps/linux-mygo/README.md) / [apps/android/README.md](apps/android/README.md)：各原生客户端与当前阶段
 - [docs/README.md](docs/README.md)：按任务组织的完整文档索引
@@ -103,44 +104,9 @@ apps/desktop/integration/    # 远端同步集成测试
 - [docs/guides/audio_download_usage.md](docs/guides/audio_download_usage.md)：下载与缓存清理 API
 - [docs/theme/overview.md](docs/theme/overview.md)：HOCON 主题系统的加载流程与使用方式
 - [docs/reference/platform_permissions.md](docs/reference/platform_permissions.md)：各平台权限、沙盒与文件访问说明
-- [docs/superpowers/specs/2026-10-29-native-platform-architecture.md](docs/superpowers/specs/2026-10-29-native-platform-architecture.md)：平台选型、共享契约与交付阶段
-- MVP 开发文档：[范围与产品规则](docs/superpowers/specs/2026-10-29_mvp_scope.md)、[分阶段交付计划](docs/superpowers/plans/2026-10-29_mvp_delivery_plan.md)、[验收清单](docs/superpowers/specs/2026-10-29_mvp_acceptance.md)。范围规则仍然有效。验收是否通过以清单中的记录为准，不因代码存在而视为已验收。
-- [docs/superpowers/specs/2026-10-27-rename-plan.md](docs/superpowers/specs/2026-10-27-rename-plan.md)：项目改名记录与有意冻结的存储标识符
+- [共享用例](packages/contracts/README.md)
 
 ## 交付前检查
 
-按本次改动的目录选择交付门。同一次改了多端，对应的门都要跑。
-
-Apple（`apps/apple/`），当前聚焦 macOS：
-
-```bash
-swift test --package-path apps/apple/Packages/LarkFMCore
-swift test --package-path apps/apple/Packages/LarkFMInfrastructure
-xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme LarkFM-macOS -destination 'platform=macOS' build
-```
-
-Flutter 参考实现（`apps/desktop/`）：
-
-```bash
-cd apps/desktop
-flutter analyze   # 末行 No issues found!
-flutter test      # 末行 All tests passed!
-```
-
-Linux MyGo（`apps/linux-mygo/`）：
-
-```bash
-cd apps/linux-mygo
-CGO_ENABLED=0 go test ./...
-go tool mygo vet .
-```
-
-通过标准：`swift test` 与 `go test` 退出码 `0`；`xcodebuild` 末行 `** BUILD SUCCEEDED **`；Flutter 末行与上面一致。Flutter 里已有的 skipped 不阻断，但新增 skip 要写明原因。
-
-Agent 交付总结要记下命令、关键结果行和退出码。详见 [AGENTS.md](AGENTS.md#交付前检查)。
-
-### CI 策略
-
-本项目当前**未接入托管 CI**（无 GitHub Actions / GitLab CI 流水线）。交付验收是改动路径对应的本地门。
-
-该取舍为有意保留：项目处于早期迭代阶段，测试套件与多平台构建矩阵尚未完全稳定，强制 CI 门会引入过高维护成本。如未来接入 CI，最小流水线应按路径分别调用 Flutter、Apple 与 Linux 命令。
+在仓库根目录运行 `python3 scripts/check.py`。默认检查相对 HEAD 的改动，包括未跟踪文件。
+用 `--base <ref>` 指定比较起点，`--all` 跑全部平台的本地检查，`--ios` 追加模拟器构建，`--lint-only` 只运行仓库静态检查。

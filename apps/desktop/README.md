@@ -37,4 +37,3 @@ dart run build_runner build --delete-conflicting-outputs
 - [云同步调试](../../docs/debugging/sync_debug_guide.md)
 - [主题系统](../../docs/theme/overview.md)
 - [平台权限](../../docs/reference/platform_permissions.md)
-- [Monorepo 设计](../../docs/superpowers/specs/2026-10-22-native-monorepo-design.md)

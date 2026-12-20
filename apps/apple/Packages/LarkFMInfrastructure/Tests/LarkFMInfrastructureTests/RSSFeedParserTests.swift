@@ -97,18 +97,6 @@ private func fixtureDirectory(_ id: String) throws -> URL {
     return root.appendingPathComponent("packages/contracts/feeds/native-v1/fixtures/\(id)")
 }
 
-private func repositoryRoot(filePath: String = #filePath) throws -> URL {
-    var url = URL(fileURLWithPath: filePath)
-    for _ in 0..<12 {
-        url.deleteLastPathComponent()
-        let marker = url.appendingPathComponent("packages/contracts/feeds/native-v1/SPEC.md")
-        if FileManager.default.fileExists(atPath: marker.path) {
-            return url
-        }
-    }
-    throw PersistenceError.notFound
-}
-
 private struct ExpectedFeed: Decodable {
     let title: String
     let link: String?

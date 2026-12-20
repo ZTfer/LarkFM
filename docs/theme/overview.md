@@ -166,4 +166,3 @@ SizedBox(height: theme.spacingMd);
 
 - [颜色系统使用指南](./colors.md)
 - [字体排版使用指南](./typography.md)
-- 项目编码约定：[`.agents/rules/ai-rules-for-flutter-and-dart.md`](../../.agents/rules/ai-rules-for-flutter-and-dart.md)

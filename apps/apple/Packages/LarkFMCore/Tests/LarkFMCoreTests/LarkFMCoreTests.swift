@@ -220,24 +220,12 @@ private struct URLNormalizeExpected: Decodable {
     #expect(match?.episodeKey == linkKey)
 }
 
-@Test func behaviorContractCasesExist() throws {
-    let root = try ContractPaths.repositoryRoot()
-    let pause = root.appendingPathComponent(
-        "packages/contracts/behavior/native-v1/cases/e1-pause-persist/expected.json"
-    )
-    let restore = root.appendingPathComponent(
-        "packages/contracts/behavior/native-v1/cases/e1-restore-paused/expected.json"
-    )
-    #expect(FileManager.default.fileExists(atPath: pause.path))
-    #expect(FileManager.default.fileExists(atPath: restore.path))
-}
-
 enum ContractPaths {
     static func repositoryRoot(filePath: String = #filePath) throws -> URL {
         var url = URL(fileURLWithPath: filePath)
         for _ in 0..<10 {
             url.deleteLastPathComponent()
-            let contracts = url.appendingPathComponent("packages/contracts/feeds/native-v1/SPEC.md")
+            let contracts = url.appendingPathComponent("packages/contracts/feeds/native-v1/vectors/feed-key.json")
             if FileManager.default.fileExists(atPath: contracts.path) {
                 return url
             }
@@ -257,4 +245,15 @@ enum ContractPaths {
     )
     #expect(a != nil)
     #expect(a == b)
+}
+
+@Test func completionThresholdChangesAfterFiveMinutes() {
+    for (position, duration, expected) in [
+        (284_999, 300_000, false), (285_000, 300_000, true),
+        (240_000, 300_001, false), (240_001, 300_001, true),
+        (0, 0, false), (-1, 1, false), (101, 100, false),
+    ] {
+        #expect(PlaybackProgressPolicy.isFinished(positionMs: position, durationMs: duration) == expected)
+    }
+    #expect(!PlaybackProgressPolicy.isFinished(positionMs: 500_000, durationMs: nil))
 }

@@ -10,8 +10,7 @@
 
 ## 建议一并处理
 
-- 从公开内容里拿掉已跟踪的 IDE / agent 目录：`.agents/`、`.trae/`、`.qoder/`（含较大的 repowiki 记录），以及 `.archify` 下体积较大的 html。
-- 在 README 里说明 Flutter 里保留的 TinyCast 旧存储标识是有意冻结的，详见 `docs/superpowers/specs/2026-10-27-rename-plan.md`。
+- 从公开内容里拿掉已跟踪的 IDE / agent 目录：`.qoder/`（含较大的 repowiki 记录），以及 `.archify` 下体积较大的 html。
 - 按需补充 `CONTRIBUTING`、issue 模板或 CI（当前是有意不接托管 CI）。
 
 ## 已经可以保留
