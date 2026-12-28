@@ -7,6 +7,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
     let title: String
     let summary: String?
     let pubDate: Date?
+    let storageSize: String?
     let durationMs: Int?
     let artworkURL: String?
     let playbackStatus: PlaybackStatus?
@@ -23,6 +24,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         title: String,
         summary: String? = nil,
         pubDate: Date? = nil,
+        storageSize: String? = nil,
         durationMs: Int? = nil,
         artworkURL: String? = nil,
         playbackStatus: PlaybackStatus? = nil,
@@ -38,6 +40,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         self.title = title
         self.summary = summary
         self.pubDate = pubDate
+        self.storageSize = storageSize
         self.durationMs = durationMs
         self.artworkURL = artworkURL
         self.playbackStatus = playbackStatus
@@ -59,8 +62,8 @@ struct EpisodeFeedRow<MenuContent: View>: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if let pubDate {
-                        Text(PlaybackFormatting.relativeTime(from: pubDate))
+                    if let caption = storageSize ?? pubDate.map({ PlaybackFormatting.relativeTime(from: $0) }) {
+                        Text(caption)
                             .font(.system(size: 10))
                             .foregroundStyle(.primary.opacity(0.3))
                     }
@@ -108,9 +111,9 @@ struct EpisodeFeedRow<MenuContent: View>: View {
                 }
             }
         }
-        .padding(.vertical, isPodcastDetail ? 0 : 4)
+        .padding(.vertical, isPodcastDetail || storageSize != nil ? 0 : 4)
         .overlay(alignment: .bottom) {
-            if !isPodcastDetail {
+            if !isPodcastDetail && storageSize == nil {
                 Rectangle()
                     .fill(Color.primary.opacity(0.08))
                     .frame(height: 0.5)
@@ -127,7 +130,8 @@ struct EpisodeFeedRow<MenuContent: View>: View {
             if !displaySummary.isEmpty {
                 Text(displaySummary)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(storageSize == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary.opacity(0.42)))
+                    .lineSpacing(storageSize == nil ? 0 : 2)
                     .lineLimit(3)
             }
         }

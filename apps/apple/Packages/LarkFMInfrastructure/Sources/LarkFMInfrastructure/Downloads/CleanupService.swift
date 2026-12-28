@@ -3,11 +3,15 @@ import LarkFMCore
 
 public enum CleanupScope: Hashable, Sendable {
     case episode(feedKey: FeedKey, episodeKey: EpisodeKey)
+    case selection(Set<String>)
     case podcast(FeedKey)
     case keepNewest(feedKey: FeedKey, count: Int)
     case globalPlayedDownloads
+    case artwork
     case allCaches
     case globalKeepNewest(Int)
+
+    var includesArtwork: Bool { self == .allCaches || self == .artwork }
 }
 
 public struct CleanupEstimate: Hashable, Sendable {
@@ -30,6 +34,7 @@ public final class CleanupService {
     private let episodeState: () -> (any EpisodeStateRepository)?
     private let currentPlayback: () -> EpisodePlaybackIdentity?
     private let artwork: ArtworkImageLoader
+    private let storeURL: URL?
     private let episodeDate: (FeedKey, EpisodeKey) async -> Date?
     private let subscriptionEpisodes: (FeedKey) async throws -> [EpisodeSnapshot]
 
@@ -41,6 +46,7 @@ public final class CleanupService {
         currentPlayback: @escaping () -> EpisodePlaybackIdentity?,
         subscriptionEpisodes: @escaping (FeedKey) async throws -> [EpisodeSnapshot],
         episodeDate: @escaping (FeedKey, EpisodeKey) async -> Date? = { _, _ in nil },
+        storeURL: URL? = nil,
         artwork: ArtworkImageLoader = .shared
     ) {
         self.downloads = downloads
@@ -51,21 +57,32 @@ public final class CleanupService {
         self.subscriptionEpisodes = subscriptionEpisodes
         self.episodeDate = episodeDate
         self.artwork = artwork
+        self.storeURL = storeURL
     }
 
     public func usage() async -> (audio: Int64, artwork: Int64) {
-        async let audio = Task.detached(priority: .utility) { [files] in
-            files.listRelativeFiles().compactMap { files.byteSize(relativePath: $0) }.reduce(0, +)
+        let snapshot = await storageSnapshot()
+        return (snapshot.audio, snapshot.artwork)
+    }
+
+    public func storageSnapshot() async -> StorageSnapshot {
+        let assets = downloads.assets
+        let artworkBytes = await artwork.diskUsage().bytes
+        return await Task.detached(priority: .utility) { [files, storeURL] in
+            StorageSnapshot(assets: assets, files: files, artworkBytes: artworkBytes, storeURL: storeURL)
         }.value
-        return await (audio, artwork.diskUsage().bytes)
     }
 
     public func estimate(_ scope: CleanupScope) async -> CleanupEstimate {
         let targets = (try? await candidates(for: scope)) ?? []
         let protected = targets.filter { isProtected($0) }.count
         let removable = targets.filter { !isProtected($0) }
-        let bytes = removable.compactMap(\.byteSize).reduce(Int64(0), +)
-        let images = scope == .allCaches ? await artwork.diskUsage() : (files: 0, bytes: Int64(0))
+        let bytes = await Task.detached(priority: .utility) { [files] in
+            removable.reduce(Int64(0)) { sum, asset in
+                sum + (asset.relativePath.flatMap { files.byteSize(relativePath: $0) } ?? 0)
+            }
+        }.value
+        let images = scope.includesArtwork ? await artwork.diskUsage() : (files: 0, bytes: Int64(0))
         return CleanupEstimate(
             candidateCount: removable.count + images.files,
             estimatedBytes: bytes + images.bytes,
@@ -103,7 +120,7 @@ public final class CleanupService {
                 failures.append(String(describing: error))
             }
         }
-        if scope == .allCaches {
+        if scope.includesArtwork {
             let images = await artwork.clearDisk()
             removed += images.files
             freed += images.bytes
@@ -133,12 +150,16 @@ public final class CleanupService {
     }
 
     private func candidates(for scope: CleanupScope) async throws -> [DownloadAssetSnapshot] {
-        let assets = try await store.listAssets()
+        let assets = scope == .artwork ? [] : try await store.listAssets()
         switch scope {
+        case .artwork:
+            return []
         case .episode(let feedKey, let episodeKey):
             return assets.filter {
                 $0.feedKey == feedKey && $0.episodeKey.rawValue == episodeKey.rawValue
             }
+        case .selection(let ids):
+            return assets.filter { $0.isValid && ids.contains($0.id) }
         case .podcast(let feedKey):
             return assets.filter { $0.feedKey == feedKey }
         case .keepNewest(let feedKey, let count):

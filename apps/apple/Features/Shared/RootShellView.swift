@@ -11,6 +11,7 @@ extension FocusedValues {
 struct RootShellView: View {
     @Bindable var services: ApplicationServices
     @State private var model: RootShellViewModel
+    @State private var storageMode: StorageMode = .episodes
     @State private var downloadPodcast: SubscriptionSnapshot?
     @State private var downloadRemovalError: String?
     @State private var refreshFeedbackDismissed = false
@@ -365,7 +366,12 @@ struct RootShellView: View {
                     historyDetail
                         .task(id: services.libraryRevision) { await library.loadHistory(reset: true) }
                 case .downloads:
-                    DownloadsView(services: services)
+                    DownloadsView(
+                        services: services,
+                        subscriptions: library.activeSubscriptions + library.cancelledSubscriptions,
+                        mode: $storageMode,
+                        onOpen: model.presentEpisode
+                    )
                 case .settings:
                     #if os(macOS)
                     // macOS settings live in the Settings scene; keep queue as fallback.
@@ -415,7 +421,7 @@ struct RootShellView: View {
     private var showsLibraryDesign: Bool {
         guard !model.showingSearch, model.detailEpisode == nil else { return false }
         switch library.selection {
-        case .library, .subscription: return true
+        case .library, .subscription, .downloads: return true
         default: return false
         }
     }

@@ -5,6 +5,7 @@ import ImageIO
 /// Serves downsampled artwork thumbnails so list scrolling never decodes full-size images on the main thread.
 public actor ArtworkImageLoader {
     public static let shared = ArtworkImageLoader()
+    public static let diskCacheDidChange = Notification.Name("LarkFM.artworkDiskCacheDidChange")
 
     public enum LoaderError: Error {
         case httpStatus(Int)
@@ -62,6 +63,7 @@ public actor ArtworkImageLoader {
                 failures.append(error.localizedDescription)
             }
         }
+        if total > 0 { NotificationCenter.default.post(name: Self.diskCacheDidChange, object: self) }
         return (total, bytes, failures)
     }
 
@@ -90,7 +92,9 @@ public actor ArtworkImageLoader {
             throw LoaderError.httpStatus(http.statusCode)
         }
         let image = try Self.downsample(data: data, maxPixelSize: maxPixelSize)
-        try? diskCache?.store(data, for: url)
+        if let diskCache, (try? diskCache.store(data, for: url)) != nil {
+            NotificationCenter.default.post(name: Self.diskCacheDidChange, object: self)
+        }
         return image
     }
 

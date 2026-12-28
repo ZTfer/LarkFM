@@ -228,7 +228,8 @@ public final class ApplicationServices {
                 },
                 episodeDate: { feedKey, episodeKey in
                     try? await repository.episode(feedKey: feedKey, episodeKey: episodeKey)?.pubDate
-                }
+                },
+                storeURL: configuration.inMemory ? nil : configuration.storeURL
             )
 
             let refresh = FeedRefreshCoordinator(
@@ -702,11 +703,15 @@ public final class ApplicationServices {
 
     @discardableResult
     public func removeEpisodeDownload(_ episode: EpisodeSnapshot) async -> CleanupReport {
+        await cleanUpDownloads(.episode(feedKey: episode.feedKey, episodeKey: episode.episodeKey))
+    }
+
+    public func cleanUpDownloads(_ scope: CleanupScope) async -> CleanupReport {
         guard let cleanupService, beginLibraryWrite() else {
             return CleanupReport(removedFiles: 0, skippedProtected: 0, freedBytes: 0, failures: ["Store unavailable"])
         }
         defer { endLibraryWrite() }
-        let report = await cleanupService.perform(.episode(feedKey: episode.feedKey, episodeKey: episode.episodeKey))
+        let report = await cleanupService.perform(scope)
         downloadRevision &+= 1
         return report
     }

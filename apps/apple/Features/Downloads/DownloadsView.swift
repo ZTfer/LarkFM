@@ -3,148 +3,97 @@ import LarkFMInfrastructure
 import SwiftUI
 
 struct DownloadsView: View {
-    @Bindable var services: ApplicationServices
-    @State private var audioBytes: Int64 = 0
-    @State private var artworkBytes: Int64 = 0
-    @State private var podcasts: [SubscriptionSnapshot] = []
+    let services: ApplicationServices
+    let subscriptions: [SubscriptionSnapshot]
+    @Binding var mode: StorageMode
+    let onOpen: (EpisodeSnapshot) -> Void
+
+    @State private var snapshot: StorageSnapshot?
+    @State private var artworkRevision: UInt64 = 0
+    @State private var metadata: [String: EpisodeSnapshot] = [:]
+    @State private var editing = false
+    @State private var selected: Set<String> = []
     @State private var cleanupConfirm: CleanupScope?
     @State private var cleanupEstimate: CleanupEstimate?
     @State private var lastReport: CleanupReport?
+    @State private var busy = false
     @State private var missingDownload = false
 
+    private var coordinator: DownloadCoordinator? { services.downloadCoordinator }
+
+    private struct Revision: Equatable {
+        let assets: UInt64
+        let artwork: UInt64
+        let downloads: UInt64
+        let library: UInt64
+        let transfers: [DownloadJobStatus]
+    }
+
+    private var revision: Revision {
+        Revision(
+            assets: coordinator?.assetRevision ?? 0,
+            artwork: artworkRevision,
+            downloads: services.downloadRevision,
+            library: services.libraryRevision,
+            transfers: coordinator?.jobs.map(\.status) ?? []
+        )
+    }
+
+    private var visibleEpisodes: [StorageSnapshot.Episode] {
+        if case .podcast(let key) = mode {
+            return snapshot?.podcasts.first { $0.id == key }?.episodes ?? []
+        }
+        return snapshot?.episodes ?? []
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if let report = lastReport {
-                Text(
-                    "Removed \(report.removedFiles), skipped \(report.skippedProtected), freed \(byteLabel(report.freedBytes))"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(8)
-                if let failure = report.failures.first {
-                    Text(UserFacingText.message(failure))
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            List {
-                Section("Active") {
-                    let jobs = services.downloadCoordinator?.jobs ?? []
-                    if jobs.isEmpty {
-                        Text("No active downloads")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(jobs) { job in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(job.title.isEmpty ? String(localized: "Untitled") : job.title)
-                                ProgressView(value: job.progress)
-                                HStack {
-                                    Text(UserFacingText.downloadStatus(job.status))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    if job.status == .downloading || job.status == .pending {
-                                        Button("Pause") {
-                                            Task {
-                                                await services.downloadCoordinator?.pause(
-                                                    feedKey: job.feedKey,
-                                                    episodeKey: job.episodeKey
-                                                )
-                                            }
-                                        }
-                                        .buttonStyle(.borderless)
-                                    }
-                                    if job.status == .paused || job.status == .failed {
-                                        Button("Resume") {
-                                            Task {
-                                                await services.downloadCoordinator?.resume(
-                                                    feedKey: job.feedKey,
-                                                    episodeKey: job.episodeKey
-                                                )
-                                            }
-                                        }
-                                        .buttonStyle(.borderless)
-                                    }
-                                    Button("Cancel", role: .destructive) {
-                                        Task {
-                                            await services.downloadCoordinator?.cancel(
-                                                feedKey: job.feedKey,
-                                                episodeKey: job.episodeKey
-                                            )
-                                        }
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                                if let error = job.errorMessage {
-                                    Text(UserFacingText.message(error))
-                                        .font(.caption2)
-                                        .foregroundStyle(.red)
-                                }
-                            }
+        VStack(spacing: 16) {
+            if let snapshot {
+                StorageHeader(snapshot: snapshot)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                controls
+                    .padding(.horizontal, 16)
+                    .disabled(busy)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        if let lastReport { reportView(lastReport) }
+                        if let coordinator, !coordinator.jobs.isEmpty {
+                            ActiveDownloadsView(coordinator: coordinator)
                         }
+                        downloads(snapshot)
                     }
+                    .padding(.horizontal, 16)
                 }
-
-                Section("Completed") {
-                    let assets = (services.downloadCoordinator?.assets ?? []).filter(\.isValid)
-                    if assets.isEmpty {
-                        Text("No downloaded episodes")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(assets) { asset in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(asset.title.isEmpty ? String(localized: "Untitled") : asset.title)
-                                    if let size = asset.byteSize {
-                                        Text(byteLabel(size))
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                Button("Play Offline") {
-                                    Task {
-                                        missingDownload = !(await services.playDownloaded(asset))
-                                    }
-                                }
-                                .buttonStyle(.borderless)
-                                Button("Delete") {
-                                    prepareCleanup(.episode(feedKey: asset.feedKey, episodeKey: asset.episodeKey))
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                        }
-                    }
-                }
-
-                Section("Cleanup") {
-                    LabeledContent("Offline Audio", value: byteLabel(audioBytes))
-                    LabeledContent("Artwork Cache", value: byteLabel(artworkBytes))
-                    Menu("Clean Up…") {
-                        Button("Clear All Caches…") { prepareCleanup(.allCaches) }
-                        Button("Remove Played Downloads…") { prepareCleanup(.globalPlayedDownloads) }
-                        Button("Keep Newest 5 Downloads…") { prepareCleanup(.globalKeepNewest(5)) }
-                        Button("Keep Newest 10 Downloads…") { prepareCleanup(.globalKeepNewest(10)) }
-                        if !podcasts.isEmpty {
-                            Menu("Remove Downloads by Podcast") {
-                                ForEach(podcasts) { podcast in
-                                    Button(podcast.feed?.title ?? podcast.feedKey.rawValue) {
-                                        prepareCleanup(.podcast(podcast.feedKey))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                .id(mode)
+                .contentMargins(.bottom, services.playback?.current == nil ? 12 : 88, for: .scrollContent)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .task {
+            let changes = NotificationCenter.default.notifications(named: ArtworkImageLoader.diskCacheDidChange)
+            for await _ in changes.map({ _ in () }) {
+                artworkRevision &+= 1
+            }
+        }
+        .task(id: [coordinator?.assetRevision ?? 0, services.libraryRevision]) {
+            let ids = Set(coordinator?.assets.filter(\.isValid).map(\.id) ?? [])
+            guard let episodes = try? await services.episodes(withIDs: ids), !Task.isCancelled else { return }
+            metadata = Dictionary(uniqueKeysWithValues: episodes.map { ($0.compositeKey, $0) })
+        }
+        .task(id: revision) {
+            // Coalesce status changes during batch transfers, ignoring progress ticks.
+            if snapshot != nil {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            }
+            await reload()
+        }
+        .onChange(of: mode) { _, _ in finishEditing() }
         .alert("Download Unavailable", isPresented: $missingDownload) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("The downloaded audio is missing. Download the episode again to play it offline.")
-        }
-        .task(id: services.downloadCoordinator?.assetRevision) {
-            await reloadUsage()
         }
         .confirmationDialog(
             cleanupDialogTitle,
@@ -156,11 +105,11 @@ struct DownloadsView: View {
             presenting: cleanupConfirm
         ) { scope in
             Button("Clean Up", role: .destructive) {
+                busy = true
                 Task {
-                    lastReport = await services.cleanupService?.perform(scope)
-                    cleanupConfirm = nil
-                    services.downloadRevision &+= 1
-                    await reloadUsage()
+                    lastReport = await services.cleanUpDownloads(scope)
+                    finishEditing()
+                    busy = false
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -171,31 +120,218 @@ struct DownloadsView: View {
         }
     }
 
-    private func prepareCleanup(_ scope: CleanupScope) {
-        Task {
-            cleanupEstimate = await services.cleanupService?.estimate(scope)
-            cleanupConfirm = scope
+    private var controls: some View {
+        HStack(spacing: 12) {
+            if editing {
+                let allIDs = Set(visibleEpisodes.map(\.id))
+                Button(selected == allIDs ? "Deselect All" : "Select All") {
+                    selected = selected == allIDs ? [] : allIDs
+                }
+                .disabled(allIDs.isEmpty)
+                if mode == .episodes || mode == .podcasts {
+                    Menu("Clean Up…") {
+                        Button("Clear Artwork Cache…") { prepareCleanup(.artwork) }
+                        Button("Remove Played Downloads…") { prepareCleanup(.globalPlayedDownloads) }
+                        Button("Keep Newest 5 Downloads…") { prepareCleanup(.globalKeepNewest(5)) }
+                        Button("Keep Newest 10 Downloads…") { prepareCleanup(.globalKeepNewest(10)) }
+                        Divider()
+                        Button("Clear All Caches…", role: .destructive) { prepareCleanup(.allCaches) }
+                    }
+                    .fixedSize()
+                }
+                Spacer(minLength: 0)
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else if !selected.isEmpty {
+                    Text("\(selected.count) selected").foregroundStyle(.secondary).lineLimit(1)
+                }
+                Button("Delete", role: .destructive) { prepareCleanup(.selection(selected)) }
+                    .foregroundStyle(selected.isEmpty ? Color.secondary : Color.red)
+                    .disabled(selected.isEmpty)
+                Button("Done", action: finishEditing)
+            } else {
+                if case .podcast(let key) = mode {
+                    Button { mode = .podcasts } label: {
+                        Label(feed(for: key)?.title ?? String(localized: "Podcasts"), systemImage: "chevron.left")
+                            .lineLimit(1)
+                    }
+                    .help("Podcasts")
+                } else {
+                    StorageModePicker(mode: $mode)
+                }
+                Spacer()
+                if busy { ProgressView().controlSize(.small) }
+                Button("Edit") { editing = true }
+            }
+        }
+        .font(.system(size: 12))
+        .buttonStyle(.plain)
+        .frame(height: 24)
+    }
+
+    @ViewBuilder
+    private func downloads(_ snapshot: StorageSnapshot) -> some View {
+        if snapshot.episodes.isEmpty {
+            if coordinator?.jobs.isEmpty != false {
+                ContentUnavailableView("No downloaded episodes", systemImage: "externaldrive")
+                    .frame(maxWidth: .infinity, minHeight: 180)
+            }
+        } else if mode == .podcasts {
+            ForEach(snapshot.podcasts) { group in
+                let podcast = feed(for: group.id)
+                let title = podcast?.title ?? group.id.rawValue
+                HStack(alignment: .top, spacing: 8) {
+                    if editing { selectionToggle(title, ids: Set(group.episodes.map(\.id))) }
+                    PodcastLibraryRow(
+                        title: title,
+                        metadata: podcastMetadata(group),
+                        summary: podcast?.summary,
+                        artworkURL: podcast?.artworkURL ?? group.episodes.first.flatMap { metadata[$0.id]?.artworkURL },
+                        onOpen: {
+                            if editing { toggleSelection(Set(group.episodes.map(\.id))) }
+                            else { mode = .podcast(group.id) }
+                        }
+                    ) {
+                        Button("Episodes") { mode = .podcast(group.id) }
+                        Button("Remove Downloads…", role: .destructive) { prepareCleanup(.podcast(group.id)) }
+                    }
+                }
+                if group.id != snapshot.podcasts.last?.id {
+                    divider(inset: PodcastLibraryMetrics.dividerInset)
+                }
+            }
+        } else {
+            let episodes = visibleEpisodes
+            ForEach(episodes) { item in
+                episodeRow(item)
+                if item.id != episodes.last?.id { divider(inset: 52) }
+            }
         }
     }
 
-    private func reloadUsage() async {
-        if let usage = await services.cleanupService?.usage() {
-            audioBytes = usage.audio
-            artworkBytes = usage.artwork
+    private func episodeRow(_ item: StorageSnapshot.Episode) -> some View {
+        let asset = item.asset
+        let episode = metadata[item.id]
+        let title = episode?.title ?? asset.title
+        return HStack(alignment: .top, spacing: 8) {
+            if editing { selectionToggle(title, ids: [item.id]) }
+            EpisodeFeedRow(
+                title: title,
+                summary: episode?.summary,
+                storageSize: byteLabel(item.bytes),
+                durationMs: episode?.durationMs,
+                artworkURL: episode?.artworkURL ?? feed(for: asset.feedKey)?.artworkURL,
+                playbackStatus: services.playback?.current?.id == item.id ? services.playback?.status : nil,
+                onPlay: { play(asset) },
+                onOpen: editing ? { toggleSelection([item.id]) } : episode.map { value in { onOpen(value) } }
+            ) {
+                if let episode { Button("Details") { onOpen(episode) } }
+                Button("Play Offline") { play(asset, restart: true) }
+                Button("Remove Download", role: .destructive) {
+                    prepareCleanup(.episode(feedKey: asset.feedKey, episodeKey: asset.episodeKey))
+                }
+            }
         }
-        let downloads = Set(services.downloadCoordinator?.assets.map(\.feedKey) ?? [])
-        podcasts = ((try? await services.subscriptionRepository?.listSubscriptions(includingCancelled: true)) ?? [])
-            .filter { downloads.contains($0.feedKey) }
+    }
+
+    private func toggleSelection(_ ids: Set<String>) {
+        if ids.isSubset(of: selected) { selected.subtract(ids) }
+        else { selected.formUnion(ids) }
+    }
+
+    private func selectionToggle(_ title: String, ids: Set<String>) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { ids.isSubset(of: selected) },
+            set: { if $0 { selected.formUnion(ids) } else { selected.subtract(ids) } }
+        ))
+        .labelsHidden()
+        #if os(macOS)
+        .toggleStyle(.checkbox)
+        #endif
+    }
+
+    private func divider(inset: CGFloat) -> some View {
+        Rectangle().fill(Color.primary.opacity(0.08))
+            .frame(height: 0.5)
+            .padding(.leading, inset + (editing ? 24 : 0))
+            .accessibilityHidden(true)
+    }
+
+    private func reportView(_ report: CleanupReport) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text("Removed \(report.removedFiles), skipped \(report.skippedProtected), freed \(byteLabel(report.freedBytes))")
+                if let failure = report.failures.first { Text(UserFacingText.message(failure)) }
+            }
+            Spacer()
+            Button { lastReport = nil } label: { Image(systemName: "xmark") }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Close"))
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    private func feed(for key: FeedKey) -> FeedSnapshot? {
+        subscriptions.first { $0.feedKey == key }?.feed
+    }
+
+    private func podcastMetadata(_ group: StorageSnapshot.Podcast) -> String {
+        let size = byteLabel(group.bytes)
+        return group.episodes.count == 1
+            ? String(localized: "\(size) · 1 episode")
+            : String(localized: "\(size) · \(group.episodes.count) episodes")
+    }
+
+    private func byteLabel(_ bytes: Int64) -> String {
+        bytes.formatted(.byteCount(style: .file, spellsOutZero: false))
+    }
+
+    private func play(_ asset: DownloadAssetSnapshot, restart: Bool = false) {
+        if !restart, let playback = services.playback, playback.current?.id == asset.id {
+            playback.togglePlayPause()
+        } else {
+            Task { missingDownload = !(await services.playDownloaded(asset)) }
+        }
+    }
+
+    private func finishEditing() {
+        editing = false
+        selected.removeAll()
+    }
+
+    private func prepareCleanup(_ scope: CleanupScope) {
+        guard !busy, let cleanup = services.cleanupService else { return }
+        busy = true
+        Task {
+            cleanupEstimate = await cleanup.estimate(scope)
+            cleanupConfirm = scope
+            busy = false
+        }
+    }
+
+    private func reload() async {
+        guard let current = await services.cleanupService?.storageSnapshot(), !Task.isCancelled else { return }
+        let ids = Set(current.episodes.map(\.id))
+        snapshot = current
+        selected.formIntersection(ids)
+        if case .podcast(let key) = mode, !current.podcasts.contains(where: { $0.id == key }) {
+            mode = .podcasts
+        }
     }
 
     private var cleanupDialogTitle: String {
         switch cleanupConfirm {
         case .globalPlayedDownloads:
             return String(localized: "Remove downloaded episodes marked played?")
+        case .selection:
+            return String(localized: "Delete selected downloads?")
         case .episode:
             return String(localized: "Delete this download?")
         case .podcast:
             return String(localized: "Delete all downloads for this podcast?")
+        case .artwork:
+            return String(localized: "Clear cached artwork? Downloads will be kept.")
         case .allCaches:
             return String(localized: "Clear downloaded audio and artwork caches?")
         case .keepNewest, .globalKeepNewest:
@@ -204,12 +340,46 @@ struct DownloadsView: View {
             return String(localized: "Clean up downloads?")
         }
     }
-
-    private func byteLabel(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
 }
 
+private struct ActiveDownloadsView: View {
+    let coordinator: DownloadCoordinator
+
+    var body: some View {
+        ForEach(coordinator.jobs) { job in
+            VStack(alignment: .leading, spacing: 6) {
+                Text(job.title.isEmpty ? String(localized: "Untitled") : job.title)
+                    .lineLimit(2)
+                ProgressView(value: job.progress)
+                HStack {
+                    Text(UserFacingText.downloadStatus(job.status))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    switch job.status {
+                    case .downloading, .pending:
+                        Button("Pause") {
+                            Task { await coordinator.pause(feedKey: job.feedKey, episodeKey: job.episodeKey) }
+                        }
+                    case .paused, .failed:
+                        Button("Resume") {
+                            Task { await coordinator.resume(feedKey: job.feedKey, episodeKey: job.episodeKey) }
+                        }
+                    case .completed:
+                        EmptyView()
+                    }
+                    Button("Cancel", role: .destructive) {
+                        Task { await coordinator.cancel(feedKey: job.feedKey, episodeKey: job.episodeKey) }
+                    }
+                }
+                .buttonStyle(.borderless)
+                if let error = job.errorMessage {
+                    Text(UserFacingText.message(error)).font(.caption2).foregroundStyle(.red)
+                }
+            }
+        }
+    }
+}
 
 struct EpisodeBatchDownloadView: View {
     let services: ApplicationServices
