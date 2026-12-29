@@ -1,6 +1,6 @@
 import Foundation
 
-/// Flutter `sync_mappers.dart` field names for PostgREST string-row transport.
+/// Cloud field names for PostgREST string-row transport.
 public enum SyncCloudCodec: Sendable {
     // Podcast
     public static let id = "id"

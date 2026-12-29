@@ -1,7 +1,7 @@
 # Linux MyGo L6 验收记录
 
 - 日期：2026-11-16
-- 范围：Flutter 派生 sync/native-v1、邮箱 Auth、schema v6、同步引擎与 Mock 黄金用例
+- 范围：sync/native-v1、邮箱 Auth、schema v6、同步引擎与 Mock 黄金用例
 
 ## 命令与退出码
 
@@ -18,10 +18,10 @@
 - `persistence.SyncLibrary`：merge/push 本地读写；`ClearUserState` 清订阅/进度/收藏/队列/历史/map
 - 设置页账号区：登录/注册/退出/手动同步/上次同步时间；未配置时明确提示
 - Stage = L6；播放路径 10s 防抖；登录后 5 分钟周期
-- RSS 无 iTunes ID 时用合成 `itunes_id=lfm:<feed_key>` 对齐 Flutter upsert 冲突键
+- RSS 无 iTunes ID 时用合成 `itunes_id=lfm:<feed_key>` 对齐云端 upsert 冲突键
 
 ## 已知缺口
 
-- 未做 Google OAuth；与 Flutter 同账号实机双端冒烟仍需真机凭据
+- 未做 Google OAuth；同账号实机双端冒烟仍需真机凭据
 - deb/rpm / GTK 实机仍后置
-- 远端 schema 若与 Flutter 字段漂移需对照补丁
+- 远端 schema 若与本地字段漂移需对照补丁

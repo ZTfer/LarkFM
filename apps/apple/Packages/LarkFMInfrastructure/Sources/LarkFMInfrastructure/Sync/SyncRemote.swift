@@ -1,6 +1,6 @@
 import Foundation
 
-/// Flutter-aligned remote table access (PostgREST / mock).
+/// remote table access (PostgREST / mock).
 /// Row maps stay stringly-typed for PostgREST JSON; live client may widen later.
 public protocol SyncRemote: Sendable {
     func ensureProfile(userID: String, email: String) async throws

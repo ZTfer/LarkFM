@@ -10,7 +10,7 @@ var (
 	UpsertChunkSize = 500
 )
 
-// Remote is the PostgREST-facing sync transport (Flutter RemoteSyncDataSource).
+// Remote is the PostgREST-facing sync transport.
 type Remote interface {
 	EnsureProfile(userID, email string) error
 

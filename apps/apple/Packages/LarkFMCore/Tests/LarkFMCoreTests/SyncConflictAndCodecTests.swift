@@ -3,7 +3,7 @@ import Testing
 @testable import LarkFMCore
 
 struct SyncConflictAndCodecTests {
-    @Test func changedSinceMatchesFlutterRules() {
+    @Test func changedSinceMatchesSyncRules() {
         #expect(SyncConflictPolicy.changedSince(cloudID: nil, updatedAt: Date(), since: Date()) == true)
         #expect(SyncConflictPolicy.changedSince(cloudID: "", updatedAt: Date(), since: Date()) == true)
         #expect(SyncConflictPolicy.changedSince(cloudID: "1", updatedAt: nil, since: Date()) == true)
@@ -50,8 +50,8 @@ struct SyncConflictAndCodecTests {
         #expect(legacy == "https://legacy.example/rss")
     }
 
-    @Test func podcastPushFieldNamesMatchFlutterMapper() {
-        // Spot-check required keys used by SyncLocalBridge / Flutter podcastToCloudMap.
+    @Test func podcastPushFieldNamesMatchCloudSchema() {
+        // Spot-check required keys used by SyncLocalBridge.
         #expect(SyncCloudCodec.itunesID == "itunes_id")
         #expect(SyncCloudCodec.rssURLs == "rss_urls")
         #expect(SyncCloudCodec.lastUpdated == "last_updated")

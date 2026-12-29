@@ -30,8 +30,6 @@
 | `xcodebuild … -scheme LarkFM-macOS -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **` | 0 |
 | `xcodebuild … -scheme LarkFM-iOS -destination 'generic/platform=iOS Simulator' build` | `** BUILD SUCCEEDED **` | 0 |
 
-本次会话未修改 `apps/desktop/`，未跑 Flutter 交付门。
-
 ## 手工验收
 
 - macOS / iOS 空壳可构建；共享 `Features/Shared` 无 AppKit。

@@ -27,8 +27,6 @@
 | `xcodebuild … LarkFM-macOS … build` | `** BUILD SUCCEEDED **` | 0 |
 | `xcodebuild … LarkFM-iOS … build` | `** BUILD SUCCEEDED **` | 0 |
 
-未改 `apps/desktop/`，未跑 Flutter 门。
-
 ## 覆盖要点
 
 - 暂停补写位置；重启/restore 默认暂停且定位到已存毫秒

@@ -14,7 +14,7 @@ const (
 	SettingLastUserID     = "last_sync_user_id"
 )
 
-// SyncResultStatus mirrors Flutter SyncResultStatus.
+// SyncResultStatus describes the outcome of a sync cycle.
 type SyncResultStatus string
 
 const (

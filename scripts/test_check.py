@@ -1,6 +1,6 @@
 import unittest
 
-from check import APPLE, CONTRACTS, DART, GO, check_source, commit_errors, gates, portable
+from check import APPLE, CONTRACTS, GO, check_source, commit_errors, gates, portable
 
 
 class GateTests(unittest.TestCase):
@@ -28,8 +28,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(len(commands(APPLE + 'Features/X.swift')), 3)
         self.assertEqual(len(commands(APPLE + 'Apps/iOS/App.swift')), 4)
         self.assertEqual(len(commands(CONTRACTS + 'feeds/foo.json')), 5)
-        self.assertEqual(len(commands(APPLE, GO, DART)), 7)
-        self.assertEqual(commands(DART), [['flutter', 'analyze'], ['flutter', 'test']])
+        self.assertEqual(len(commands(APPLE, GO)), 5)
 
     def test_apple_boundaries(self):
         core = APPLE + 'Packages/LarkFMCore/Sources/LarkFMCore/Model.swift'
@@ -41,16 +40,6 @@ class GateTests(unittest.TestCase):
                               'try modelContext.save()')]:
             self.assertTrue(list(check_source(path, source)))
         self.assertFalse(list(check_source(core, '// import SwiftUI\nimport Foundation')))
-
-    def test_flutter_boundaries(self):
-        lib = DART + 'lib/'
-        prefs = "import 'package:shared_preferences/shared_preferences.dart';"
-        self.assertTrue(list(check_source(lib + 'view.dart', prefs)))
-        for path in ['data/services/settings_service.dart', 'core/services/secure_local_storage.dart']:
-            self.assertFalse(list(check_source(lib + path, prefs + "prefs.remove('legacy');")))
-            self.assertTrue(list(check_source(lib + path, prefs + "prefs.setString('session', value);")))
-        for code in ['MaterialApp()', 'print(1)', "import 'package:go_router/go_router.dart';"]:
-            self.assertTrue(list(check_source(lib + 'main.dart', code)))
 
     def test_go_core(self):
         path = GO + 'internal/core/example.go'

@@ -3,7 +3,7 @@ import LarkFMCore
 
 /// Applies pulled rows into local maps/repos and builds push payloads.
 ///
-/// Aligns with Flutter `SyncService` + `sync_mappers.dart` field names and conflict rules.
+/// Aligns with sync/native-v1 field names and conflict rules.
 public actor SyncLocalBridge: SyncLocalActions {
     private let syncStore: any SyncStore
     private let subscriptions: any SubscriptionRepository
@@ -233,7 +233,7 @@ public actor SyncLocalBridge: SyncLocalActions {
 
                 queueCloudAddedAt[map.compositeKey] = SyncCloudCodec.parseDate(row[SyncCloudCodec.addedAt])
                 if localKeys.contains(map.compositeKey) {
-                    // Position is local-wins (Flutter `_updateQueueFromCloud`).
+                    // Position is local-wins.
                     if let cloudRowID = row[SyncCloudCodec.id], !cloudRowID.isEmpty {
                         rowMap[map.compositeKey] = cloudRowID
                     }
@@ -306,7 +306,7 @@ public actor SyncLocalBridge: SyncLocalActions {
             if let author = feed.author { row[SyncCloudCodec.author] = author }
             if let summary = feed.summary { row[SyncCloudCodec.description] = summary }
             if let artwork = feed.artworkURL { row[SyncCloudCodec.itunesArtworkURL] = artwork }
-            // Flutter strips `id` before upsert (conflict on itunes_id).
+            // Omit `id` before upsert (conflict on itunes_id).
             rows.append(row)
         }
         return rows
@@ -425,7 +425,7 @@ public actor SyncLocalBridge: SyncLocalActions {
                 SyncCloudCodec.subscribedAt: SyncCloudCodec.formatDate(sub.subscribedAt),
             ])
         }
-        // Locally subscribed again wins over pending deletes (Flutter).
+        // Locally subscribed again wins over pending deletes.
         let resolved = Array(localCloudIDs.intersection(pendingSubscriptionDeletes))
         if !resolved.isEmpty {
             try await syncStore.resolveTombstones(kind: .subscription, userID: cycleUserID, cloudIDs: resolved)
@@ -530,7 +530,7 @@ public actor SyncLocalBridge: SyncLocalActions {
     }
 
     public func queuePushRows(since: Date?) async throws -> [[String: String]] {
-        _ = since // Queue always pushes full local list (Flutter).
+        _ = since // Queue always pushes full local list.
         let items = try await queue.listQueue()
         var rows: [[String: String]] = []
         var localEpisodeCloudIDs = Set<String>()

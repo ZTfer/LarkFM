@@ -79,7 +79,7 @@ public final class EpisodeRecord {
     public var durationMs: Int?
     public var summary: String?
     public var author: String?
-    /// Content LWW timestamp (Flutter `Episode.updatedAt` / cloud `updated_at`).
+    /// Content LWW timestamp (`Episode.updatedAt` / cloud `updated_at`).
     public var contentUpdatedAt: Date?
     public var artworkURL: String?
 

@@ -28,8 +28,6 @@
 | `xcodebuild … LarkFM-macOS … build` | `** BUILD SUCCEEDED **` | 0 |
 | `xcodebuild … LarkFM-iOS … build` | `** BUILD SUCCEEDED **` | 0 |
 
-未改 `apps/desktop/`，未跑 Flutter 门。
-
 ## 性能预算（冻结）
 
 代表环境：开发机 macOS（本记录写入日），合成库 **10 feeds × 100 episodes**（自动化基线；100×1000 全量可按同一脚本扩跑后回填）。

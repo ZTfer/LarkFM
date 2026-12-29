@@ -1,6 +1,6 @@
 import Foundation
 
-/// Flutter-aligned push/pull conflict helpers (`SyncService._changedSince` / content LWW).
+/// push/pull conflict helpers (content LWW).
 public enum SyncConflictPolicy: Sendable {
     /// Push when never uploaded, or content timestamp moved past the sync cursor.
     public static func changedSince(cloudID: String?, updatedAt: Date?, since: Date?) -> Bool {

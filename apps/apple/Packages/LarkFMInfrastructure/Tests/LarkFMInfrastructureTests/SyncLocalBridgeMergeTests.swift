@@ -29,17 +29,17 @@ struct SyncLocalBridgeMergeTests {
             favorites: store.makeFavoriteRepository(), history: store.makeListeningHistoryRepository(),
             queue: store.makeQueueRepository(), episodeState: store.makeEpisodeStateRepository()
         )
-        let url = "https://flutter.example.test/feed.xml"
+        let url = "https://sync.example.test/feed.xml"
         let date = "2026-10-29T12:00:00Z"
-        try await bridge.prepareCycle(userID: "flutter-user", since: nil)
+        try await bridge.prepareCycle(userID: "sync-user", since: nil)
         try await bridge.mergePodcasts([[
-            "id": "cloud-podcast", "itunes_id": "7318", "title": "Flutter Show",
+            "id": "cloud-podcast", "itunes_id": "7318", "title": "Cloud Show",
             "rss_urls": SyncCloudCodec.encodeJSONArray([url])
         ]])
         #expect(try await subscriptions.listSubscriptions().isEmpty)
         try await bridge.mergeSubscriptions([["podcast_id": "cloud-podcast", "subscribed_at": date]])
         let imported = try #require(try await subscriptions.listSubscriptions().first)
-        #expect(imported.feed?.title == "Flutter Show")
+        #expect(imported.feed?.title == "Cloud Show")
         #expect(imported.subscribedAt == SyncCloudCodec.parseDate(date))
         #expect(!imported.autoDownloadEnabled)
     }

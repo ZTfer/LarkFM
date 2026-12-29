@@ -9,7 +9,7 @@
 | 用例 / 规则 | 关联 | 测试 |
 |-------------|------|------|
 | Sync 字段名 / `_changedSince` / LWW / `fk:` itunes | SPEC 字段表 | `SyncConflictAndCodecTests` |
-| podcast/episode push 字段 | SPEC / Flutter mappers | `SyncLocalBridgeFieldTests` |
+| podcast/episode push 字段 | SPEC / native-v1 | `SyncLocalBridgeFieldTests` |
 | favorite 镜像删除、订阅 tombstone + last_pushed | SPEC 冲突边界 | `SyncLocalBridgeFieldTests` |
 | podcast/episode merge LWW | SPEC LWW | `SyncLocalBridgeMergeTests` |
 | history → EpisodeState | SPEC playback_history | `SyncLocalBridgeMergeTests` |

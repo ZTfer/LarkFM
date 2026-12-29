@@ -29,8 +29,6 @@
 | `xcodebuild … LarkFM-macOS … build` | `** BUILD SUCCEEDED **` | 0 |
 | `xcodebuild … LarkFM-iOS … build` | `** BUILD SUCCEEDED **` | 0 |
 
-未改 `apps/desktop/`，未跑 Flutter 门。
-
 ## 覆盖要点
 
 - 连续播放消费队列；睡眠本集结束阻断下一集

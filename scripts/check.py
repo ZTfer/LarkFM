@@ -14,11 +14,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 APPLE = 'apps/apple/'
 GO = 'apps/linux-mygo/'
-DART = 'apps/desktop/'
 CONTRACTS = 'packages/contracts/'
-PREFS_READ = {'core/services/secure_local_storage.dart', 'data/services/settings_service.dart'}
-PREFS_WRITE = {'core/services/' + name + '.dart' for name in (
-    'local_account_data_service', 'sync_service', 'sync_tombstone_store')}
 
 
 def paths(*args):
@@ -86,24 +82,6 @@ def check_source(path, source):
                 block = code[match.end():].split('func ')[0]
                 if not re.match(r'\s*\)[^{}]*}\s*catch\s*\{\s*modelContext\.rollback\(\)', block):
                     yield 'unguarded save, use saveOrRollback()'
-    if path.startswith(DART + 'lib/') and path.endswith('.dart') and not path.endswith('.g.dart'):
-        rel = path[len(DART + 'lib/'):]
-        if not re.fullmatch(r'[a-z0-9_]+\.dart', Path(rel).name):
-            yield 'expected snake_case.dart'
-        if re.search(r'\b(MaterialApp|ThemeData|MaterialColor|ColorScheme|print)\s*[.(]|dart:developer|package:go_router/', code):
-            yield 'use the project theme, router and logger'
-        for annotation in re.findall(r'@JsonSerializable\s*\((.*?)\)', code, re.S):
-            if not re.search(r'fieldRename:\s*FieldRename\.snake\b', annotation):
-                yield 'expected snake_case JSON keys'
-        if rel.startswith('domain/') and re.search(r'package:(flutter/|larkfm/(data|presentation)/)', code):
-            yield 'reverse domain dependency'
-        if 'package:shared_preferences/' in code:
-            if rel not in PREFS_READ | PREFS_WRITE:
-                yield 'unexpected preferences dependency'
-            elif rel in PREFS_READ and re.search(r'\.set(String|StringList|Bool|Int|Double)\s*\(', code):
-                yield 'legacy settings and session migration are read/remove only'
-        if rel.startswith('presentation/') and 'Widget' in code and 'SettingsService.instance' in code:
-            yield 'widget bypasses settings provider'
     if path.startswith(GO + 'internal/core/') and path.endswith('.go') and not path.endswith('_test.go'):
         for block in re.findall(r'(?m)^import\s+(\([^)]*\)|[^\n]+)', code):
             for name in re.findall(r'["\x60]([^"\x60]+)["\x60]', block):
@@ -131,11 +109,6 @@ def check_project():
     for path, patterns in {
         APPLE + 'Apps/macOS/LarkFMApp.swift': [r'\bWindowGroup\s*\{', r'\bSettings\s*\{', r'cloudAccountsEnabled:\s*false'],
         APPLE + 'Apps/macOS/Sidebar/SidebarView.swift': [r'\bSettingsLink\s*\{'],
-        DART + 'lib/main.dart': [r'runApp\(\s*ProviderScope\(', r'\bAppRouter\b'],
-        DART + 'lib/data/database/isar_service.dart': [r"_databaseName\s*=\s*'tinycast'"],
-        DART + 'lib/core/utils/app_constants.dart': [
-            rf"{key}Key\s*=\s*'tinycast_{key}'" for key in ('storage', 'settings', 'cache')
-        ],
     }.items():
         for pattern in patterns:
             if not re.search(pattern, (ROOT / path).read_text()):
@@ -178,7 +151,7 @@ def lint(files):
             if not file.exists():
                 yield f'{path}: broken symlink'
             continue
-        if not file.is_file() or file.suffix not in {'.swift', '.go', '.dart', '.md', '.json', '.sh', '.py', '.yaml'}:
+        if not file.is_file() or file.suffix not in {'.swift', '.go', '.md', '.json', '.sh', '.py', '.yaml'}:
             continue
         source = file.read_bytes().decode()
         if '\r' in source:
@@ -203,9 +176,6 @@ def gates(changed, ios=False):
         if ios or touches(APPLE + 'Apps/iOS/', APPLE + 'LarkFM-iOS',
                           APPLE + 'LarkFM.xcodeproj/xcshareddata/xcschemes/LarkFM-iOS'):
             yield '.', build + ['LarkFM-iOS', '-destination', 'generic/platform=iOS Simulator', 'build']
-    if touches(DART):
-        for command in ['analyze', 'test']:
-            yield DART, ['flutter', command]
     if touches(GO, CONTRACTS, 'supabase/migrations/'):
         yield GO, ['env', 'CGO_ENABLED=0', 'go', 'test', './...']
         yield GO, ['go', 'tool', 'mygo', 'vet', '.']

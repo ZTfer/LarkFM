@@ -47,8 +47,8 @@ LARKFM_RUN_KEYCHAIN_TESTS=1 swift test --package-path apps/apple/Packages/LarkFM
 
 当前 macOS 版本暂停账号入口和同步，启动后使用独立本地库。之前创建的账号库、离线文件和凭据原地保留。
 
-重新开启账号功能后，在测试 Supabase 项目启用 Google 登录，并将 `studio.mellowbit.larkfm.auth://login/callback` 加入 Auth 的 Redirect URLs。Flutter 仍使用自己的重定向地址。macOS 的账号资料库按 Supabase 项目与用户 ID 存储，退出会切回本地资料库，重登同一账号恢复原资料库。
+重新开启账号功能后，在测试 Supabase 项目启用 Google 登录，并将 `studio.mellowbit.larkfm.auth://login/callback` 加入 Auth 的 Redirect URLs。macOS 的账号资料库按 Supabase 项目与用户 ID 存储，退出会切回本地资料库，重登同一账号恢复原资料库。
 
-双端验收使用测试项目和两个测试账号。用 Flutter 创建订阅、收藏、队列和收听记录，在空白 macOS 账号资料库验证首次同步。分别在两端修改进度和队列、操作退订，再验证另一端收到结果。退出并切换到第二个账号确认资料隔离，再重新登录第一个账号验证恢复。
+双端验收使用测试项目和两个测试账号。在另一台测试设备上创建订阅、收藏、队列和收听记录，在空白 macOS 账号资料库验证首次同步。分别在两端修改进度和队列、操作退订，再验证另一端收到结果。退出并切换到第二个账号确认资料隔离，再重新登录第一个账号验证恢复。
 
 配置参考 [Supabase Google 登录](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) 和 [重定向地址](https://supabase.com/docs/guides/auth/redirect-urls)。

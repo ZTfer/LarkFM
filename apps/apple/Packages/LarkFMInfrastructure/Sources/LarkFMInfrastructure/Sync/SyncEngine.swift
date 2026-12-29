@@ -2,7 +2,7 @@ import Foundation
 import LarkFMCore
 import os
 
-/// Flutter-aligned pull-then-push sync cycle (sync/native-v1).
+/// pull-then-push sync cycle (sync/native-v1).
 public actor SyncEngine {
     public static let cursorOverlap: TimeInterval = 120
 

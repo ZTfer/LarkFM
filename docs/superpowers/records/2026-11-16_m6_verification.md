@@ -1,6 +1,6 @@
 # M6 联网同步（Apple）— 验证记录
 
-- 阶段：M6（对齐 Flutter 派生 sync/native-v1，含六表字段与冲突边界）
+- 阶段：M6（对齐 sync/native-v1，含六表字段与冲突边界）
 - 日期：2026-11-16（字段对齐续：2026-11-17）
 - 工作区：`apps/apple`、`packages/contracts/sync/native-v1`
 
@@ -17,7 +17,7 @@
 - Keychain 会话 + GoTrue 邮箱登录（`HTTPAuthClient`）
 - `HTTPSyncRemote` PostgREST（含 `rss_urls` JSON 数组编解码）
 - `SyncEngine` / `SyncScheduler`（先拉后推、−2m 重叠、5 分钟周期、10s 防抖）
-- `SyncLocalBridge` 六表 merge/push 对齐 Flutter：
+- `SyncLocalBridge` 六表 merge/push 对齐 native-v1 协议：
   - 字段：`rss_urls` / `audio_url` / `duration` / `last_updated` / progress 字段
   - 冲突：`itunes_id`（含 `fk:<feed_key>`）、`guid,podcast_id`、内容时间戳 LWW
   - 订阅：tombstone skip + `last_pushed_subscriptions` 镜像退订
@@ -34,7 +34,7 @@
 | `swift test --package-path apps/apple/Packages/LarkFMInfrastructure` | `Test run with 57 tests in 2 suites passed` | 0 |
 | `xcodebuild … LarkFM-macOS … build` | `** BUILD SUCCEEDED **` | 0 |
 
-未改 `apps/desktop/`，未跑 Flutter 门；未跑 iOS scheme（本次未改 iOS 入口）。
+未跑 iOS scheme（本次未改 iOS 入口）。
 
 ## 自动化覆盖
 
@@ -42,7 +42,7 @@
 
 ## 已知缺口
 
-- 与 Flutter / Linux 同账号实机双端冒烟
+- 与 Linux 同账号实机双端冒烟
 - 账号切换清空本地用户态库（订阅/进度/收藏/队列）；当前仅清 sync meta/tombstone
 - Google OAuth
 

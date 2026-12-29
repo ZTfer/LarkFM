@@ -204,7 +204,7 @@
       "items": [
         "iOS 有独立 target，目前只显示占位页。",
         "Android 为目录骨架，Windows 尚未创建工程。",
-        "旧 Flutter 客户端暂停开发，保留作业务参考。"
+        "当前开发重点是原生 macOS 客户端。"
       ]
     }
   ]

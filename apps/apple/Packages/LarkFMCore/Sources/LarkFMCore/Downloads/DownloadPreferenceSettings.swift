@@ -1,6 +1,6 @@
 import Foundation
 
-/// Flutter-aligned download convenience toggles (UserDefaults).
+/// download convenience toggles (UserDefaults).
 public enum DownloadPreferenceSettings {
     public static let downloadOnFavoriteKey = "larkfm.downloadOnFavorite"
     public static let removePlayedDownloadsKey = "larkfm.removePlayedDownloads"

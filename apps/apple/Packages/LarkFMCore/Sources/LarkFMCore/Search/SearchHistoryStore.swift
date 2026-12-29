@@ -1,6 +1,6 @@
 import Foundation
 
-/// Local search query history (Flutter SearchHistory parity). Newest first.
+/// Local search query history. Newest first.
 public enum SearchHistoryStore {
     public static let defaultsKey = "larkfm.searchHistory"
     public static let maxEntries = 20

@@ -1,7 +1,7 @@
 import Foundation
 import LarkFMCore
 
-/// Live PostgREST client for sync/native-v1 (Flutter RemoteSyncDataSource parity).
+/// Live PostgREST client for sync/native-v1.
 public final class HTTPSyncRemote: SnapshotSyncRemote, @unchecked Sendable {
     public static let pageSize = 1000
     public static let upsertChunkSize = 500

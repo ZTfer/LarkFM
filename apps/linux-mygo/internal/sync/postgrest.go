@@ -17,7 +17,7 @@ import (
 // TokenProvider supplies the current access token and user id for PostgREST.
 type TokenProvider func() (accessToken, userID string, ok bool)
 
-// PostgRESTRemote talks to Supabase tables like Flutter RemoteSyncDataSource.
+// PostgRESTRemote talks to Supabase tables.
 type PostgRESTRemote struct {
 	cfg    Config
 	token  TokenProvider
@@ -68,7 +68,7 @@ func (r *PostgRESTRemote) FetchFavoritesUpdatedAfter(since *time.Time) ([]map[st
 	if err != nil {
 		return nil, err
 	}
-	// Favorites table has no reliable updated_at in Flutter fetch; full list.
+	// Favorites table has no reliable updated_at; full list.
 	_ = since
 	return r.fetchPaged("favorites", "user_id=eq."+url.QueryEscape(userID), nil, "")
 }

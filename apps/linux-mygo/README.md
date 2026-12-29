@@ -2,7 +2,7 @@
 
 Linux 桌面客户端试验线：使用 [MyGo](https://mygo.run)（Go 桌面壳 + 原生 UI）从零实现，对齐 `packages/contracts` 的 `native-v1` 契约。
 
-当前阶段：**L6 联网**（L5 + Flutter 对齐的 Auth/同步引擎：邮箱登录、pull/push、墓碑、token refresh、退出保留待同步删除记录、换号清用户态库、5 分钟周期与播放防抖；契约见 `packages/contracts/sync/native-v1`）。可在 macOS 上开发与开窗；实机 Supabase 联调与 deb/rpm 在具备凭据/Linux 构建机时验证。
+当前阶段：**L6 联网**（L5 + Auth/同步引擎：邮箱登录、pull/push、墓碑、token refresh、退出保留待同步删除记录、换号清用户态库、5 分钟周期与播放防抖；契约见 `packages/contracts/sync/native-v1`）。可在 macOS 上开发与开窗；实机 Supabase 联调与 deb/rpm 在具备凭据/Linux 构建机时验证。
 
 ## 工具链（已冻结）
 
@@ -38,7 +38,7 @@ apps/linux-mygo/
 │   ├── feeds/            # 抓取与解析（L2+）
 │   ├── playback/         # 播放（E1 最小；L3 队列/睡眠）
 │   ├── downloads/        # 下载队列 / 对账 / 清理（L4）
-│   ├── sync/             # Auth / pull-push / tombstone（L6，对齐 Flutter SyncService）
+│   ├── sync/             # Auth / pull-push / tombstone（L6，sync/native-v1）
 │   └── platform/         # 路径、keyring、发行版差异
 ├── ui/                   # MyGo 原生 UI
 ├── packaging/            # deb/rpm 说明
@@ -52,8 +52,8 @@ apps/linux-mygo/
 
 | 领域 | 选型 | 说明 |
 |------|------|------|
-| 壳 / UI | MyGo `ui` | 不移植 Flutter 页面；跟随系统外观 |
-| 本地库 | SQLite + 显式 migration（L1） | 不复用 Isar / SwiftData |
+| 壳 / UI | MyGo `ui` | 跟随系统外观 |
+| 本地库 | SQLite + 显式 migration（L1） | 独立维护本地表结构 |
 | 网络 | `net/http` | Feed 与后续 API |
 | 凭证 | OS keyring（macOS Keychain / Linux secret-tool） | Auth 会话不进 SQLite |
 | 播放 | MyGo `audio`（mp3/vorbis/aac/mp4/flac） | 边下边播 + 异步 Load/OnEnd + 队列预取 + 播放缓存；托盘/单实例；离线文件优先 LocalPath |
@@ -84,15 +84,15 @@ HTTP enclosure 经 `progressiveSource` 边下边播，完整体可写入 `playba
 
 ## 边界
 
-- **不做**：Flutter Isar 数据搬家、旧 API 兼容、HOCON 主题。
+- **不做**：旧 API 兼容。
 - **不做**：与 Apple 二进制库互通；只共享契约与（日后）账号同步。
 - **不做**：移植 mygo-music 的插件系统、歌词舞台、响度归一化等音乐产品层。
-- **参考**：`apps/desktop` / `apps/apple` 作产品规则对照；[egoist/mygo-music](https://github.com/egoist/mygo-music) 作 MyGo 播放/桌面集成模式对照。
+- **参考**：`apps/apple` 作产品规则对照；[egoist/mygo-music](https://github.com/egoist/mygo-music) 作 MyGo 播放/桌面集成模式对照。
 - **优先级**：不阻塞 Apple MVP；Linux 实机验收可后置。
 
 ## L6 云同步配置
 
-与 Flutter 共用同一 Supabase 项目。导出环境变量（或写入本机 shell profile）后启动：
+导出环境变量（或写入本机 shell profile）后启动：
 
 ```bash
 export SUPABASE_URL="https://YOUR_PROJECT.supabase.co"
@@ -106,4 +106,4 @@ export SUPABASE_ANON_KEY="YOUR_ANON_KEY"
 ## 文档
 
 - L6 验收记录：[2026-11-16_linux_mygo_L6.md](../../docs/superpowers/records/2026-11-16_linux_mygo_L6.md)
-- 原生与旧 Flutter 同步调试：[sync_debug_guide.md](../../docs/debugging/sync_debug_guide.md)
+- [原生客户端同步排查](../../docs/debugging/sync_debug_guide.md)

@@ -2,7 +2,7 @@ import Foundation
 
 /// Local merge/push hooks for SyncEngine (maps + user state).
 ///
-/// Field names and conflict rules follow Flutter `SyncService` + `sync_mappers.dart`.
+/// Field names and conflict rules follow sync/native-v1.
 public protocol SyncLocalActions: Sendable {
     func prepareCycle(userID: String, since: Date?) async throws
 

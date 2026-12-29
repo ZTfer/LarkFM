@@ -10,7 +10,7 @@ import (
 	"github.com/ZTfer/LarkFM/apps/linux-mygo/internal/core"
 )
 
-// Engine runs one Flutter-aligned sync cycle.
+// Engine runs one sync cycle.
 type Engine struct {
 	cycle sync.Mutex
 
