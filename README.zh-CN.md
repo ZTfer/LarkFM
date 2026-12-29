@@ -144,3 +144,13 @@ Agent 交付总结要记下命令、关键结果行和退出码。详见 [AGENTS
 本项目当前**未接入托管 CI**（无 GitHub Actions / GitLab CI 流水线）。交付验收是改动路径对应的本地门。
 
 该取舍为有意保留：项目处于早期迭代阶段，测试套件与多平台构建矩阵尚未完全稳定，强制 CI 门会引入过高维护成本。如未来接入 CI，最小流水线应按路径分别调用 Flutter、Apple 与 Linux 命令。
+
+## 开源协议
+
+LarkFM 采用 [Mozilla Public License 2.0 (MPL-2.0)](LICENSE) 开源。
+
+`supabase/` 下的云同步后端采用 [AGPL-3.0](supabase/LICENSE) 开源。
+
+### 品牌与商标说明
+
+`LarkFM` / `Lark FM` 名称、徽标、应用图标及相关品牌资产不在开源协议授权范围内，所有权利由作者保留。再分发修改或未修改的构建产物时，必须使用不同的名称和图标。

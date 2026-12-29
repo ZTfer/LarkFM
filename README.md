@@ -144,3 +144,13 @@ The agent delivery summary records the command, the key result line, and the exi
 The project currently has **no hosted CI** (no GitHub Actions or GitLab CI pipeline). Delivery verification is the local gate for the paths that changed.
 
 This is intentional: the project is in early iteration, and the test suite and multi-platform build matrix are not yet fully stable, so a mandatory CI gate would add excessive maintenance cost. If CI is added later, the minimal pipeline should call the Flutter, Apple, and Linux commands by path.
+
+## License
+
+LarkFM is licensed under the [Mozilla Public License 2.0 (MPL-2.0)](LICENSE).
+
+The cloud sync backend under `supabase/` is licensed under [AGPL-3.0](supabase/LICENSE).
+
+### Trademarks
+
+The `LarkFM` / `Lark FM` name, logo, app icons, and related brand assets are not covered by the open-source license. All rights are reserved by the author. If you redistribute modified or unmodified builds, you must use a different name and icon.
