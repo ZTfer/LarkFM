@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "git@github.com:ZTfer/LarkFM.git",
-      "revision": "345ba8b01705d09f9f1631c1619c188a184a5e0b",
+      "revision": "56441e820ba8da4beb181e042048faec35d4fb1f",
       "link_mode": "local-only"
     }
   },
@@ -23,9 +23,9 @@
       "sublabel": "RSS、业务行为、同步协议与测试夹具",
       "sources": [
         {
-          "path": "AGENTS.md",
-          "line": 3,
-          "end_line": 7
+          "path": "packages/contracts/README.md",
+          "line": 1,
+          "end_line": 8
         }
       ]
     },
@@ -41,9 +41,9 @@
           "end_line": 24
         },
         {
-          "path": "docs/superpowers/specs/2026-10-29-native-platform-architecture.md",
-          "line": 130,
-          "end_line": 132
+          "path": "apps/apple/README.md",
+          "line": 1,
+          "end_line": 3
         }
       ]
     },
@@ -54,9 +54,9 @@
       "sublabel": "领域模型、用例与能力协议",
       "sources": [
         {
-          "path": "docs/superpowers/specs/2026-10-29-native-platform-architecture.md",
-          "line": 124,
-          "end_line": 126
+          "path": "apps/apple/README.md",
+          "line": 25,
+          "end_line": 29
         }
       ]
     },
@@ -67,14 +67,14 @@
       "sublabel": "SwiftData、RSS、AVPlayer 与下载",
       "sources": [
         {
-          "path": "docs/superpowers/specs/2026-10-29-native-platform-architecture.md",
-          "line": 126,
-          "end_line": 128
+          "path": "apps/apple/README.md",
+          "line": 27,
+          "end_line": 29
         },
         {
-          "path": "docs/superpowers/specs/2026-10-29-native-platform-architecture.md",
-          "line": 108,
-          "end_line": 113
+          "path": "apps/apple/Packages/LarkFMInfrastructure/Sources/LarkFMInfrastructure/Application/ApplicationServices.swift",
+          "line": 158,
+          "end_line": 171
         }
       ]
     },
@@ -103,14 +103,14 @@
       "sublabel": "RSS Feed 与剧集音频",
       "sources": [
         {
-          "path": "docs/superpowers/specs/2026-10-29-native-platform-architecture.md",
-          "line": 108,
-          "end_line": 112
+          "path": "README.zh-CN.md",
+          "line": 9,
+          "end_line": 13
         },
         {
           "path": "apps/linux-mygo/README.md",
-          "line": 64,
-          "end_line": 76
+          "line": 57,
+          "end_line": 60
         }
       ]
     },
@@ -121,14 +121,14 @@
       "sublabel": "Auth、PostgREST、PostgreSQL 与 RLS",
       "sources": [
         {
-          "path": "AGENTS.md",
+          "path": "docs/guides/supabase_setup.md",
           "line": 3,
-          "end_line": 5
+          "end_line": 12
         },
         {
-          "path": "supabase/migrations/20261201093000_native_sync_schema.sql",
+          "path": "supabase/migrations/20261201142500_account_scoped_native_sync.sql",
           "line": 1,
-          "end_line": 9
+          "end_line": 12
         },
         {
           "path": "apps/linux-mygo/README.md",

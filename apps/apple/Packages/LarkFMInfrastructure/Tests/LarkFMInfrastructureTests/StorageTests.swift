@@ -54,6 +54,11 @@ import Testing
     let scope = CleanupScope.selection(Set(group.episodes.map(\.id)))
     let estimate = await cleanup.estimate(scope)
     #expect(estimate == CleanupEstimate(candidateCount: 1, estimatedBytes: 30, protectedCount: 1))
+    #expect(await cleanup.estimate(.podcast(first)) == estimate)
+    let secondSelection = CleanupScope.selection(["second|same", "second|invalid"])
+    let secondEstimate = await cleanup.estimate(secondSelection)
+    #expect(secondEstimate == CleanupEstimate(candidateCount: 1, estimatedBytes: 40, protectedCount: 0))
+    #expect(await cleanup.estimate(.podcast(second)) == secondEstimate)
     let report = await cleanup.perform(scope)
     #expect(report == CleanupReport(removedFiles: 1, skippedProtected: 1, freedBytes: 30))
     let remaining = await cleanup.storageSnapshot()
@@ -72,11 +77,14 @@ import Testing
     #expect(await cleanup.estimate(.artwork) == CleanupEstimate(candidateCount: 1, estimatedBytes: 13, protectedCount: 0))
     let images = await cleanup.perform(.artwork)
     #expect(images == CleanupReport(removedFiles: 1, skippedProtected: 0, freedBytes: 13))
+    #expect(await cleanup.artworkBytes() == 0)
     let afterImages = await cleanup.storageSnapshot()
     #expect(afterImages.artwork == 0)
     #expect(afterImages.audio == remaining.audio)
     #expect(afterImages.other == remaining.other)
     #expect(afterImages.episodes.map(\.id) == remaining.episodes.map(\.id))
+    #expect(await cleanup.perform(.podcast(second)) == protected)
+    #expect(try await repository.listAssets().contains { $0.id == "second|invalid" })
 }
 
 @Test func emptyStorageHasZeroUsage() throws {

@@ -1,15 +1,16 @@
 # 开源前待办
 
-记录于 2026-12-06（Asia/Shanghai）。本地仓库在 `LarkFM_App`，远程是 `ZTfer/LarkFM`。当时 `develop` 与 `origin/develop` 均为 `d8d52004`，工作区干净。先不改成公开仓库。
+完成下列确认前，仓库保持私有。
 
 ## 必须先处理
 
-1. 补上 `LICENSE`（README 里也还没有许可证说明）。
+1. 确定开源许可证，补上 `LICENSE`，并在中英 README 中说明。
 2. 确认产品名 LarkFM 和 bundle ID `studio.mellowbit.larkfm`：和飞书 Lark、以及 App Store 上的 Lark Player 可能撞名，需要自己决定能不能接受。
 
 ## 建议一并处理
 
-- 从公开内容里拿掉已跟踪的 IDE / agent 目录：`.qoder/`（含较大的 repowiki 记录），以及 `.archify` 下体积较大的 html。
+- 检查是否需要公开 `.qoder/settings.json` 和 `.archify/` 下的交互式架构图及源数据。
+- macOS AppIcon 暂时留空，发布前由维护者补上正式图标。
 - 按需补充 `CONTRIBUTING`、issue 模板或 CI（当前是有意不接托管 CI）。
 
 ## 已经可以保留

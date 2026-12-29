@@ -805,6 +805,16 @@
         }
       }
     },
+    "All Podcasts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有播客"
+          }
+        }
+      }
+    },
     "Clean Up" : {
       "localizations" : {
         "en" : {
@@ -3659,6 +3669,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除已听下载…"
+          }
+        }
+      }
+    },
+    "This applies to all podcasts." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作会影响所有播客。"
           }
         }
       }

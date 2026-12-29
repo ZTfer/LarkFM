@@ -3,7 +3,9 @@ import AuthenticationServices
 import LarkFMInfrastructure
 import SwiftUI
 
+#if !STORAGE_UI_TEST_HOST
 @main
+#endif
 struct LarkFMApp: App {
     @NSApplicationDelegateAdaptor(LarkFMAppDelegate.self) private var appDelegate
     @State private var services = ApplicationServices(isolatesCloudLibraries: true, cloudAccountsEnabled: false)

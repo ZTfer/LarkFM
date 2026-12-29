@@ -39,6 +39,7 @@ final class LibraryModel {
     private(set) var isLoadingSubscriptions = true
     private(set) var subscriptionsError: String?
     private(set) var updatingPodcastKeys: Set<FeedKey> = []
+    private(set) var queueAndFavoritesError: String?
     var queue: [QueueEntrySnapshot] = []
     private(set) var activity: [ListeningLibraryItem] = []
     private(set) var hasMoreActivity = false
@@ -145,13 +146,15 @@ final class LibraryModel {
             let snapshots = try await services.episodes(withIDs: rowIDs)
             let completed = try await services.completedEpisodeIDs(in: Array(rowIDs))
             guard generation == reloadGeneration, !Task.isCancelled else { return }
+            queueAndFavoritesError = nil
             self.queue = queue
             self.favorites = favorites
             remember(snapshots)
             completedIDs.subtract(rowIDs)
             completedIDs.formUnion(completed)
         } catch {
-            // Keep the previous queue and favorites if their snapshots cannot be reloaded.
+            guard generation == reloadGeneration, !Task.isCancelled else { return }
+            queueAndFavoritesError = UserFacingText.error(error)
         }
         guard generation == reloadGeneration, !Task.isCancelled else { return }
         if let key = selectedFeedKey { await loadEpisodes(for: key, reset: true) }

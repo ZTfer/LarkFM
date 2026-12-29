@@ -26,6 +26,14 @@ import Testing
     #expect(try FeedURLNormalizer.canonicalString("https://example.com:8443/a") == "https://example.com:8443/a")
 }
 
+@Test func ipv6FeedIdentitySurvivesNormalization() throws {
+    let input = "HTTPS://[2001:DB8::A]:443/Feed#fragment"
+    let url = try FeedURLNormalizer.normalize(input)
+    #expect(url.absoluteString == "https://[2001:db8::a]/Feed")
+    #expect(try FeedURLNormalizer.normalize(url.absoluteString) == url)
+    #expect(try FeedKey.fromRawURLString(input) == FeedKey.fromNormalizedURL(url))
+}
+
 @Test func feedKeyVectorsMatchContract() throws {
     let root = try ContractPaths.repositoryRoot()
     let data = try Data(

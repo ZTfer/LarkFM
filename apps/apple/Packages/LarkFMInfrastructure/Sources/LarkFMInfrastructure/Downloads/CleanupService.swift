@@ -65,11 +65,15 @@ public final class CleanupService {
         return (snapshot.audio, snapshot.artwork)
     }
 
+    public func artworkBytes() async -> Int64 {
+        await artwork.diskUsage().bytes
+    }
+
     public func storageSnapshot() async -> StorageSnapshot {
         let assets = downloads.assets
-        let artworkBytes = await artwork.diskUsage().bytes
+        let imageBytes = await artworkBytes()
         return await Task.detached(priority: .utility) { [files, storeURL] in
-            StorageSnapshot(assets: assets, files: files, artworkBytes: artworkBytes, storeURL: storeURL)
+            StorageSnapshot(assets: assets, files: files, artworkBytes: imageBytes, storeURL: storeURL)
         }.value
     }
 
@@ -149,6 +153,17 @@ public final class CleanupService {
         return active
     }
 
+    // List actions must not silently delete hidden records. Clear All Caches
+    // remains available for invalid assets.
+    private func visibleDownloads(_ assets: [DownloadAssetSnapshot]) async -> [DownloadAssetSnapshot] {
+        await Task.detached(priority: .utility) { [files] in
+            assets.filter { asset in
+                guard asset.isValid, let path = asset.relativePath else { return false }
+                return files.fileExists(relativePath: path)
+            }
+        }.value
+    }
+
     private func candidates(for scope: CleanupScope) async throws -> [DownloadAssetSnapshot] {
         let assets = scope == .artwork ? [] : try await store.listAssets()
         switch scope {
@@ -159,9 +174,9 @@ public final class CleanupService {
                 $0.feedKey == feedKey && $0.episodeKey.rawValue == episodeKey.rawValue
             }
         case .selection(let ids):
-            return assets.filter { $0.isValid && ids.contains($0.id) }
-        case .podcast(let feedKey):
-            return assets.filter { $0.feedKey == feedKey }
+            return await visibleDownloads(assets.filter { ids.contains($0.id) })
+        case .podcast(let key):
+            return await visibleDownloads(assets.filter { $0.feedKey == key })
         case .keepNewest(let feedKey, let count):
             let podcastAssets = assets.filter { $0.feedKey == feedKey }
             let episodes = (try? await subscriptionEpisodes(feedKey)) ?? []

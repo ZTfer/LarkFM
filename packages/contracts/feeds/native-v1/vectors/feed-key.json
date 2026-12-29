@@ -37,6 +37,36 @@
       "input": "HTTPS://Example.com/Path?Q=1&b=2",
       "normalized": "https://example.com/Path?Q=1&b=2",
       "feedKey": "fa64a8872be549434de869cdfd5f921480478539e5ecb7d16b2d6144c83f3003"
+    },
+    {
+      "id": "ipv6-literal",
+      "input": "HTTPS://[2001:DB8::A]/Feed",
+      "normalized": "https://[2001:db8::a]/Feed",
+      "feedKey": "3f3fab2602214e5dc252074f9cae766fa24d41c5afe9c28026f7126852dedd61"
+    },
+    {
+      "id": "ipv6-http-default-port",
+      "input": "http://[::1]:80/#f",
+      "normalized": "http://[::1]/",
+      "feedKey": "dd58bbdf741702d028c275c7776cd6498b151e741882361572ff5dfe73dd6938"
+    },
+    {
+      "id": "ipv6-https-default-port",
+      "input": "https://[::1]:443/A%2Fb?Q=2&Q=1#x",
+      "normalized": "https://[::1]/A%2Fb?Q=2&Q=1",
+      "feedKey": "416762fd6e06fa56d7508d980e87989c2aa05f24cdf6ef25fde5622f575275d1"
+    },
+    {
+      "id": "ipv6-bare-nondefault-port",
+      "input": "[2001:DB8::1]:8443/F#x",
+      "normalized": "https://[2001:db8::1]:8443/F",
+      "feedKey": "3abc0d5bd2e56397f87e033d80d27e6f1de42578bb66e2c9501e8a5687886c08"
+    },
+    {
+      "id": "ipv6-mapped-address",
+      "input": "http://[::ffff:192.0.2.1]:8080/",
+      "normalized": "http://[::ffff:192.0.2.1]:8080/",
+      "feedKey": "f6c7bdf0ecb922b0d8ccb5f7e649c99c30b37ea7e6a50e277871b413965b5122"
     }
   ]
 }

@@ -9,41 +9,50 @@ enum StorageMode: Hashable {
 }
 
 struct StorageHeader: View {
-    let snapshot: StorageSnapshot
-    private let audio = Color(red: 0, green: 200 / 255, blue: 179 / 255)
-    private let image = Color(red: 0, green: 136 / 255, blue: 1)
-    private let other = Color.primary.opacity(0.1)
+    let audio: Int64
+    let artwork: Int64
+    let other: Int64
+    private var total: Int64 { audio + artwork + other }
+    private let audioColor = Color(red: 0, green: 200 / 255, blue: 179 / 255)
+    private let imageColor = Color(red: 0, green: 136 / 255, blue: 1)
+    private let otherColor = Color.primary.opacity(0.1)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(totalLabel)
                 .font(.system(size: 20, weight: .medium))
                 .frame(height: 24)
+                .accessibilityIdentifier("storage.total")
             GeometryReader { geometry in
-                let scale = geometry.size.width / CGFloat(max(1, snapshot.total))
+                let scale = geometry.size.width / CGFloat(max(1, total))
                 ZStack(alignment: .leading) {
-                    Capsule().fill(other)
-                    Capsule().fill(image)
-                        .frame(width: scale * CGFloat(snapshot.audio + snapshot.artwork))
-                    Capsule().fill(audio)
-                        .frame(width: scale * CGFloat(snapshot.audio))
+                    Capsule().fill(otherColor)
+                    Capsule().fill(imageColor)
+                        .frame(width: scale * CGFloat(audio + artwork))
+                    Capsule().fill(audioColor)
+                        .frame(width: scale * CGFloat(audio))
                 }
             }
             .frame(height: 4)
             .accessibilityHidden(true)
-            HStack(spacing: 16) {
-                legend("Audio", color: audio, bytes: snapshot.audio)
-                legend("Image", color: image, bytes: snapshot.artwork)
-                legend("Others", color: other, bytes: snapshot.other)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { legends }.fixedSize()
+                VStack(alignment: .leading, spacing: 4) { legends }
             }
-            .frame(height: 12)
         }
         .padding(.leading, 3)
         .padding(.trailing, 10)
     }
 
+    @ViewBuilder
+    private var legends: some View {
+        legend("Audio", color: audioColor, bytes: audio)
+        legend("Image", color: imageColor, bytes: artwork)
+        legend("Others", color: otherColor, bytes: other)
+    }
+
     private var totalLabel: AttributedString {
-        var label = snapshot.total.formatted(.byteCount(style: .file, spellsOutZero: false).attributed)
+        var label = total.formatted(.byteCount(style: .file, spellsOutZero: false).attributed)
         for run in label.runs {
             if case .unit = run.byteCount {
                 label[run.range].font = .system(size: 14, weight: .medium)
@@ -56,10 +65,12 @@ struct StorageHeader: View {
         let value = bytes.formatted(.byteCount(style: .file, spellsOutZero: false))
         return HStack(spacing: 4) {
             Rectangle().fill(color).frame(width: 8, height: 8)
-            Text(title).font(.system(size: 10)).foregroundStyle(.primary.opacity(0.8))
+            Text(title)
+            Text(value).monospacedDigit().foregroundStyle(.secondary)
         }
-        .help(value)
-        .accessibilityElement(children: .combine)
+        .font(.caption)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
         .accessibilityValue(value)
     }
 }

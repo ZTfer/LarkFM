@@ -706,9 +706,18 @@ struct RootShellView: View {
         )
     }
 
+    @ViewBuilder
+    private var queueAndFavoritesWarning: some View {
+        if let error = library.queueAndFavoritesError {
+            Text(error).foregroundStyle(.secondary)
+            Button("Retry") { Task { await library.reload() } }
+        }
+    }
+
     private var queueDetail: some View {
         List {
-            if library.queue.isEmpty {
+            queueAndFavoritesWarning
+            if library.queue.isEmpty, library.queueAndFavoritesError == nil {
                 Text("Queue is empty")
                     .foregroundStyle(.secondary)
             } else {
@@ -780,7 +789,8 @@ struct RootShellView: View {
 
     private var favoritesDetail: some View {
         List {
-            if library.favorites.isEmpty {
+            queueAndFavoritesWarning
+            if library.favorites.isEmpty, library.queueAndFavoritesError == nil {
                 Text("No favorites")
                     .foregroundStyle(.secondary)
             } else {

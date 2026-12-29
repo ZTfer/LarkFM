@@ -10,6 +10,7 @@ struct DownloadsView: View {
 
     @State private var snapshot: StorageSnapshot?
     @State private var artworkRevision: UInt64 = 0
+    @State private var artworkBytes: Int64 = 0
     @State private var metadata: [String: EpisodeSnapshot] = [:]
     @State private var editing = false
     @State private var selected: Set<String> = []
@@ -23,7 +24,6 @@ struct DownloadsView: View {
 
     private struct Revision: Equatable {
         let assets: UInt64
-        let artwork: UInt64
         let downloads: UInt64
         let library: UInt64
         let transfers: [DownloadJobStatus]
@@ -32,7 +32,6 @@ struct DownloadsView: View {
     private var revision: Revision {
         Revision(
             assets: coordinator?.assetRevision ?? 0,
-            artwork: artworkRevision,
             downloads: services.downloadRevision,
             library: services.libraryRevision,
             transfers: coordinator?.jobs.map(\.status) ?? []
@@ -49,7 +48,7 @@ struct DownloadsView: View {
     var body: some View {
         VStack(spacing: 16) {
             if let snapshot {
-                StorageHeader(snapshot: snapshot)
+                StorageHeader(audio: snapshot.audio, artwork: artworkBytes, other: snapshot.other)
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                 controls
@@ -76,6 +75,12 @@ struct DownloadsView: View {
             for await _ in changes.map({ _ in () }) {
                 artworkRevision &+= 1
             }
+        }
+        .task(id: artworkRevision) {
+            guard artworkRevision > 0 else { return }
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard let bytes = await services.cleanupService?.artworkBytes(), !Task.isCancelled else { return }
+            artworkBytes = bytes
         }
         .task(id: [coordinator?.assetRevision ?? 0, services.libraryRevision]) {
             let ids = Set(coordinator?.assets.filter(\.isValid).map(\.id) ?? [])
@@ -113,10 +118,20 @@ struct DownloadsView: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
+        } message: { scope in
             if let estimate = cleanupEstimate {
-                Text("About \(estimate.candidateCount) files (\(byteLabel(estimate.estimatedBytes))). Protected: \(estimate.protectedCount).")
+                Text(cleanupMessage(for: scope, estimate: estimate))
             }
+        }
+    }
+
+    private func cleanupMessage(for scope: CleanupScope, estimate: CleanupEstimate) -> String {
+        let details = String(localized: "About \(estimate.candidateCount) files (\(byteLabel(estimate.estimatedBytes))). Protected: \(estimate.protectedCount).")
+        switch scope {
+        case .artwork, .globalPlayedDownloads, .globalKeepNewest, .allCaches:
+            return String(localized: "This applies to all podcasts.") + "\n" + details
+        case .selection, .episode, .podcast, .keepNewest:
+            return details
         }
     }
 
@@ -128,18 +143,28 @@ struct DownloadsView: View {
                     selected = selected == allIDs ? [] : allIDs
                 }
                 .disabled(allIDs.isEmpty)
-                if mode == .episodes || mode == .podcasts {
-                    Menu("Clean Up…") {
-                        Button("Clear Artwork Cache…") { prepareCleanup(.artwork) }
-                        Button("Remove Played Downloads…") { prepareCleanup(.globalPlayedDownloads) }
-                        Button("Keep Newest 5 Downloads…") { prepareCleanup(.globalKeepNewest(5)) }
-                        Button("Keep Newest 10 Downloads…") { prepareCleanup(.globalKeepNewest(10)) }
-                        Divider()
-                        Button("Clear All Caches…", role: .destructive) { prepareCleanup(.allCaches) }
-                    }
-                    .fixedSize()
+            } else if case .podcast(let key) = mode {
+                Button { mode = .podcasts } label: {
+                    Label(feed(for: key)?.title ?? String(localized: "Podcasts"), systemImage: "chevron.left")
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 0)
+                .help("Podcasts")
+            } else {
+                StorageModePicker(mode: $mode)
+            }
+            Spacer(minLength: 0)
+            Menu("Clean Up…") {
+                Section("All Podcasts") {
+                    Button("Clear Artwork Cache…") { prepareCleanup(.artwork) }
+                    Button("Remove Played Downloads…") { prepareCleanup(.globalPlayedDownloads) }
+                    Button("Keep Newest 5 Downloads…") { prepareCleanup(.globalKeepNewest(5)) }
+                    Button("Keep Newest 10 Downloads…") { prepareCleanup(.globalKeepNewest(10)) }
+                    Divider()
+                    Button("Clear All Caches…", role: .destructive) { prepareCleanup(.allCaches) }
+                }
+            }
+            .fixedSize()
+            if editing {
                 if busy {
                     ProgressView().controlSize(.small)
                 } else if !selected.isEmpty {
@@ -150,16 +175,6 @@ struct DownloadsView: View {
                     .disabled(selected.isEmpty)
                 Button("Done", action: finishEditing)
             } else {
-                if case .podcast(let key) = mode {
-                    Button { mode = .podcasts } label: {
-                        Label(feed(for: key)?.title ?? String(localized: "Podcasts"), systemImage: "chevron.left")
-                            .lineLimit(1)
-                    }
-                    .help("Podcasts")
-                } else {
-                    StorageModePicker(mode: $mode)
-                }
-                Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 Button("Edit") { editing = true }
             }
@@ -311,7 +326,10 @@ struct DownloadsView: View {
     }
 
     private func reload() async {
+        let previousArtworkRevision = artworkRevision
         guard let current = await services.cleanupService?.storageSnapshot(), !Task.isCancelled else { return }
+        // A cache notification during the scan owns the newer artwork count.
+        if previousArtworkRevision == artworkRevision { artworkBytes = current.artwork }
         let ids = Set(current.episodes.map(\.id))
         snapshot = current
         selected.formIntersection(ids)

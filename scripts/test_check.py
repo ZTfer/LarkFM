@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from check import APPLE, CONTRACTS, GO, check_source, commit_errors, gates, portable
+from check import APPLE, CONTRACTS, GO, check_source, commit_errors, gates, outgoing_commit_errors, portable
 
 
 class GateTests(unittest.TestCase):
@@ -11,6 +12,21 @@ class GateTests(unittest.TestCase):
         for invalid in ['fix', valid.replace('Task:', 'Other:'), valid.replace('\n\n', '\n'),
                         valid + '\n' + 'x' * 73]:
             self.assertTrue(list(commit_errors(invalid)))
+
+    @patch('check.subprocess.check_output')
+    @patch('check.subprocess.run')
+    def test_outgoing_messages(self, upstream, log):
+        upstream.return_value.returncode = 1
+        self.assertEqual(list(outgoing_commit_errors()), [])
+        log.assert_not_called()
+        upstream.return_value.returncode = 0
+        upstream.return_value.stdout = 'abc123\n'
+        log.return_value = ('abc456\0fix: test\n\nMissing tags\n\0'
+                            'abc789\0fix: test\n\n' + 'x' * 73 + '\n\0')
+        errors = list(outgoing_commit_errors())
+        self.assertIn('abc456: missing Agent-Task', errors)
+        self.assertIn('abc789: line 3 exceeds 72 characters', errors)
+        self.assertEqual(log.call_args.args[0][-1], 'abc123..HEAD')
 
     def test_paths(self):
         for path in ['dir/a:b', 'AUX.txt', 'lib/com1', 'foo.', 'dir/x ', 'x' * 261]:

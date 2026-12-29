@@ -33,6 +33,8 @@ apps/apple/
 
 [本地检查](../../README.zh-CN.md#交付前检查)
 
+在已登录的 macOS 桌面运行 `xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme StorageUITests -destination "platform=macOS" test`，可在独立沙盒和临时资料库中验证存储页。
+
 真实 Keychain 往返测试可在登录钥匙串可用时单独运行：
 
 ```bash

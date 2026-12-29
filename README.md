@@ -56,3 +56,5 @@ scripts/              # Includes the Apple synthetic-library baseline script
 
 Run `python3 scripts/check.py` from the repository root. It checks changes against HEAD, including untracked files.
 Use `--base <ref>` for committed changes, `--all` for all local gates, `--ios` to add the simulator build, or `--lint-only` for repository lint.
+
+The checks also validate non-merge commits ahead of the configured upstream. To validate a draft, run `python3 scripts/check.py --commit-msg <file>`.

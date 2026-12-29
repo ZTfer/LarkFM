@@ -36,6 +36,23 @@ def commit_errors(message):
             yield f'missing Agent-{tag}'
 
 
+def outgoing_commit_errors():
+    upstream = subprocess.run(
+        ['git', 'rev-parse', '--verify', '--quiet', '@{upstream}'],
+        cwd=ROOT, capture_output=True, text=True
+    )
+    if upstream.returncode:
+        return
+    log = subprocess.check_output(
+        ['git', 'log', '--no-merges', '-z', '--format=%h%x00%B', upstream.stdout.strip() + '..HEAD'],
+        cwd=ROOT, text=True
+    )
+    fields = iter(log.rstrip('\0').split('\0'))
+    for revision, message in zip(fields, fields):
+        for error in commit_errors(message):
+            yield f'{revision}: {error}'
+
+
 def portable(files):
     seen = {}
     for path in sorted(files):
@@ -196,7 +213,7 @@ def main():
         return int(bool(errors))
     new = paths('ls-files', '--others', '--exclude-standard')
     files = (paths('ls-files') | new) - paths('ls-files', '--deleted')
-    errors = list(lint(files))
+    errors = list(lint(files)) + list(outgoing_commit_errors())
     if errors:
         print(*errors, sep='\n', file=sys.stderr)
         return 1
