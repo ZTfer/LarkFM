@@ -9,7 +9,6 @@
 
 ## 建议一并处理
 
-- 检查是否需要公开 `.qoder/settings.json` 和 `.archify/` 下的交互式架构图及源数据。
 - macOS AppIcon 暂时留空，发布前由维护者补上正式图标。
 - 按需补充 `CONTRIBUTING`、issue 模板或 CI（当前是有意不接托管 CI）。
 
