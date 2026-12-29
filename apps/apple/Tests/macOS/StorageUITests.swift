@@ -2,6 +2,28 @@ import XCTest
 
 final class StorageUITests: XCTestCase {
     @MainActor
+    func testPodcastSelectionBecomesMixedWhenAnotherEpisodeArrives() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Test Episode"].waitForExistence(timeout: 10))
+        app.buttons["Podcasts"].click()
+        app.buttons["Edit"].click()
+        app.buttons["Select All"].click()
+        app.buttons["Download another episode"].click()
+        XCTAssertTrue(app.buttons["Select All"].waitForExistence(timeout: 5))
+        let checkbox = app.checkBoxes.firstMatch
+        XCTAssertEqual(String(describing: checkbox.value ?? ""), "2")
+        app.buttons["Delete"].click()
+        app.buttons["Clean Up"].click()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.buttons["Episodes"].click()
+        XCTAssertTrue(app.staticTexts["New Episode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Test Episode"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testCleanupFromPodcast() {
         continueAfterFailure = false
         let app = XCUIApplication()

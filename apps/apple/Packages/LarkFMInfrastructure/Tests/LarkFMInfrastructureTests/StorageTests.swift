@@ -95,3 +95,101 @@ import Testing
     #expect(snapshot.episodes.isEmpty)
     #expect(snapshot.podcasts.isEmpty)
 }
+
+@MainActor
+private struct StorageFixture {
+    let store: DownloadStore
+    let files: DownloadFileStore
+    let cache: ArtworkDiskCache
+    let coordinator: DownloadCoordinator
+    let cleanup: CleanupService
+    let feed = FeedKey(rawValue: "test")
+
+    init() throws {
+        let library = try PersistenceStore.open(PersistenceStoreConfiguration(inMemory: true))
+        store = library.makeDownloadRepository()
+        files = try DownloadFileStore.temporaryRoot()
+        cache = try ArtworkDiskCache(rootURL: files.rootURL.appendingPathComponent("images"))
+        coordinator = DownloadCoordinator(
+            store: store, files: files, transport: ScriptedDownloadTransport(script: .succeed(Data()))
+        )
+        cleanup = CleanupService(
+            downloads: coordinator, store: store, files: files, episodeState: { nil },
+            currentPlayback: { nil }, subscriptionEpisodes: { _ in [] }, artwork: ArtworkImageLoader(diskCache: cache)
+        )
+    }
+
+    @discardableResult
+    func add(_ name: String) async throws -> DownloadAssetSnapshot {
+        let key = EpisodeKey(rawValue: name, source: .guid)
+        let path = files.finalRelativePath(feedKey: feed, episodeKey: key)
+        try Data(count: 1234).write(to: files.absoluteURL(relativePath: path), options: .atomic)
+        let item = DownloadAssetSnapshot(
+            feedKey: feed, episodeKey: key, title: name, enclosureURL: "https://example.org/audio",
+            relativePath: path, byteSize: 1234, isValid: true
+        )
+        try await store.upsertAsset(item)
+        await coordinator.reloadSnapshots()
+        return item
+    }
+}
+
+@Test @MainActor func confirmedPodcastCleanupKeepsNewReplacedAndNewlyProtectedDownloads() async throws {
+    let fixture = try StorageFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.files.rootURL) }
+    try await fixture.add("original")
+    let replaced = try await fixture.add("replaced")
+    let paused = try await fixture.add("paused")
+    let plan = try await fixture.cleanup.prepare(.podcast(fixture.feed))
+    #expect(plan.estimate.candidateCount == 3)
+    let later = try await fixture.add("later")
+    let path = try #require(replaced.relativePath)
+    try Data(count: 1234).write(to: fixture.files.absoluteURL(relativePath: path), options: .atomic)
+    try await fixture.store.upsertJob(DownloadJobSnapshot(
+        feedKey: paused.feedKey, episodeKey: paused.episodeKey, title: paused.title,
+        enclosureURL: paused.enclosureURL, status: .paused
+    ))
+    await fixture.coordinator.reloadSnapshots()
+    let report = await fixture.cleanup.perform(plan.scope, confirmed: plan)
+    #expect(report == CleanupReport(removedFiles: 1, skippedProtected: 1, freedBytes: 1234))
+    let remaining = await fixture.cleanup.storageSnapshot()
+    #expect(Set(remaining.episodes.map(\.id)) == [replaced.id, paused.id, later.id])
+}
+
+@Test @MainActor func confirmedCacheCleanupKeepsNewArtworkAndAudio() async throws {
+    let fixture = try StorageFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.files.rootURL) }
+    let first = URL(string: "https://example.org/one")!
+    let second = URL(string: "https://example.org/two")!
+    try fixture.cache.store(Data(count: 7), for: first)
+    let plan = try await fixture.cleanup.prepare(.allCaches)
+    try fixture.cache.store(Data(count: 15), for: second)
+    let later = try await fixture.add("later")
+    let report = await fixture.cleanup.perform(plan.scope, confirmed: plan)
+    #expect(report == CleanupReport(removedFiles: 1, skippedProtected: 0, freedBytes: 7))
+    #expect(fixture.cache.data(for: first) == nil)
+    #expect(fixture.cache.data(for: second)?.count == 15)
+    #expect(fixture.coordinator.assets.map(\.id) == [later.id])
+}
+
+@Test @MainActor func storageInvalidatesMissingFilesAndDoesNotCreditTheirRecordedSize() async throws {
+    let fixture = try StorageFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.files.rootURL) }
+    let asset = try await fixture.add("lost")
+    let plan = try await fixture.cleanup.prepare(.episode(feedKey: asset.feedKey, episodeKey: asset.episodeKey))
+    try fixture.files.removeRelativePath(try #require(asset.relativePath))
+    let snapshot = await fixture.cleanup.storageSnapshot()
+    #expect(snapshot.episodes.isEmpty)
+    #expect(fixture.coordinator.assets.first?.isValid == false)
+    let stored = try #require(try await fixture.store.listAssets().first)
+    #expect(!stored.isValid)
+    #expect(stored.byteSize == nil)
+    let report = await fixture.cleanup.perform(plan.scope, confirmed: plan)
+    #expect(report == CleanupReport(removedFiles: 0, skippedProtected: 0, freedBytes: 0))
+
+    let other = try await fixture.add("removed-while-confirming")
+    let secondPlan = try await fixture.cleanup.prepare(.episode(feedKey: other.feedKey, episodeKey: other.episodeKey))
+    try fixture.files.removeRelativePath(try #require(other.relativePath))
+    let result = await fixture.cleanup.perform(secondPlan.scope, confirmed: secondPlan)
+    #expect(result == CleanupReport(removedFiles: 0, skippedProtected: 0, freedBytes: 0))
+}

@@ -26,6 +26,13 @@ public struct CleanupEstimate: Hashable, Sendable {
     }
 }
 
+public struct CleanupPlan: Sendable {
+    public let scope: CleanupScope
+    public let estimate: CleanupEstimate
+    fileprivate let audio: [DownloadAssetSnapshot: StorageFile]
+    fileprivate let artwork: Set<StorageFile>
+}
+
 @MainActor
 public final class CleanupService {
     private let downloads: DownloadCoordinator
@@ -72,37 +79,55 @@ public final class CleanupService {
     public func storageSnapshot() async -> StorageSnapshot {
         let assets = downloads.assets
         let imageBytes = await artworkBytes()
-        return await Task.detached(priority: .utility) { [files, storeURL] in
+        let snapshot = await Task.detached(priority: .utility) { [files, storeURL] in
             StorageSnapshot(assets: assets, files: files, artworkBytes: imageBytes, storeURL: storeURL)
         }.value
+        let visible = Set(snapshot.episodes.map(\.id))
+        let missing = assets.filter { $0.isValid && !visible.contains($0.id) }
+        if !missing.isEmpty, (try? await store.invalidateMissing(missing, files: files)) == true {
+            await downloads.reloadSnapshots()
+        }
+        return snapshot
+    }
+
+    public func prepare(_ scope: CleanupScope) async throws -> CleanupPlan {
+        let targets = try await candidates(for: scope)
+        let removable = targets.filter { !isProtected($0) }
+        let audio = try await Task.detached(priority: .utility) { [files] in
+            var versions: [DownloadAssetSnapshot: StorageFile] = [:]
+            for asset in removable {
+                guard let path = asset.relativePath else { continue }
+                versions[asset] = try StorageFile.read(files.absoluteURL(relativePath: path))
+            }
+            return versions
+        }.value
+        let images = scope.includesArtwork ? Set(await artwork.artworkFiles()) : []
+        let estimate = CleanupEstimate(
+            candidateCount: audio.count + images.count,
+            estimatedBytes: audio.values.reduce(0) { $0 + $1.bytes } + images.reduce(0) { $0 + $1.bytes },
+            protectedCount: targets.count - removable.count
+        )
+        return CleanupPlan(scope: scope, estimate: estimate, audio: audio, artwork: images)
     }
 
     public func estimate(_ scope: CleanupScope) async -> CleanupEstimate {
-        let targets = (try? await candidates(for: scope)) ?? []
-        let protected = targets.filter { isProtected($0) }.count
-        let removable = targets.filter { !isProtected($0) }
-        let bytes = await Task.detached(priority: .utility) { [files] in
-            removable.reduce(Int64(0)) { sum, asset in
-                sum + (asset.relativePath.flatMap { files.byteSize(relativePath: $0) } ?? 0)
-            }
-        }.value
-        let images = scope.includesArtwork ? await artwork.diskUsage() : (files: 0, bytes: Int64(0))
-        return CleanupEstimate(
-            candidateCount: removable.count + images.files,
-            estimatedBytes: bytes + images.bytes,
-            protectedCount: protected
-        )
+        (try? await prepare(scope).estimate) ?? CleanupEstimate(candidateCount: 0, estimatedBytes: 0, protectedCount: 0)
     }
 
-    public func perform(_ scope: CleanupScope) async -> CleanupReport {
+    public func perform(_ scope: CleanupScope, confirmed plan: CleanupPlan? = nil) async -> CleanupReport {
         let targets: [DownloadAssetSnapshot]
         do {
-            targets = try await candidates(for: scope)
+            if let plan, plan.scope != scope { throw CocoaError(.userCancelled) }
+            // Re-evaluate retention rules, but never expand the confirmed set.
+            targets = try await candidates(for: scope).filter { asset in
+                guard let plan else { return true }
+                return plan.audio[asset] != nil
+            }
         } catch {
             return CleanupReport(removedFiles: 0, skippedProtected: 0, freedBytes: 0, failures: [error.localizedDescription])
         }
         var removed = 0
-        var skipped = 0
+        var skipped = plan?.estimate.protectedCount ?? 0
         var freed: Int64 = 0
         var failures: [String] = []
 
@@ -112,20 +137,20 @@ public final class CleanupService {
                 continue
             }
             do {
-                if let relative = asset.relativePath {
-                    let size = files.byteSize(relativePath: relative) ?? asset.byteSize ?? 0
-                    try files.removeRelativePath(relative)
-                    freed += size
+                if let relative = asset.relativePath,
+                   let file = try StorageFile.read(files.absoluteURL(relativePath: relative)) {
+                    if let plan, plan.audio[asset] != file { continue }
+                    try FileManager.default.removeItem(at: file.url)
+                    freed += file.bytes
+                    removed += 1
                 }
-                try await store.deleteAsset(feedKey: asset.feedKey, episodeKey: asset.episodeKey)
-                try await store.deleteJob(feedKey: asset.feedKey, episodeKey: asset.episodeKey)
-                removed += 1
+                try await store.deleteCleanedAsset(asset)
             } catch {
                 failures.append(String(describing: error))
             }
         }
         if scope.includesArtwork {
-            let images = await artwork.clearDisk()
+            let images = await artwork.clearDisk(confirmed: plan?.artwork)
             removed += images.files
             freed += images.bytes
             failures += images.failures

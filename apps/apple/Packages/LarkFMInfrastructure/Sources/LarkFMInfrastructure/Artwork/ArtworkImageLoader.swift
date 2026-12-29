@@ -49,12 +49,12 @@ public actor ArtworkImageLoader {
         return (files.count, files.reduce(0) { $0 + $1.bytes })
     }
 
-    func clearDisk() -> (files: Int, bytes: Int64, failures: [String]) {
+    func clearDisk(confirmed: Set<StorageFile>? = nil) -> (files: Int, bytes: Int64, failures: [String]) {
         cache.removeAllObjects()
         var total = 0
         var bytes: Int64 = 0
         var failures: [String] = []
-        for file in artworkFiles() {
+        for file in artworkFiles() where confirmed?.contains(file) != false {
             do {
                 try FileManager.default.removeItem(at: file.url)
                 total += 1
@@ -67,16 +67,12 @@ public actor ArtworkImageLoader {
         return (total, bytes, failures)
     }
 
-    private func artworkFiles() -> [(url: URL, bytes: Int64)] {
+    func artworkFiles() -> [StorageFile] {
         guard let root = diskCache?.rootURL else { return [] }
-        let urls = (try? FileManager.default.contentsOfDirectory(
-            at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]
-        )) ?? []
+        let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return urls.compactMap { url in
-            guard url.pathExtension == "img",
-                  let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-                  values.isRegularFile == true else { return nil }
-            return (url, Int64(values.fileSize ?? 0))
+            guard url.pathExtension == "img" else { return nil }
+            return try? StorageFile.read(url)
         }
     }
 

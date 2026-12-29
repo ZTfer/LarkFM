@@ -36,6 +36,7 @@ public final class PlaybackController {
     private var hasStartedPlayback = false
     private var wantsPlayback = false
     private var requiresLocalFile = false
+    private(set) var isPlayingLocalFile = false
     private var lastHistoryPosition: Int?
     private var progressWriteQueued = false
     private var explicitPlayRevision = 0
@@ -210,6 +211,7 @@ public final class PlaybackController {
             await self.persistAfterUserAction(checksCompletion: checksCompletion)
             self.engine.stop()
             self.current = nil
+            self.isPlayingLocalFile = false
             self.sessionID = nil
             self.positionMs = 0
             self.durationMs = nil
@@ -356,6 +358,7 @@ public final class PlaybackController {
         sessionID = session
         current = identity
         self.requiresLocalFile = requiresLocalFile
+        isPlayingLocalFile = false
         positionMs = start
         durationMs = identity.durationMs
         status = .loading
@@ -377,7 +380,9 @@ public final class PlaybackController {
             }
             if requiresLocalFile, local == nil { throw PlaybackEngineError.downloadMissing }
             do {
-                try await engine.load(url: local ?? identity.enclosureURL, sessionID: session)
+                let source = local ?? identity.enclosureURL
+                try await engine.load(url: source, sessionID: session)
+                isPlayingLocalFile = source.isFileURL
             } catch {
                 guard !requiresLocalFile, local != nil, !identity.enclosureURL.isFileURL else { throw error }
                 try await engine.load(url: identity.enclosureURL, sessionID: session)

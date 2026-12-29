@@ -129,6 +129,39 @@ public actor DownloadStore: DownloadRepository {
         try saveOrRollback()
     }
 
+    /// The scan may overlap a completed transfer. Recheck both the record and the file
+    /// on the shared writer before invalidating any download.
+    func invalidateMissing(_ candidates: [DownloadAssetSnapshot], files: DownloadFileStore) throws -> Bool {
+        var changed = false
+        for asset in candidates {
+            guard let record = try fetchAssetRecord(compositeKey: asset.id),
+                  record.isValid, record.updatedAt == asset.updatedAt, record.relativePath == asset.relativePath
+            else { continue }
+            if let path = record.relativePath {
+                do {
+                    guard try StorageFile.read(files.absoluteURL(relativePath: path)) == nil else { continue }
+                } catch { continue } // Unreadable does not mean missing.
+            }
+            record.isValid = false
+            record.byteSize = nil
+            record.updatedAt = Date()
+            changed = true
+        }
+        if changed { try saveOrRollback() }
+        return changed
+    }
+
+    func deleteCleanedAsset(_ asset: DownloadAssetSnapshot) throws {
+        guard let record = try fetchAssetRecord(compositeKey: asset.id),
+              record.updatedAt == asset.updatedAt, record.relativePath == asset.relativePath else { return }
+        let failedJob = try fetchJobRecord(compositeKey: asset.id)
+        modelContext.delete(record)
+        if let failedJob, failedJob.statusRaw == DownloadJobStatus.failed.rawValue {
+            modelContext.delete(failedJob)
+        }
+        try saveOrRollback()
+    }
+
     public func deleteJob(feedKey: FeedKey, episodeKey: EpisodeKey) async throws {
         let key = "\(feedKey.rawValue)|\(episodeKey.rawValue)"
         if let record = try fetchJobRecord(compositeKey: key) {

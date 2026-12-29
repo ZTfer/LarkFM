@@ -716,12 +716,12 @@ public final class ApplicationServices {
         await cleanUpDownloads(.episode(feedKey: episode.feedKey, episodeKey: episode.episodeKey))
     }
 
-    public func cleanUpDownloads(_ scope: CleanupScope) async -> CleanupReport {
+    public func cleanUpDownloads(_ scope: CleanupScope, confirmed plan: CleanupPlan? = nil) async -> CleanupReport {
         guard let cleanupService, beginLibraryWrite() else {
             return CleanupReport(removedFiles: 0, skippedProtected: 0, freedBytes: 0, failures: ["Store unavailable"])
         }
         defer { endLibraryWrite() }
-        let report = await cleanupService.perform(scope)
+        let report = await cleanupService.perform(scope, confirmed: plan)
         downloadRevision &+= 1
         return report
     }
@@ -784,6 +784,23 @@ public final class ApplicationServices {
               let identity = await playbackIdentity(for: episode, downloads: downloadCoordinator),
               self.playback === playback else { return }
         playback.play(identity)
+    }
+
+    /// A paused stream may have finished downloading while the player was idle.
+    public func toggleDownloadedPlayback(_ asset: DownloadAssetSnapshot) async -> Bool {
+        if let playback, playback.current?.id == asset.id {
+            switch playback.status {
+            case .playing, .buffering, .loading:
+                playback.pause()
+                return true
+            case .paused where playback.isPlayingLocalFile:
+                playback.resume()
+                return true
+            default:
+                break
+            }
+        }
+        return await playDownloaded(asset)
     }
 
     public func playDownloaded(_ asset: DownloadAssetSnapshot) async -> Bool {

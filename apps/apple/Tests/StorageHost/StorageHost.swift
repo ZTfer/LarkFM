@@ -17,6 +17,16 @@ struct StorageHost: App {
                     Text(error)
                 } else if let services {
                     DownloadsView(services: services, subscriptions: [], mode: $mode, onOpen: { _ in })
+                    Button("Download another episode") {
+                        Task {
+                            _ = await services.downloadCoordinator?.enqueue(
+                                feedKey: FeedKey(rawValue: "Test Podcast"),
+                                episodeKey: EpisodeKey(rawValue: "new", source: .guid),
+                                title: "New Episode",
+                                enclosureURL: "https://example.invalid/new"
+                            )
+                        }
+                    }
                     Button("Cache artwork") {
                         do {
                             // An unannounced size change distinguishes an artwork-only
@@ -62,8 +72,11 @@ struct StorageHost: App {
             feedKey: feed, episodeKey: key, title: "Test Episode", enclosureURL: "https://example.invalid/audio",
             relativePath: path, byteSize: 2000, isValid: true
         ))
-        let app = ApplicationServices(cloudAccountsEnabled: false, configurationFactory: { configuration },
-                                      fileStoreFactory: { files })
+        let app = ApplicationServices(
+            cloudAccountsEnabled: false, configurationFactory: { configuration },
+            downloadTransportFactory: { ScriptedDownloadTransport(script: .succeed(Data(count: 3000))) },
+            fileStoreFactory: { files }
+        )
         app.bootstrap()
         services = app
     }

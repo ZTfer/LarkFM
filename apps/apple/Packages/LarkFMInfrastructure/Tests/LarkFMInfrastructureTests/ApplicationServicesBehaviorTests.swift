@@ -155,6 +155,39 @@ struct ApplicationServicesBehaviorTests {
         #expect(restored.autoDownloadLimit == .three)
     }
 
+    @Test func storageSwitchesPausedStreamToDownloadedAudioAtCurrentPosition() async throws {
+        let engine = FakePlaybackEngine()
+        let (services, _, files) = try makeServices(playbackEngine: engine)
+        defer { try? FileManager.default.removeItem(at: files.rootURL) }
+        try await waitUntil(timeout: 2) { services.downloadRevision > 0 }
+        let episode = try await seedSubscribedEpisode(services, host: "storage.test", guid: "stream")
+        let player = try #require(services.playback)
+        await services.playEpisode(episode)
+        await player.waitForPendingCommands()
+        engine.positionMs = 12_300
+        player.pause()
+        await player.waitForPendingCommands()
+        #expect(player.status == .paused)
+        #expect(engine.loadedURLs.first?.isFileURL == false)
+
+        await services.download(episode)
+        try await waitUntil(timeout: 2) { services.downloadCoordinator?.assets.first?.isValid == true }
+        let asset = try #require(services.downloadCoordinator?.assets.first)
+        let path = try #require(asset.relativePath)
+        #expect(await services.toggleDownloadedPlayback(asset))
+        await player.waitForPendingCommands()
+        #expect(engine.loadedURLs.last == files.absoluteURL(relativePath: path))
+        #expect(engine.positionMs == 12_300)
+        #expect(player.status == .playing)
+        #expect(await services.toggleDownloadedPlayback(asset))
+        await player.waitForPendingCommands()
+        #expect(player.status == .paused)
+        #expect(await services.toggleDownloadedPlayback(asset))
+        await player.waitForPendingCommands()
+        #expect(player.status == .playing)
+        #expect(engine.loadedURLs.count == 2)
+    }
+
     @Test func movingQueuedEpisodeToFrontKeepsActivePlayback() async throws {
         let engine = FakePlaybackEngine()
         let (services, _, _) = try makeServices(playbackEngine: engine)

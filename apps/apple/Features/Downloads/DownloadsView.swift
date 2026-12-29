@@ -14,8 +14,7 @@ struct DownloadsView: View {
     @State private var metadata: [String: EpisodeSnapshot] = [:]
     @State private var editing = false
     @State private var selected: Set<String> = []
-    @State private var cleanupConfirm: CleanupScope?
-    @State private var cleanupEstimate: CleanupEstimate?
+    @State private var cleanupPlan: CleanupPlan?
     @State private var lastReport: CleanupReport?
     @State private var busy = false
     @State private var missingDownload = false
@@ -103,25 +102,23 @@ struct DownloadsView: View {
         .confirmationDialog(
             cleanupDialogTitle,
             isPresented: Binding(
-                get: { cleanupConfirm != nil },
-                set: { if !$0 { cleanupConfirm = nil } }
+                get: { cleanupPlan != nil },
+                set: { if !$0 { cleanupPlan = nil } }
             ),
             titleVisibility: .visible,
-            presenting: cleanupConfirm
-        ) { scope in
+            presenting: cleanupPlan
+        ) { plan in
             Button("Clean Up", role: .destructive) {
                 busy = true
                 Task {
-                    lastReport = await services.cleanUpDownloads(scope)
+                    lastReport = await services.cleanUpDownloads(plan.scope, confirmed: plan)
                     finishEditing()
                     busy = false
                 }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { scope in
-            if let estimate = cleanupEstimate {
-                Text(cleanupMessage(for: scope, estimate: estimate))
-            }
+        } message: { plan in
+            Text(cleanupMessage(for: plan.scope, estimate: plan.estimate))
         }
     }
 
@@ -255,10 +252,14 @@ struct DownloadsView: View {
     }
 
     private func selectionToggle(_ title: String, ids: Set<String>) -> some View {
-        Toggle(title, isOn: Binding(
-            get: { ids.isSubset(of: selected) },
-            set: { if $0 { selected.formUnion(ids) } else { selected.subtract(ids) } }
-        ))
+        // SwiftUI derives the mixed checkbox state from the individual episode bindings.
+        let bindings = ids.map { id in
+            Binding<Bool>(
+                get: { selected.contains(id) },
+                set: { if $0 { selected.insert(id) } else { selected.remove(id) } }
+            )
+        }
+        return Toggle(title, sources: bindings, isOn: \.self)
         .labelsHidden()
         #if os(macOS)
         .toggleStyle(.checkbox)
@@ -303,10 +304,11 @@ struct DownloadsView: View {
     }
 
     private func play(_ asset: DownloadAssetSnapshot, restart: Bool = false) {
-        if !restart, let playback = services.playback, playback.current?.id == asset.id {
-            playback.togglePlayPause()
-        } else {
-            Task { missingDownload = !(await services.playDownloaded(asset)) }
+        Task {
+            let available = restart
+                ? await services.playDownloaded(asset)
+                : await services.toggleDownloadedPlayback(asset)
+            missingDownload = !available
         }
     }
 
@@ -319,9 +321,14 @@ struct DownloadsView: View {
         guard !busy, let cleanup = services.cleanupService else { return }
         busy = true
         Task {
-            cleanupEstimate = await cleanup.estimate(scope)
-            cleanupConfirm = scope
-            busy = false
+            defer { busy = false }
+            do {
+                cleanupPlan = try await cleanup.prepare(scope)
+            } catch {
+                lastReport = CleanupReport(
+                    removedFiles: 0, skippedProtected: 0, freedBytes: 0, failures: [UserFacingText.error(error)]
+                )
+            }
         }
     }
 
@@ -339,7 +346,7 @@ struct DownloadsView: View {
     }
 
     private var cleanupDialogTitle: String {
-        switch cleanupConfirm {
+        switch cleanupPlan?.scope {
         case .globalPlayedDownloads:
             return String(localized: "Remove downloaded episodes marked played?")
         case .selection:
