@@ -38,7 +38,7 @@ struct RootShellView: View {
                 StoreRecoveryView(
                     message: UserFacingText.message(message),
                     onRetry: { services.retryOpenStore() },
-                    onResetLibrary: { services.resetLibraryAndReopen() }
+                    onResetLibrary: { Task { await services.resetLibraryAndReopen() } }
                 )
             }
         }

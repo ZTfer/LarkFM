@@ -150,31 +150,49 @@ import LarkFMCore
 @Test @MainActor func applicationServicesResetLibraryQuarantinesAndReopens() async throws {
     let configuration = try PersistenceStoreConfiguration.temporaryDisk()
     let storeURL = try #require(configuration.storeURL)
-    let services = ApplicationServices {
-        PersistenceStoreConfiguration(storeURL: storeURL, inMemory: false)
+    let directory = storeURL.deletingLastPathComponent()
+    let files = try DownloadFileStore(rootURL: directory.appendingPathComponent("audio"))
+    let feedKey: FeedKey
+    do {
+        let store = try PersistenceStore.open(configuration)
+        let subscription = try await store.makeSubscriptionRepository().upsertFeedAndSubscribe(
+            url: URL(string: "https://example.com/reset-library.xml")!, title: "Before Reset", author: nil
+        )
+        feedKey = subscription.feedKey
+        try await store.makeDownloadRepository().upsertJob(DownloadJobSnapshot(
+            feedKey: feedKey, episodeKey: EpisodeKey(rawValue: "pending", source: .guid),
+            title: "Unfinished", enclosureURL: "https://example.com/audio", status: .downloading
+        ))
     }
+    let services = ApplicationServices(
+        cloudAccountsEnabled: false,
+        configurationFactory: { configuration },
+        playbackEngineFactory: { FakePlaybackEngine() },
+        fileStoreFactory: { files }
+    )
 
     services.bootstrap()
-    guard case .ready = services.phase else {
-        Issue.record("Expected ready phase before reset")
-        return
-    }
-    #expect(FileManager.default.fileExists(atPath: storeURL.path))
-
-    let repository = try #require(services.subscriptionRepository)
-    _ = try await repository.upsertFeedAndSubscribe(
-        url: URL(string: "https://example.com/reset-library.xml")!,
-        title: "Before Reset",
-        author: nil
-    )
-    let before = try await repository.listSubscriptions()
-    #expect(before.count == 1)
-
-    services.resetLibraryAndReopen()
+    try #require(services.phase == .ready)
+    // Reset immediately, before launch reconciliation gets its first turn.
+    await services.resetLibraryAndReopen()
     guard case .ready = services.phase else {
         Issue.record("Expected ready phase after reset")
         return
     }
-    let after = try await services.subscriptionRepository?.listSubscriptions() ?? []
-    #expect(after.isEmpty)
+    let fresh = try #require(services.subscriptionRepository)
+    #expect(try await fresh.listSubscriptions().isEmpty)
+
+    let backups = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        .filter {
+            $0.lastPathComponent.hasPrefix("library.store.quarantine-")
+                && !$0.lastPathComponent.hasSuffix("-wal") && !$0.lastPathComponent.hasSuffix("-shm")
+                && !$0.lastPathComponent.hasSuffix(".feed-refresh.json")
+        }
+    let backupURL = try #require(backups.first)
+    let backup = try PersistenceStore.open(.init(storeURL: backupURL))
+    let saved = try await backup.makeSubscriptionRepository().listSubscriptions()
+    #expect(saved.map(\.feedKey) == [feedKey])
+    let jobs = try await backup.makeDownloadRepository().listJobs()
+    #expect(jobs.map(\.status) == [.paused])
+    await services.stopCurrentLibrary()
 }

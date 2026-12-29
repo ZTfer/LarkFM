@@ -306,7 +306,11 @@ public final class ApplicationServices {
             libraryRevision &+= 1
             controller.restoreLastSessionPaused()
             refresh.start()
+            // Reserve the write before scheduling. An immediate reset must wait
+            // for reconciliation, including its final reads of the old store.
+            guard beginLibraryWrite() else { return }
             Task {
+                defer { self.endLibraryWrite() }
                 guard self.store === opened else { return }
                 await coordinator.reconcileOnLaunch()
                 if self.store === opened { self.downloadRevision &+= 1 }
@@ -340,10 +344,16 @@ public final class ApplicationServices {
     }
 
     /// User-initiated recovery: quarantine the on-disk library, then reopen a fresh one.
-    public func resetLibraryAndReopen() {
-        refreshCoordinator?.stop()
+    public func resetLibraryAndReopen() async {
+        guard !isChangingAccount, phase != .loading else { return }
+        let openedConfiguration = store?.configuration
+        isChangingAccount = true
+        await stopCurrentLibrary()
+        clearServices()
+        isChangingAccount = false
         do {
-            let configuration = try activeConfiguration()
+            // Recovery can also start after an open failure, with no live store.
+            let configuration = try openedConfiguration ?? activeConfiguration()
             if let storeURL = configuration.storeURL, !configuration.inMemory {
                 try PersistenceStore.quarantineStoreFiles(at: storeURL)
             }
