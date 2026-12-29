@@ -58,3 +58,13 @@ Run `python3 scripts/check.py` from the repository root. It checks changes again
 Use `--base <ref>` for committed changes, `--all` for all local gates, `--ios` to add the simulator build, or `--lint-only` for repository lint.
 
 The checks also validate non-merge commits ahead of the configured upstream. To validate a draft, run `python3 scripts/check.py --commit-msg <file>`.
+
+## License
+
+LarkFM is licensed under the [Mozilla Public License 2.0 (MPL-2.0)](LICENSE).
+
+The cloud sync backend under `supabase/` is licensed under [AGPL-3.0](supabase/LICENSE).
+
+### Trademarks
+
+The `LarkFM` / `Lark FM` name, logo, app icons, and related brand assets are not covered by the open-source license. All rights are reserved by the author. If you redistribute modified or unmodified builds, you must use a different name and icon.

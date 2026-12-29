@@ -58,3 +58,13 @@ scripts/              # 含 Apple 合成库基线脚本
 用 `--base <ref>` 指定比较起点，`--all` 跑全部平台的本地检查，`--ios` 追加模拟器构建，`--lint-only` 只运行仓库静态检查。
 
 若分支已设置上游，检查还会校验尚未推送的非合并提交。可用 `python3 scripts/check.py --commit-msg <文件>` 预检提交说明。
+
+## 开源协议
+
+LarkFM 采用 [Mozilla Public License 2.0 (MPL-2.0)](LICENSE) 开源。
+
+`supabase/` 下的云同步后端采用 [AGPL-3.0](supabase/LICENSE) 开源。
+
+### 品牌与商标说明
+
+`LarkFM` / `Lark FM` 名称、徽标、应用图标及相关品牌资产不在开源协议授权范围内，所有权利由作者保留。再分发修改或未修改的构建产物时，必须使用不同的名称和图标。
