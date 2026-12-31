@@ -1,7 +1,10 @@
 import unittest
 from unittest.mock import patch
 
-from check import APPLE, CONTRACTS, GO, check_source, commit_errors, gates, outgoing_commit_errors, portable
+from check import (
+    APPLE, CONTRACTS, GO, check_source, commit_errors, gates, human_approved,
+    is_sensitive_path, outgoing_commit_errors, payment_hits, portable, sensitive_errors,
+)
 
 
 class GateTests(unittest.TestCase):
@@ -62,6 +65,56 @@ class GateTests(unittest.TestCase):
         self.assertFalse(list(check_source(path, 'import "net/url"')))
         self.assertTrue(list(check_source(path, 'import (\n ui "github.com/egoist/mygo/ui"\n)')))
         self.assertTrue(list(check_source(path, 'import "database/sql"')))
+
+    def test_normal_diff_passes_sensitive_gate(self):
+        changed = {APPLE + 'Features/Downloads/DownloadsView.swift', 'docs/agents/README.md'}
+        added = {
+            APPLE + 'Features/Downloads/DownloadsView.swift':
+                'Button("Refresh") { services.refreshAll() }\n'
+                'let subscription = item\n',
+        }
+        self.assertFalse(list(sensitive_errors(changed, added)))
+        self.assertFalse(is_sensitive_path(APPLE + 'Features/Library/LibraryModel.swift'))
+
+    def test_sensitive_path_fails_without_approval(self):
+        path = APPLE + 'Packages/LarkFMInfrastructure/Sources/LarkFMInfrastructure/Sync/AuthClient.swift'
+        errors = list(sensitive_errors({path}, {path: 'struct AuthClient {}'}))
+        self.assertTrue(errors)
+        self.assertTrue(any(path in error and 'Human-Approved:' in error for error in errors))
+        self.assertTrue(is_sensitive_path('supabase/migrations/20261201093000_native_sync_schema.sql'))
+        self.assertTrue(is_sensitive_path(APPLE + 'Packages/LarkFMInfrastructure/Sources/LarkFMInfrastructure/Persistence/SchemaV10.swift'))
+        self.assertTrue(is_sensitive_path(GO + 'internal/persistence/schema.go'))
+        self.assertTrue(is_sensitive_path(APPLE + 'Apps/macOS/LarkFM.entitlements'))
+
+    def test_sensitive_path_passes_with_approval(self):
+        path = APPLE + 'Apps/macOS/LarkFMApp.swift'
+        self.assertTrue(list(sensitive_errors({path}, {path: 'struct LarkFMApp {}'})))
+        self.assertFalse(list(sensitive_errors({path}, {path: 'struct LarkFMApp {}'}, approved=True)))
+        self.assertTrue(human_approved(['fix: x\n\nwhy\n\nHuman-Approved: login copy\n']))
+        self.assertFalse(human_approved(['fix: x\n\nwhy\n\nAgent-Task: demo\n']))
+
+    def test_payment_keyword_fails_without_approval(self):
+        path = APPLE + 'Features/Library/StoreView.swift'
+        source = 'import StoreKit\ntry await Product.purchase()\n_ = Transaction.currentEntitlements\n'
+        self.assertEqual(list(payment_hits(path, source)), ['StoreKit', 'Product.purchase', 'Transaction.'])
+        errors = list(sensitive_errors({path}, {path: source}))
+        self.assertTrue(any('StoreKit' in error for error in errors))
+        self.assertFalse(list(sensitive_errors({path}, {path: source}, approved=True)))
+        commented = '// import StoreKit\nlet subscription = "podcast"\n'
+        self.assertFalse(list(payment_hits(path, commented)))
+        self.assertFalse(list(payment_hits('docs/agents/README.md', 'Do not add StoreKit')))
+        self.assertFalse(list(payment_hits('scripts/test_check.py', 'source = "import StoreKit"')))
+
+    def test_podcast_subscription_does_not_false_positive(self):
+        path = APPLE + 'Features/Library/LibraryModel.swift'
+        source = (
+            'var activeSubscriptions: [SubscriptionSnapshot] = []\n'
+            'func refreshDueSubscriptions() {}\n'
+            'Button("Unsubscribe from this podcast?") {}\n'
+            'let subscription = item\n'
+        )
+        self.assertFalse(list(payment_hits(path, source)))
+        self.assertFalse(list(sensitive_errors({path}, {path: source})))
 
 
 if __name__ == '__main__':

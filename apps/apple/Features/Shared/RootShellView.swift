@@ -32,6 +32,7 @@ struct RootShellView: View {
             case .idle, .loading:
                 ProgressView("Opening library…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("larkfm.shell.loading")
             case .ready:
                 libraryChrome
             case .unavailable(let message):
@@ -286,6 +287,7 @@ struct RootShellView: View {
         .foregroundStyle(model.showingSearch ? Color.accentColor : Color.primary)
         .help("Search")
         .accessibilityLabel(String(localized: "Search"))
+        .accessibilityIdentifier("larkfm.shell.search")
     }
 
     private func rateMenu(_ playback: PlaybackController) -> some View {
@@ -302,6 +304,7 @@ struct RootShellView: View {
         }
         .modifier(BorderlessMenuModifier())
         .accessibilityLabel(String(localized: "Playback speed"))
+        .accessibilityIdentifier("larkfm.player.rate")
     }
 
     private func sleepMenu(_ playback: PlaybackController) -> some View {
@@ -324,6 +327,7 @@ struct RootShellView: View {
         }
         .modifier(BorderlessMenuModifier())
         .accessibilityLabel(String(localized: "Sleep timer"))
+        .accessibilityIdentifier("larkfm.player.sleep")
     }
 
     private func sleepIsActive(_ playback: PlaybackController) -> Bool {
@@ -435,6 +439,7 @@ struct RootShellView: View {
                 .disabled(library.activeSubscriptions.isEmpty)
             Button("Refresh All") { services.refreshAll() }
                 .disabled(library.activeSubscriptions.isEmpty || services.refreshCoordinator?.isRefreshingAll == true)
+                .accessibilityIdentifier("larkfm.library.refreshAll")
         } label: {
             Text("Library")
                 .font(.system(size: 13, weight: .medium))
@@ -442,6 +447,7 @@ struct RootShellView: View {
         }
         .modifier(BorderlessMenuModifier())
         .accessibilityLabel(Text("Library Actions"))
+        .accessibilityIdentifier("larkfm.library.actions")
         .help("Library Actions")
     }
 
@@ -464,8 +470,10 @@ struct RootShellView: View {
                         Text("Add an RSS feed to start building your library.")
                     } actions: {
                         Button("Add Podcast", action: model.showAddPodcast)
+                            .accessibilityIdentifier("larkfm.library.add")
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("larkfm.library.empty")
                 } else {
                     Spacer()
                 }
@@ -487,8 +495,11 @@ struct RootShellView: View {
                 }
                 .scrollPosition(id: $visiblePodcast, anchor: .top)
                 .contentMargins(.bottom, libraryScrollBottom, for: .scrollContent)
+                .accessibilityIdentifier("larkfm.library.list")
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("larkfm.library.root")
         .onChange(of: services.refreshCoordinator?.isRefreshingAll, initial: true) { _, isRefreshing in
             if isRefreshing == true { refreshFeedbackDismissed = false }
         }
@@ -503,6 +514,7 @@ struct RootShellView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
+                    .accessibilityIdentifier("larkfm.library.refreshing")
             } else if !refreshFeedbackDismissed {
                 if let error = coordinator.lastGlobalError {
                     refreshFeedback { Text(UserFacingText.message(error)) }
@@ -539,6 +551,7 @@ struct RootShellView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
+        .accessibilityIdentifier("larkfm.library.feedback")
     }
 
     private func libraryError(_ error: String, retry: @escaping () -> Void) -> some View {
@@ -599,7 +612,9 @@ struct RootShellView: View {
         if item.status == .active {
             Button("Refresh") { services.refresh(feedKey: item.feedKey) }
                 .disabled(services.refreshCoordinator?.perFeedPhase[item.feedKey.rawValue] == .refreshing)
+                .accessibilityIdentifier("larkfm.subscriptions.refresh")
             Button("Select Episodes to Download…") { downloadPodcast = item }
+                .accessibilityIdentifier("larkfm.subscriptions.batchDownload")
         } else {
             Button("Resubscribe") { Task { await library.resubscribe(feedKey: item.feedKey) } }
                 .disabled(library.updatingPodcastKeys.contains(item.feedKey))
@@ -989,6 +1004,7 @@ struct RootShellView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(!canPlay(episode))
+            .accessibilityIdentifier("larkfm.episode.detail.play")
 
             Button {
                 Task { await services.toggleFavorite(episode) }
@@ -997,6 +1013,7 @@ struct RootShellView: View {
             }
             .labelStyle(.iconOnly)
             .help(isFavorite ? "Remove Favorite" : "Favorite")
+            .accessibilityIdentifier("larkfm.episode.detail.favorite")
 
             if episode.enclosureURL != nil || downloaded {
                 Button {
@@ -1009,6 +1026,7 @@ struct RootShellView: View {
                 }
                 .labelStyle(.iconOnly)
                 .help(downloaded ? "Remove Download" : "Download")
+                .accessibilityIdentifier("larkfm.episode.detail.download")
             }
 
             Menu("More") {
@@ -1016,6 +1034,7 @@ struct RootShellView: View {
                     episode, queuedItem: library.queue.contains { $0.id == episode.compositeKey }, isDetail: true
                 )
             }
+            .accessibilityIdentifier("larkfm.episode.detail.more")
         }
         .padding(.vertical, 6)
     }

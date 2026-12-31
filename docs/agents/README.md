@@ -12,7 +12,7 @@
 | 验收 Agent | 按验收标准逐条核对，UI 改动要录屏 | 用开发 Agent 的口头结论代替证据 | [roles/verifier.md](roles/verifier.md) |
 | 维护 Agent | 把重复失败固化为测试、检查规则或长期记忆 | 只在聊天里口头提醒下次注意 | [roles/maintainer.md](roles/maintainer.md) |
 
-任务单模板见 [templates/task-spec.md](templates/task-spec.md)。夜间晨报模板见 [templates/morning-report.md](templates/morning-report.md)。重复失败记入 [lessons.md](lessons.md)。
+任务单模板见 [templates/task-spec.md](templates/task-spec.md)。夜间晨报模板见 [templates/morning-report.md](templates/morning-report.md)。重复失败记入 [lessons.md](lessons.md)。可执行验收步骤见 [verification/README.md](verification/README.md)： [存储页](verification/storage.md)、[订阅与刷新](verification/subscriptions-refresh.md)、[下载与清理](verification/downloads-cleanup.md)。
 
 ## 流程
 
@@ -35,7 +35,7 @@ Rework 回到开发。Needs Human 停下来等人类确认。触及 [AGENTS.md](
 3. 开发从最新 `develop` 创建独立 worktree 和 `agent/<task>` 分支。改不熟悉的模块前先弄清现有行为。
 4. 开发按仓库提交说明格式提交。未实际跑过的测试不得写成已通过。
 5. 测试执行任务单列出的命令，把完整输出和退出码存到 `.agent-runs/<task>/`。
-6. 若改了 UI 或交互，验收在 macOS 上用 `screencapture -v` 录屏，文件同样放在该目录。
+6. 若改了 UI 或交互，验收按 [verification/](verification/README.md) 中对应 Skill 操作，并用 `bash scripts/record_ui_evidence.sh` 调用 `screencapture -v` 录屏，文件同样放在该目录。
 7. 验收逐条对照标准，给出 Pass、Rework 或 Needs Human。
 8. 主管确认证据齐全后开 PR，目标分支为 `develop`。PR 摘要命令、退出码和录屏路径。不合并。
 

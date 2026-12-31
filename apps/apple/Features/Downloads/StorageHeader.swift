@@ -22,7 +22,7 @@ struct StorageHeader: View {
             Text(totalLabel)
                 .font(.system(size: 20, weight: .medium))
                 .frame(height: 24)
-                .accessibilityIdentifier("storage.total")
+                .accessibilityIdentifier("larkfm.storage.total")
             GeometryReader { geometry in
                 let scale = geometry.size.width / CGFloat(max(1, total))
                 ZStack(alignment: .leading) {
@@ -42,13 +42,15 @@ struct StorageHeader: View {
         }
         .padding(.leading, 3)
         .padding(.trailing, 10)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("larkfm.storage.header")
     }
 
     @ViewBuilder
     private var legends: some View {
-        legend("Audio", color: audioColor, bytes: audio)
-        legend("Image", color: imageColor, bytes: artwork)
-        legend("Others", color: otherColor, bytes: other)
+        legend("Audio", id: "audio", color: audioColor, bytes: audio)
+        legend("Image", id: "image", color: imageColor, bytes: artwork)
+        legend("Others", id: "others", color: otherColor, bytes: other)
     }
 
     private var totalLabel: AttributedString {
@@ -61,7 +63,7 @@ struct StorageHeader: View {
         return label
     }
 
-    private func legend(_ title: LocalizedStringKey, color: Color, bytes: Int64) -> some View {
+    private func legend(_ title: LocalizedStringKey, id: String, color: Color, bytes: Int64) -> some View {
         let value = bytes.formatted(.byteCount(style: .file, spellsOutZero: false))
         return HStack(spacing: 4) {
             Rectangle().fill(color).frame(width: 8, height: 8)
@@ -72,6 +74,7 @@ struct StorageHeader: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(value)
+        .accessibilityIdentifier("larkfm.storage.legend.\(id)")
     }
 }
 
@@ -104,6 +107,7 @@ struct StorageModePicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
+        .accessibilityIdentifier(option == .episodes ? "larkfm.storage.mode.episodes" : "larkfm.storage.mode.podcasts")
         .accessibilityAddTraits(mode == option ? .isSelected : [])
         .help(Text(title))
     }

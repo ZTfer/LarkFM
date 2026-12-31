@@ -55,7 +55,7 @@ scripts/              # 含 Apple 合成库基线脚本
 ## 交付前检查
 
 在仓库根目录运行 `python3 scripts/check.py`。默认检查相对 HEAD 的改动，包括未跟踪文件。
-用 `--base <ref>` 指定比较起点，`--all` 跑全部平台的本地检查，`--ios` 追加模拟器构建，`--lint-only` 只运行仓库静态检查。
+用 `--base <ref>` 指定比较起点，`--all` 跑全部平台的本地检查，`--ios` 追加模拟器构建，`--lint-only` 只运行仓库静态检查。`--sensitive` 只检查敏感路径和支付关键词；人类确认后可用 `--allow-sensitive`。
 
 若分支已设置上游，检查还会校验尚未推送的非合并提交。可用 `python3 scripts/check.py --commit-msg <文件>` 预检提交说明。
 
