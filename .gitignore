@@ -35,6 +35,9 @@ coverage/
 # Environment variables
 .env
 
+# Local agent evidence logs and screen recordings
+.agent-runs/
+
 # Supabase related
 .supabase/
 supabase/.temp/
