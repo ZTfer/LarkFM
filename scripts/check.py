@@ -16,6 +16,30 @@ APPLE = 'apps/apple/'
 GO = 'apps/linux-mygo/'
 CONTRACTS = 'packages/contracts/'
 
+SENSITIVE_FILES = {
+    APPLE + 'Packages/LarkFMInfrastructure/Sources/LarkFMInfrastructure/Sync/AuthClient.swift',
+    APPLE + 'Packages/LarkFMInfrastructure/Sources/LarkFMInfrastructure/Sync/KeychainSessionStore.swift',
+    APPLE + 'Packages/LarkFMInfrastructure/Sources/LarkFMInfrastructure/Sync/InMemoryAuthSessionStore.swift',
+    APPLE + 'Packages/LarkFMInfrastructure/Sources/LarkFMInfrastructure/Sync/SupabaseConfig.swift',
+    APPLE + 'Packages/LarkFMInfrastructure/Sources/LarkFMInfrastructure/Application/ApplicationServices.swift',
+    APPLE + 'Apps/macOS/LarkFMApp.swift',
+    APPLE + 'Features/Settings/SettingsView.swift',
+    APPLE + 'Apps/macOS/LarkFM.entitlements',
+    GO + 'internal/sync/auth.go',
+    GO + 'internal/sync/keyring_session.go',
+    GO + 'internal/sync/config.go',
+    GO + 'internal/platform/keyring.go',
+    GO + 'ui/shell.go',
+    GO + 'internal/persistence/schema.go',
+}
+PAYMENT_PATTERNS = (
+    ('StoreKit', re.compile(r'\bStoreKit\b')),
+    ('Product.purchase', re.compile(r'\bProduct\.purchase\b')),
+    ('Transaction.', re.compile(r'\bTransaction\.')),
+)
+CHECKER_PATHS = {'scripts/check.py', 'scripts/test_check.py'}
+CODE_SUFFIXES = {'.swift', '.go', '.py', '.sh', '.json', '.yaml', '.yml', '.plist'}
+
 
 def paths(*args):
     raw = subprocess.check_output(['git', *args, '-z'], cwd=ROOT)
@@ -182,6 +206,96 @@ def lint(files):
                     yield f'{path}: missing {dest}'
 
 
+def is_sensitive_path(path):
+    if path in SENSITIVE_FILES or path.startswith('supabase/'):
+        return True
+    if path.endswith('.entitlements'):
+        return True
+    name = Path(path).name
+    return bool(re.fullmatch(r'SchemaV\d+\.swift', name) and '/Persistence/' in path)
+
+
+def strip_comments(path, source):
+    if path.endswith('.py') or path.endswith('.sh') or path.endswith('.yaml') or path.endswith('.yml'):
+        source = re.sub(r'(?m)^\s*#.*$', '', source)
+        source = re.sub(r'(?m)(?<=\s)#.*$', '', source)
+    if path.endswith(('.swift', '.go', '.json')):
+        source = re.sub(r'/\*.*?\*/', '', source, flags=re.S)
+        source = re.sub(r'(?m)//.*$', '', source)
+    return source
+
+
+def payment_hits(path, source):
+    if path in CHECKER_PATHS or path.endswith('.md') or Path(path).suffix not in CODE_SUFFIXES:
+        return
+    code = strip_comments(path, source)
+    for label, pattern in PAYMENT_PATTERNS:
+        if pattern.search(code):
+            yield label
+
+
+def human_approved(messages):
+    return any(re.search(r'(?m)^Human-Approved:\s*\S', message or '') for message in messages)
+
+
+def outgoing_commit_messages(base):
+    result = subprocess.run(
+        ['git', 'log', '--no-merges', '-z', '--format=%B', base + '..HEAD'],
+        cwd=ROOT, capture_output=True, text=True
+    )
+    if result.returncode:
+        return []
+    return [part for part in result.stdout.rstrip('\0').split('\0') if part]
+
+
+def added_sources(base, new_files):
+    sources = {}
+    diff = subprocess.run(
+        ['git', 'diff', '-U0', '--no-renames', '--diff-filter=ACMR', base],
+        cwd=ROOT, capture_output=True, text=True
+    )
+    path = None
+    added = []
+    for line in diff.stdout.splitlines():
+        if line.startswith('+++ b/'):
+            if path is not None:
+                sources[path] = '\n'.join(added)
+            path = line[6:]
+            added = []
+        elif path is not None and line.startswith('+') and not line.startswith('+++'):
+            added.append(line[1:])
+    if path is not None:
+        sources[path] = '\n'.join(added)
+    for path in new_files:
+        file = ROOT / path
+        if file.is_file() and not file.is_symlink():
+            sources[path] = file.read_text(errors='replace')
+    return sources
+
+
+def sensitive_errors(changed, added, approved=False):
+    findings = []
+    for path in sorted(changed):
+        if is_sensitive_path(path):
+            findings.append(path)
+    payments = []
+    for path, source in sorted(added.items()):
+        for keyword in payment_hits(path, source):
+            payments.append((path, keyword))
+    if not findings and not payments:
+        return
+    if approved:
+        return
+    for path in findings:
+        yield (f'sensitive path requires human approval: {path}. '
+               'Add a Human-Approved: trailer to the commit message, '
+               'or pass --allow-sensitive after a human confirms.')
+    for path, keyword in payments:
+        yield (f'payment keyword requires human approval: {path} introduces {keyword}. '
+               'Podcast subscription names are allowed. '
+               'Add a Human-Approved: trailer, or pass --allow-sensitive after a human confirms.')
+
+
 def gates(changed, ios=False):
     def touches(*prefixes):
         return any(p.startswith(prefixes) for p in changed)
@@ -205,6 +319,10 @@ def main():
     parser.add_argument('--ios', action='store_true')
     parser.add_argument('--lint-only', action='store_true')
     parser.add_argument('--all', action='store_true')
+    parser.add_argument('--sensitive', action='store_true',
+                        help='only inspect sensitive paths and payment keywords')
+    parser.add_argument('--allow-sensitive', action='store_true',
+                        help='skip the sensitive-path gate after human approval')
     args = parser.parse_args()
     if args.commit_msg:
         errors = list(commit_errors(args.commit_msg.read_text()))
@@ -213,7 +331,16 @@ def main():
         return int(bool(errors))
     new = paths('ls-files', '--others', '--exclude-standard')
     files = (paths('ls-files') | new) - paths('ls-files', '--deleted')
-    errors = list(lint(files)) + list(outgoing_commit_errors())
+    changed = files if args.all else paths('diff', '--name-only', '--no-renames', args.base) | new
+    approved = args.allow_sensitive or human_approved(outgoing_commit_messages(args.base))
+    sensitive = list(sensitive_errors(changed, added_sources(args.base, new), approved))
+    if args.sensitive:
+        if sensitive:
+            print(*sensitive, sep='\n', file=sys.stderr)
+            return 1
+        print('Sensitive-path check passed', flush=True)
+        return 0
+    errors = list(lint(files)) + list(outgoing_commit_errors()) + sensitive
     if errors:
         print(*errors, sep='\n', file=sys.stderr)
         return 1
@@ -222,7 +349,6 @@ def main():
     if result.returncode:
         return result.returncode
     if not args.lint_only:
-        changed = files if args.all else paths('diff', '--name-only', '--no-renames', args.base) | new
         for directory, command in gates(changed, args.ios):
             print(directory, *command, flush=True)
             status = subprocess.run(command, cwd=ROOT / directory).returncode

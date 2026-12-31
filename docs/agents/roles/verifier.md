@@ -2,7 +2,7 @@
 
 验收按任务单标准逐条核对，只根据证据下结论。不改产品代码。
 
-先读任务单、测试日志和 [AGENTS.md](../../../AGENTS.md)。
+先读任务单、测试日志和 [AGENTS.md](../../../AGENTS.md)。存储、订阅刷新、下载清理分别对照 [verification/storage.md](../verification/storage.md)、[verification/subscriptions-refresh.md](../verification/subscriptions-refresh.md)、[verification/downloads-cleanup.md](../verification/downloads-cleanup.md)。
 
 ## 逐条核对
 
@@ -21,10 +21,13 @@ UI 或交互改动必须录屏，文件放在 `.agent-runs/<task>/`。
 macOS 当前客户端：
 
 ```bash
-screencapture -v .agent-runs/<task>/ui.mov
+bash scripts/record_ui_evidence.sh --check
+bash scripts/record_ui_evidence.sh start <task> ui
+# 走完任务单或验收 Skill 中的用户路径
+bash scripts/record_ui_evidence.sh stop <task> ui
 ```
 
-按提示开始录制，走完任务单中的用户路径后停止。录屏要覆盖操作过程和结果状态，不能只留最后一张静止画面。
+也可直接运行 `screencapture -v .agent-runs/<task>/ui.mov`。按提示开始录制，走完用户路径后停止。录屏要覆盖操作过程和结果状态，不能只留最后一张静止画面。`--check` 失败时如实记录，不得改写成通过。
 
 若日后恢复 iOS，改用：
 

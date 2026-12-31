@@ -12,7 +12,7 @@ struct SidebarView: View {
                 .accessibilityHidden(true)
 
             VStack(spacing: 4) {
-                item("Queue", systemImage: "music.note.list", destination: .queue)
+                item("Queue", systemImage: "music.note.list", destination: .queue, identifier: "larkfm.sidebar.queue")
                 SidebarItem(
                     title: "Library",
                     systemImage: "square.grid.2x2",
@@ -21,13 +21,14 @@ struct SidebarView: View {
                 ) {
                     onSelect(.library)
                 }
-                item("Storage", systemImage: "externaldrive", destination: .downloads)
-                item("Favorite", systemImage: "star", destination: .favorites)
+                .accessibilityIdentifier("larkfm.sidebar.library")
+                item("Storage", systemImage: "externaldrive", destination: .downloads, identifier: "larkfm.sidebar.storage")
+                item("Favorite", systemImage: "star", destination: .favorites, identifier: "larkfm.sidebar.favorites")
             }
 
             VStack(spacing: 4) {
-                item("Continue Listening", systemImage: "play.circle", destination: .continueListening)
-                item("History", systemImage: "clock", destination: .history)
+                item("Continue Listening", systemImage: "play.circle", destination: .continueListening, identifier: "larkfm.sidebar.continue")
+                item("History", systemImage: "clock", destination: .history, identifier: "larkfm.sidebar.history")
             }
             .padding(.top, 12)
 
@@ -43,11 +44,16 @@ struct SidebarView: View {
         .frame(width: 200)
         .frame(maxHeight: .infinity)
         .background(Color.primary.opacity(0.05))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("larkfm.sidebar.root")
     }
 
-    private func item(_ title: LocalizedStringKey, systemImage: String, destination: LibrarySidebarSelection) -> some View {
+    private func item(
+        _ title: LocalizedStringKey, systemImage: String, destination: LibrarySidebarSelection, identifier: String
+    ) -> some View {
         SidebarItem(title: title, systemImage: systemImage, isSelected: selection == destination) {
             onSelect(destination)
         }
+        .accessibilityIdentifier(identifier)
     }
 }

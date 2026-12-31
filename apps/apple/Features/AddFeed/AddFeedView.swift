@@ -47,6 +47,8 @@ struct AddFeedView: View {
             }
             .padding(.bottom)
             .frame(minWidth: 440, minHeight: 400)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("larkfm.addFeed.root")
             .sheet(isPresented: $showOPML) {
                 OPMLImportView(services: services)
             }
@@ -97,6 +99,7 @@ struct AddFeedView: View {
             TextField("RSS URL", text: $model.rawURL)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(Text("RSS URL"))
+                .accessibilityIdentifier("larkfm.addFeed.rss")
             if !model.feedChoices.isEmpty {
                 Section("Choose an RSS Feed") {
                     ForEach(model.feedChoices, id: \.self) { url in
@@ -121,6 +124,7 @@ struct AddFeedView: View {
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.rawURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("larkfm.addFeed.preview")
                 }
             }
         }
@@ -192,6 +196,7 @@ struct AddFeedView: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.selectedCount == 0)
                         .accessibilityLabel(Text("Subscribe"))
+                        .accessibilityIdentifier("larkfm.addFeed.subscribe")
                     }
                 }
             }

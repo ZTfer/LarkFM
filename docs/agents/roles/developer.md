@@ -48,7 +48,10 @@ Agent-Limitation: <未做或未验证的部分>
 
 ```bash
 python3 scripts/check.py --commit-msg <说明文件>
+python3 scripts/check.py --sensitive --base develop
 ```
+
+触及敏感路径或支付关键词时停止，等人类确认。确认后在提交说明加入 `Human-Approved:`，或由人类授权使用 `--allow-sensitive`。
 
 ## 自检
 

@@ -64,11 +64,15 @@ struct DownloadsView: View {
                     .padding(.horizontal, 16)
                 }
                 .id(mode)
+                .accessibilityIdentifier("larkfm.storage.list")
                 .contentMargins(.bottom, services.playback?.current == nil ? 12 : 88, for: .scrollContent)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("larkfm.storage.loading")
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("larkfm.storage.root")
         .task {
             let changes = NotificationCenter.default.notifications(named: ArtworkImageLoader.diskCacheDidChange)
             for await _ in changes.map({ _ in () }) {
@@ -140,12 +144,14 @@ struct DownloadsView: View {
                     selected = selected == allIDs ? [] : allIDs
                 }
                 .disabled(allIDs.isEmpty)
+                .accessibilityIdentifier("larkfm.storage.selectAll")
             } else if case .podcast(let key) = mode {
                 Button { mode = .podcasts } label: {
                     Label(feed(for: key)?.title ?? String(localized: "Podcasts"), systemImage: "chevron.left")
                         .lineLimit(1)
                 }
                 .help("Podcasts")
+                .accessibilityIdentifier("larkfm.storage.back")
             } else {
                 StorageModePicker(mode: $mode)
             }
@@ -161,19 +167,24 @@ struct DownloadsView: View {
                 }
             }
             .fixedSize()
+            .accessibilityIdentifier("larkfm.storage.cleanup")
             if editing {
                 if busy {
                     ProgressView().controlSize(.small)
                 } else if !selected.isEmpty {
                     Text("\(selected.count) selected").foregroundStyle(.secondary).lineLimit(1)
+                        .accessibilityIdentifier("larkfm.storage.selectedCount")
                 }
                 Button("Delete", role: .destructive) { prepareCleanup(.selection(selected)) }
                     .foregroundStyle(selected.isEmpty ? Color.secondary : Color.red)
                     .disabled(selected.isEmpty)
+                    .accessibilityIdentifier("larkfm.storage.delete")
                 Button("Done", action: finishEditing)
+                    .accessibilityIdentifier("larkfm.storage.done")
             } else {
                 if busy { ProgressView().controlSize(.small) }
                 Button("Edit") { editing = true }
+                    .accessibilityIdentifier("larkfm.storage.edit")
             }
         }
         .font(.system(size: 12))
@@ -187,6 +198,7 @@ struct DownloadsView: View {
             if coordinator?.jobs.isEmpty != false {
                 ContentUnavailableView("No downloaded episodes", systemImage: "externaldrive")
                     .frame(maxWidth: .infinity, minHeight: 180)
+                    .accessibilityIdentifier("larkfm.storage.empty")
             }
         } else if mode == .podcasts {
             ForEach(snapshot.podcasts) { group in
@@ -286,6 +298,7 @@ struct DownloadsView: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+        .accessibilityIdentifier("larkfm.storage.report")
     }
 
     private func feed(for key: FeedKey) -> FeedSnapshot? {
@@ -386,16 +399,19 @@ private struct ActiveDownloadsView: View {
                         Button("Pause") {
                             Task { await coordinator.pause(feedKey: job.feedKey, episodeKey: job.episodeKey) }
                         }
+                        .accessibilityIdentifier("larkfm.downloads.pause")
                     case .paused, .failed:
                         Button("Resume") {
                             Task { await coordinator.resume(feedKey: job.feedKey, episodeKey: job.episodeKey) }
                         }
+                        .accessibilityIdentifier("larkfm.downloads.resume")
                     case .completed:
                         EmptyView()
                     }
                     Button("Cancel", role: .destructive) {
                         Task { await coordinator.cancel(feedKey: job.feedKey, episodeKey: job.episodeKey) }
                     }
+                    .accessibilityIdentifier("larkfm.downloads.cancel")
                 }
                 .buttonStyle(.borderless)
                 if let error = job.errorMessage {
@@ -403,6 +419,7 @@ private struct ActiveDownloadsView: View {
                 }
             }
         }
+        .accessibilityIdentifier("larkfm.downloads.active")
     }
 }
 
@@ -454,6 +471,7 @@ struct EpisodeBatchDownloadView: View {
                     Button("Download Selected") { Task { await submit() } }
                         .keyboardShortcut(.defaultAction)
                         .disabled(selected.subtracting(unavailableIDs).isEmpty || isSubmitting)
+                        .accessibilityIdentifier("larkfm.downloads.batch.submit")
                 } else {
                     Button("Done") { dismiss() }
                         .keyboardShortcut(.defaultAction)
@@ -463,6 +481,7 @@ struct EpisodeBatchDownloadView: View {
         .padding(20)
         .frame(minWidth: 440, minHeight: 360)
         .interactiveDismissDisabled(isSubmitting)
+        .accessibilityIdentifier("larkfm.downloads.batch")
         .task { await loadMore() }
     }
 

@@ -108,6 +108,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .accessibilityLabel(String(localized: "More"))
+                    .accessibilityIdentifier("larkfm.episode.more")
                 }
             }
         }
@@ -122,6 +123,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(displayTitle)
+        .accessibilityIdentifier("larkfm.episode.row")
     }
 
     private var episodeText: some View {
@@ -185,6 +187,7 @@ struct EpisodeFeedRow<MenuContent: View>: View {
         .buttonStyle(.plain)
         .disabled(!playEnabled)
         .accessibilityLabel(playbackLabel)
+        .accessibilityIdentifier("larkfm.episode.play")
         .help(playbackLabel)
     }
 

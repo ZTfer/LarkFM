@@ -24,6 +24,7 @@ struct PodcastLibraryRow<MenuContent: View>: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(displayTitle)
                     .accessibilityHint(String(localized: "Opens this podcast"))
+                    .accessibilityIdentifier("larkfm.library.podcast")
             } else {
                 identity
             }
@@ -31,6 +32,7 @@ struct PodcastLibraryRow<MenuContent: View>: View {
         .overlay(alignment: .topTrailing) { overflowMenu }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("larkfm.library.podcast.row")
     }
 
     private var identity: some View {
@@ -91,6 +93,7 @@ struct PodcastLibraryRow<MenuContent: View>: View {
                 }
                 .modifier(PodcastLibraryMenuModifier())
                 .accessibilityLabel(Text("Podcast Actions"))
+                .accessibilityIdentifier("larkfm.library.podcast.actions")
                 .help("Podcast Actions")
             }
         }

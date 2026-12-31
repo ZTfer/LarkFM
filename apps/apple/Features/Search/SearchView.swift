@@ -25,6 +25,7 @@ struct SearchView: View {
                 TextField("Search titles and descriptions", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
+                    .accessibilityIdentifier("larkfm.search.field")
                     .onKeyPress(.upArrow) { moveSelection(by: -1) }
                     .onKeyPress(.downArrow) { moveSelection(by: 1) }
                     .onKeyPress(.escape) {
@@ -99,6 +100,8 @@ struct SearchView: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("larkfm.search.root")
         .onAppear {
             if searchService.query != query {
                 searchService.updateQuery(query)

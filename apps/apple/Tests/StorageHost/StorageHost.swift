@@ -27,6 +27,7 @@ struct StorageHost: App {
                             )
                         }
                     }
+                    .accessibilityIdentifier("larkfm.storageHost.downloadAnother")
                     Button("Cache artwork") {
                         do {
                             // An unannounced size change distinguishes an artwork-only
@@ -41,6 +42,7 @@ struct StorageHost: App {
                             )
                         } catch { self.error = error.localizedDescription }
                     }
+                    .accessibilityIdentifier("larkfm.storageHost.cacheArtwork")
                 } else {
                     ProgressView().task {
                         do { try await prepare() } catch { self.error = error.localizedDescription }

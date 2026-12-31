@@ -38,6 +38,7 @@ struct EpisodeDetailView<Actions: View>: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "Open \(podcastTitle)"))
+                    .accessibilityIdentifier("larkfm.episode.detail.podcast")
                 }
 
                 actions()
@@ -54,6 +55,8 @@ struct EpisodeDetailView<Actions: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollContentBackground(.hidden)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("larkfm.episode.detail")
     }
 
     private var displayTitle: String {

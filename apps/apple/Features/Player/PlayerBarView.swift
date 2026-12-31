@@ -66,6 +66,7 @@ struct PlayerBarView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Playback Volume"))
+                    .accessibilityIdentifier("larkfm.player.volume")
                     .accessibilityValue(Text(playback.volume, format: .percent.precision(.fractionLength(0))))
                 }
             }
@@ -91,6 +92,7 @@ struct PlayerBarView: View {
                 .padding()
             }
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("larkfm.player.bar")
         }
     }
 
@@ -121,6 +123,7 @@ struct PlayerBarView: View {
         .frame(height: 12)
         .accessibilityElement()
         .accessibilityLabel(String(localized: "Playback position"))
+        .accessibilityIdentifier("larkfm.player.position")
         .accessibilityValue(PlaybackFormatting.clockLabel(displayPositionMs))
         .accessibilityAdjustableAction { direction in
             let delta = direction == .increment ? 15_000 : -15_000
@@ -151,6 +154,7 @@ struct PlayerBarView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Skip back"))
+            .accessibilityIdentifier("larkfm.player.skipBack")
 
             Button { playback.togglePlayPause() } label: {
                 Image(systemName: playPauseSymbol)
@@ -159,6 +163,7 @@ struct PlayerBarView: View {
             .buttonStyle(.plain)
             .disabled(!canToggle)
             .accessibilityLabel(playPauseAccessibilityLabel)
+            .accessibilityIdentifier("larkfm.player.playPause")
             .help(playPauseAccessibilityLabel)
 
             Button { playback.skipForward() } label: {
@@ -167,6 +172,7 @@ struct PlayerBarView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Skip forward"))
+            .accessibilityIdentifier("larkfm.player.skipForward")
         }
         .foregroundStyle(.primary)
     }

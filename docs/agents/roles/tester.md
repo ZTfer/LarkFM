@@ -30,8 +30,11 @@ echo "exit_code: $?" >> .agent-runs/<task>/<步骤>.meta
 ```bash
 python3 scripts/check.py --base develop
 python3 scripts/check.py --lint-only
+python3 scripts/check.py --sensitive --base develop
 python3 -m unittest discover -s scripts
 ```
+
+敏感路径或支付关键词改动必须带 `Human-Approved:` 提交说明，或在人类确认后加 `--allow-sensitive`。播客 subscription 命名不应触发支付门禁。
 
 `scripts/check.py` 会先做仓库静态检查，再运行 `scripts/test_check.py`。未加 `--lint-only` 时，还会按相对 `develop` 的改动选择本地构建门禁。当前 Linux 环境若缺少 Swift 或 Xcode，Apple 门禁会失败，须记录真实退出码，不得改写成通过。
 
@@ -44,6 +47,8 @@ swift test --package-path apps/apple/Packages/LarkFMCore
 swift test --package-path apps/apple/Packages/LarkFMInfrastructure
 xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme StorageUITests -destination "platform=macOS" test
 ```
+
+UI 验收路径与标识见 [verification/](../verification/README.md)。
 
 任务单若要求构建应用，再按 `scripts/check.py` 的门禁运行 `LarkFM-macOS`。iOS 适配暂缓，除非任务明确要求，否则不加 `--ios`。
 
@@ -59,13 +64,19 @@ go tool mygo vet .
 
 `supabase/tests/native_sync_permissions.sql` 在事务中执行并在末尾 `rollback`。只对本地测试库运行，禁止对生产库执行。
 
-先在本地库按顺序应用 `supabase/migrations/` 中的迁移，再执行：
+优先运行仓库脚本。它会准备本地库、按顺序应用迁移、执行测试并核对 rollback：
+
+```bash
+bash scripts/verify_supabase_local.sh
+```
+
+也可在已有本地库上手动执行：
 
 ```bash
 psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/native_sync_permissions.sql
 ```
 
-没有本地库时，在证据中写明未跑及原因，不得假装通过。
+没有本地库或脚本失败时，在证据中写明未跑及原因，不得假装通过。禁止对生产库执行。
 
 ## 完成标准
 
