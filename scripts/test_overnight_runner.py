@@ -243,8 +243,9 @@ class OvernightRunnerTests(unittest.TestCase):
             runner = OvernightRunner(
                 root,
                 queue,
-                dry_run=True,
+                dry_run=False,
                 skip_preflight=True,
+                runner_cmd=f"{sys.executable} -c \"print('tokens: 1')\"",
                 now_fn=lambda: datetime(2026, 12, 31, 9, 0, tzinfo=BEIJING),
             )
             with self.assertRaises(OvernightError):

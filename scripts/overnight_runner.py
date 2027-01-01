@@ -593,7 +593,7 @@ class OvernightRunner:
     def run(self) -> int:
         started = self.now()
         self.night_cutoff = next_cutoff(started, str(self.queue["cutoff_time"]))
-        if 8 <= started.hour < 18:
+        if not self.dry_run and 8 <= started.hour < 18:
             raise OvernightError("daytime start is past the 08:00 Beijing cutoff")
         self.run_preflight()
         base_sha = self.ensure_base()
@@ -607,7 +607,7 @@ class OvernightRunner:
                 stop_reason = "达到每晚任务上限"
                 pending.insert(0, task)
                 break
-            stop_reason = self.should_stop_launching()
+            stop_reason = None if self.dry_run else self.should_stop_launching()
             if stop_reason:
                 pending.insert(0, task)
                 break
