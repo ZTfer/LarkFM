@@ -48,7 +48,7 @@
 
 ## 晨报
 
-夜间运行结束或到达截止时间后，按 [templates/morning-report.md](../templates/morning-report.md) 写晨报。列出每项任务的结论、证据路径、重试次数、未完成原因，以及所有 Needs Human 事项。
+夜间运行结束或到达截止时间后，按 [templates/morning-report.md](../templates/morning-report.md) 写晨报。列出每项任务的结论、证据路径、重试次数、未完成原因，以及所有 Needs Human 事项。排队、预检和 runner 用法见 [overnight.md](../overnight.md)。启动前运行 `bash scripts/overnight_preflight.sh`，再用 `python3 scripts/overnight_runner.py` 执行队列。
 
 ## 禁止
 

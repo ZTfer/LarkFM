@@ -1,0 +1,32 @@
+{
+  "max_tasks": 4,
+  "max_tokens_per_task": 600000,
+  "max_tokens_per_night": 2000000,
+  "max_retries": 3,
+  "max_consecutive_same_error": 2,
+  "max_minutes_per_task": 45,
+  "cutoff_time": "08:00",
+  "base_branch": "develop",
+  "tasks": [
+    {
+      "id": "docs-overnight-notes",
+      "title": "补充夜间运行说明中的一处措辞",
+      "platform": "docs",
+      "sensitive": false,
+      "paths": [
+        "docs/agents/overnight.md"
+      ],
+      "prompt": "只改 docs/agents/overnight.md 的说明文字，不改产品代码。"
+    },
+    {
+      "id": "docs-lessons-index",
+      "title": "核对 lessons 表是否仍只有说明行",
+      "platform": "docs",
+      "sensitive": false,
+      "paths": [
+        "docs/agents/lessons.md"
+      ],
+      "prompt": "只读核对 docs/agents/lessons.md，除非发现表格损坏否则不改文件。"
+    }
+  ]
+}

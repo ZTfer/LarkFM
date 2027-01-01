@@ -2,7 +2,7 @@
 
 维护把重复失败变成以后跑得动的约束。复盘发生在晨间，或一轮审查结束之后。
 
-先读 [lessons.md](../lessons.md)、昨夜晨报或本轮 PR 说明，以及 `.agent-runs/` 中仍保留的本地证据。
+先读 [lessons.md](../lessons.md)、昨夜晨报或本轮 PR 说明，以及 `.agent-runs/` 中仍保留的本地证据。夜间跑完后，还要看晨报里的维护 Agent 摘要，步骤见 [overnight.md](../overnight.md)。
 
 ## 复盘
 

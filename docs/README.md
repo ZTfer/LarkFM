@@ -7,6 +7,7 @@
 | 你要做的事 | 文档 |
 |------------|------|
 | 按五角色流程跑一项开发任务 | [agents/README.md](agents/README.md) |
+| 准备并启动夜间无人值守队列 | [agents/overnight.md](agents/overnight.md) |
 | 配置 Supabase 和原生客户端 | [guides/supabase_setup.md](guides/supabase_setup.md) |
 | 查阅原生本地数据库与迁移 | [reference/database.md](reference/database.md) |
 | 了解下载文件命名与路径规则 | [reference/uuid_filename_guide.md](reference/uuid_filename_guide.md) |
