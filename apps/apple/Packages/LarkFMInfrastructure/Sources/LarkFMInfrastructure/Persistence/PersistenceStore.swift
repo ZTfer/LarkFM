@@ -71,7 +71,11 @@ public final class PersistenceStore: Sendable {
         let schema = Schema(versionedSchema: LarkFMSchemaV10.self)
         let modelConfiguration: ModelConfiguration
         if configuration.inMemory {
+            // Unique names keep parallel in-memory stores from sharing one
+            // unnamed SwiftData container while tests run together.
+            let memoryName = "larkfm-memory-" + UUID().uuidString
             modelConfiguration = ModelConfiguration(
+                memoryName,
                 schema: schema,
                 isStoredInMemoryOnly: true,
                 cloudKitDatabase: .none
@@ -91,11 +95,13 @@ public final class PersistenceStore: Sendable {
         }
 
         do {
-            let container = try ModelContainer(
-                for: schema,
-                migrationPlan: LarkFMMigrationPlan.self,
-                configurations: [modelConfiguration]
-            )
+            let container = try SwiftDataSchemaGate.withCurrentContainer {
+                try ModelContainer(
+                    for: schema,
+                    migrationPlan: LarkFMMigrationPlan.self,
+                    configurations: [modelConfiguration]
+                )
+            }
             return PersistenceStore(configuration: configuration, container: container)
         } catch {
             throw StoreBootstrapError.openFailed(String(describing: error))

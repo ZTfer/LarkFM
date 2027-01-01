@@ -30,5 +30,15 @@ let package = Package(
                 .swiftLanguageMode(.v6),
             ]
         ),
+        .testTarget(
+            name: "LarkFMInfrastructureSchemaTests",
+            dependencies: [
+                "LarkFMInfrastructure",
+                .product(name: "LarkFMCore", package: "LarkFMCore"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
     ]
 )

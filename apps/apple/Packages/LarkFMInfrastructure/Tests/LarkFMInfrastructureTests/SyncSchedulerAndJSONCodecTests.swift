@@ -32,7 +32,12 @@ struct SyncSchedulerAndJSONCodecTests {
         scheduler.requestSync()
         scheduler.requestSync()
         scheduler.requestSync()
-        try await Task.sleep(nanoseconds: 200_000_000)
+        // Parallel suites can delay MainActor; wait until the debounce fires.
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(2))
+        while scheduler.syncInvocationCount == 0 && clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(20))
+        }
         #expect(scheduler.syncInvocationCount == 1)
         let pulls = await remote.pullCalls
         #expect(!pulls.isEmpty)

@@ -5,6 +5,7 @@ import Testing
 @testable import LarkFMCore
 @testable import LarkFMInfrastructure
 
+@Suite(.serialized)
 struct SchemaV8FieldPersistenceTests {
     @Test func persistedSchemaFingerprints() throws {
         // SwiftData writes these entity version hashes into the on-disk Core Data metadata.
@@ -26,8 +27,8 @@ struct SchemaV8FieldPersistenceTests {
             let configuration = try PersistenceStoreConfiguration.temporaryDisk()
             let url = try #require(configuration.storeURL)
             defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-            let schema = Schema(versionedSchema: stage)
-            do {
+            try SwiftDataSchemaGate.withHistoricalSchema {
+                let schema = Schema(versionedSchema: stage)
                 let config = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
                 _ = try ModelContainer(for: schema, configurations: [config])
             }
@@ -52,7 +53,7 @@ struct SchemaV8FieldPersistenceTests {
         let episodeKey = try #require(EpisodeKey.resolve(
             guid: "original-episode", link: nil, enclosureURL: nil, title: nil, pubDate: nil
         ))
-        do {
+        try SwiftDataSchemaGate.withHistoricalSchema {
             let schema = Schema(versionedSchema: LarkFMSchemaV9.self)
             let config = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
             let context = ModelContext(try ModelContainer(for: schema, configurations: [config]))
@@ -97,7 +98,7 @@ struct SchemaV8FieldPersistenceTests {
         let storeURL = try #require(configuration.storeURL)
         defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
 
-        do {
+        try SwiftDataSchemaGate.withHistoricalSchema {
             let schema = Schema(versionedSchema: LarkFMSchemaV1.self)
             let config = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
             let context = ModelContext(try ModelContainer(for: schema, configurations: [config]))
@@ -123,7 +124,7 @@ struct SchemaV8FieldPersistenceTests {
         let storeURL = try #require(configuration.storeURL)
         defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
 
-        do {
+        try SwiftDataSchemaGate.withHistoricalSchema {
             let schema = Schema(versionedSchema: LarkFMSchemaV5.self)
             let config = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
             let context = ModelContext(try ModelContainer(for: schema, configurations: [config]))
@@ -192,19 +193,21 @@ struct SchemaV8FieldPersistenceTests {
     @Test func v6StoreGainsContentUpdatedAtOnOpen() throws {
         let configuration = try PersistenceStoreConfiguration.temporaryDisk()
         let storeURL = try #require(configuration.storeURL)
-        let schema = Schema(versionedSchema: LarkFMSchemaV6.self)
-        let modelConfiguration = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
-        let container = try ModelContainer(for: schema, configurations: [modelConfiguration])
-        let context = ModelContext(container)
-        context.insert(
-            LarkFMSchemaV6.EpisodeRecord(
-                feedKey: "feed-v6",
-                episodeKey: "ep-v6",
-                identitySourceRaw: "guid",
-                title: "Frozen title"
+        try SwiftDataSchemaGate.withHistoricalSchema {
+            let schema = Schema(versionedSchema: LarkFMSchemaV6.self)
+            let modelConfiguration = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
+            let container = try ModelContainer(for: schema, configurations: [modelConfiguration])
+            let context = ModelContext(container)
+            context.insert(
+                LarkFMSchemaV6.EpisodeRecord(
+                    feedKey: "feed-v6",
+                    episodeKey: "ep-v6",
+                    identitySourceRaw: "guid",
+                    title: "Frozen title"
+                )
             )
-        )
-        try context.save()
+            try context.save()
+        }
 
         let reopened = try PersistenceStore.open(
             PersistenceStoreConfiguration(storeURL: storeURL, inMemory: false)
@@ -213,5 +216,42 @@ struct SchemaV8FieldPersistenceTests {
         #expect(episodes.count == 1)
         #expect(episodes.first?.title == "Frozen title")
         #expect(episodes.first?.contentUpdatedAt == nil)
+    }
+
+    @Test func historicalThenCurrentSchemaKeepsCurrentModelFields() async throws {
+        for index in 0..<8 {
+            try SwiftDataSchemaGate.withHistoricalSchema {
+                let configuration = try PersistenceStoreConfiguration.temporaryDisk()
+                let url = try #require(configuration.storeURL)
+                defer {
+                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                }
+                let schema = Schema(versionedSchema: LarkFMSchemaV1.self)
+                let config = ModelConfiguration(
+                    schema: schema, url: url, cloudKitDatabase: .none
+                )
+                let container = try ModelContainer(for: schema, configurations: [config])
+                let context = ModelContext(container)
+                context.insert(
+                    LarkFMSchemaV1.SubscriptionRecord(
+                        feedKey: "gate-v1-\(index)", statusRaw: "active"
+                    )
+                )
+                try context.save()
+            }
+
+            let store = try PersistenceStore.open(
+                PersistenceStoreConfiguration(inMemory: true)
+            )
+            let repository = store.makeSubscriptionRepository()
+            let feedURL = URL(string: "https://example.test/gate-\(index).xml")!
+            let written = try await repository.upsertFeedAndSubscribe(
+                url: feedURL, title: "Gate \(index)", author: nil
+            )
+            let listed = try await repository.listSubscriptions()
+            let match = try #require(listed.first { $0.feedKey == written.feedKey })
+            #expect(match.lastRefreshedAt == nil)
+            #expect(match.feed?.title == "Gate \(index)")
+        }
     }
 }
