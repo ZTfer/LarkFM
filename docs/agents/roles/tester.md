@@ -48,6 +48,8 @@ swift test --package-path apps/apple/Packages/LarkFMInfrastructure
 xcodebuild -project apps/apple/LarkFM.xcodeproj -scheme StorageUITests -destination "platform=macOS" test
 ```
 
+`LarkFMInfrastructure` 的默认命令会跑当前模型测试和独立的 schema 迁移测试 target。不要改成 `--no-parallel` 来掩盖失败。
+
 UI 验收路径与标识见 [verification/](../verification/README.md)。
 
 任务单若要求构建应用，再按 `scripts/check.py` 的门禁运行 `LarkFM-macOS`。iOS 适配暂缓，除非任务明确要求，否则不加 `--ios`。

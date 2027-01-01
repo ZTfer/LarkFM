@@ -12,7 +12,7 @@
 | 验收 Agent | 按验收标准逐条核对，UI 改动要录屏 | 用开发 Agent 的口头结论代替证据 | [roles/verifier.md](roles/verifier.md) |
 | 维护 Agent | 把重复失败固化为测试、检查规则或长期记忆 | 只在聊天里口头提醒下次注意 | [roles/maintainer.md](roles/maintainer.md) |
 
-任务单模板见 [templates/task-spec.md](templates/task-spec.md)。夜间晨报模板见 [templates/morning-report.md](templates/morning-report.md)。重复失败记入 [lessons.md](lessons.md)。可执行验收步骤见 [verification/README.md](verification/README.md)： [存储页](verification/storage.md)、[订阅与刷新](verification/subscriptions-refresh.md)、[下载与清理](verification/downloads-cleanup.md)。
+任务单模板见 [templates/task-spec.md](templates/task-spec.md)。夜间晨报模板见 [templates/morning-report.md](templates/morning-report.md)。夜间队列示例见 [templates/overnight-queue.example.json](templates/overnight-queue.example.json)。重复失败记入 [lessons.md](lessons.md)。可执行验收步骤见 [verification/README.md](verification/README.md)： [存储页](verification/storage.md)、[订阅与刷新](verification/subscriptions-refresh.md)、[下载与清理](verification/downloads-cleanup.md)。夜间环境、排队和晨间复核见 [overnight.md](overnight.md)。
 
 ## 流程
 
@@ -43,12 +43,12 @@ Rework 回到开发。Needs Human 停下来等人类确认。触及 [AGENTS.md](
 
 ## 夜间无人值守
 
-夜间只跑已经写好任务单、且未命中审批门禁的任务。每项任务仍走上面的开发、测试、验收闭环。
+夜间只跑已经写好任务单、且未命中审批门禁的任务。每项任务仍走上面的开发、测试、验收闭环。操作步骤见 [overnight.md](overnight.md)。
 
 约束：
 
-- 独立 `git worktree` 和 `agent/<task>` 分支
-- 不使用生产凭据或签名证书
+- 启动前运行 `bash scripts/overnight_preflight.sh`，确认没有生产凭据或签名证书
+- 用 `python3 scripts/overnight_runner.py` 读队列，在独立 `git worktree` 和 `agent/<task>` 分支上执行
 - 建议起始默认：每任务 60 万 token，每晚 200 万 token，最多重试 3 次，连续两次相同错误即停，每晚最多 4 项任务，北京时间 08:00 截止
 - 主管在截止前或队列清空后写 [晨报](templates/morning-report.md)
 - 禁止合并到 `main`，禁止直接推送到 `main` 或 `develop`
